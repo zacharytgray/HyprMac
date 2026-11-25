@@ -149,6 +149,25 @@ Borders and scratchpad:
    hide and show the layer, and check the choice holds. Repeat with the default
    off, and with a layer too full for another tile.
 
+Custom scratchpads (back up `~/Library/Application Support/HyprMac/` first):
+
+- Make one in Settings → Workspaces with one app and a key. With the app not
+  running, press the key: the app launches and the layer comes up with its
+  window focused. Press again: it goes away and focus goes back.
+- Two apps, one not running: the first shows at once and the second joins. The
+  layer must not drop and come back.
+- Close every window, minimize, or Cmd-H the app, then press the key: a window
+  comes back in the layer.
+- With it up, Hypr+S swaps to main with no scrim flash, and the key swaps back.
+  Hypr+Shift+3 moves a member out; the key brings it back. Hypr+Shift+S on a
+  member sitting on a workspace sends it home with "→ <Name>".
+- Sleep and wake, a monitor unplug, a HyprMac quit and relaunch, and Retile All
+  with a member moved out: windows park again and tile in the inset region.
+- Record a taken chord in the key sheet, the Keys tab and the app launcher: each
+  refuses it and names the holder. Cmd+Space is refused while Spotlight's
+  shortcut is on and free once it is off.
+- Delete a scratchpad with its windows parked: they come back to a workspace.
+
 Retile All (Hypr+R):
 
 4. With two monitors, spread windows over workspaces 1 to 10 and switch to

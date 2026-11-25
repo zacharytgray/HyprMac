@@ -624,13 +624,16 @@ screen=S34C65xT visible=ws2
 ws1 home=Built-in Retina Display visible=true assigned=[104, 118] hidden=[] reserved=[] floating=[118] tree(Built-in Retina Display)=[104]
 ws2 home=S34C65xT visible=true assigned=[221] hidden=[] reserved=[] floating=[] tree(S34C65xT)=[221]
 scratchpad=[319]
+scratchpad101=[402] visible=false hidden=[] floating=[]
 minima=[104:400x260(seeded), 118:938x0(appHint), 221:1496x841(observed)]
 recovery pending=[] unverified=[221]
 known=4 hidden=0 reserved=0 floating=1
 ```
 
 Screens first, then each workspace 1–10 that has at least one window
-(empty workspaces are omitted), then the scratchpad, then learned
+(empty workspaces are omitted), then the main scratchpad, then a
+`scratchpad<ID>` line for each custom scratchpad (one with no windows
+still gets a line; `visible` is whether its layer is up), then learned
 minima, then recovery state, then cache totals. `tree(...)` is the leaf
 membership of that workspace's BSP tree on its home screen — compare it
 against `assigned` minus `floating` minus `hidden` to spot a window that
@@ -1199,7 +1202,7 @@ Where the switch gets turned on, and what each place shows (`ScreenRecordingAcce
   HyprMac. Picking the tutorial sets `openTutorialAfterReopen` in local defaults, so a
   reopen, ours or macOS's own Quit & Reopen, lands in it.
 - Settings → Tiling shows the state under the switch while it's on.
-- What's New has a Turn On button for upgraders, who never see onboarding.
+- 0.29.0's What's New had a Turn On button for upgraders, who never see onboarding.
 
 The three states are `granted` (this copy reads yes), `notGranted`, and `needsReopen`.
 A running copy can keep reading no after the grant, so on a no HyprMac runs its own

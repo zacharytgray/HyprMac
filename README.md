@@ -63,7 +63,7 @@ does what you asked.
       <img src="docs/readme/scratchpad.webp" alt="Spotify drops in from the scratchpad and hides again">
       <h3>A scratchpad one key away</h3>
       <p>Keep music or notes on a floating layer. <kbd>Hypr</kbd> + <kbd>S</kbd> brings it up
-      and puts it away.</p>
+      and puts it away. Give an app its own scratchpad and its own key, too.</p>
     </td>
   </tr>
 </table>
@@ -178,7 +178,7 @@ either side.
     </td>
     <td valign="top">
       <b>Pin apps</b><br>
-      Send an app to the same workspace every time it opens, or to the scratchpad. Keep
+      Send an app to the same workspace every time it opens, or to a scratchpad. Keep
       other apps out of tiling entirely.
     </td>
   </tr>
@@ -211,7 +211,7 @@ You'll feel at home. The differences are mostly macOS being macOS.
 |-------------|------------|
 | Dwindle&nbsp;layout | BSP dwindle. New windows split the focused one, and <kbd>Hypr</kbd> + <kbd>J</kbd> flips the split direction. |
 | Workspaces | Ten virtual workspaces on keys 1–9 and 0. macOS has no public API for this, so HyprMac keeps its own and hides the other workspaces' windows when you switch. |
-| Special&nbsp;workspace | The scratchpad, on <kbd>Hypr</kbd> + <kbd>S</kbd>. |
+| Special&nbsp;workspace | The scratchpad, on <kbd>Hypr</kbd> + <kbd>S</kbd>. Named special workspaces are custom scratchpads: each holds its apps and has its own key. |
 | Fullscreen | <kbd>Hypr</kbd> + <kbd>F</kbd> fills the display over the workspace. Native macOS fullscreen spawns its own Space and wrecks the layout, so HyprMac does not use it. |
 | `follow_mouse` | Focus follows mouse, on by default, with an adjustable hover rate. |
 | `SUPER` | The Hypr key. Caps Lock by default. |
@@ -261,7 +261,7 @@ Everything below is configurable in Settings → Keys. The full reference lives 
 | `Hypr + T` | Toggle floating and tiled |
 | `Hypr + Shift + T` | Cycle focus through floating windows |
 | `Hypr + J` | Toggle split direction |
-| `Hypr + S` / `Hypr + Shift + S` | Toggle scratchpad / send window to scratchpad |
+| `Hypr + S` / `Hypr + Shift + S` | Toggle scratchpad / send window to scratchpad, or back to its app's custom scratchpad |
 | `Hypr + W` | Close window |
 | `Hypr + P` | Pause tiling. While paused, Caps Lock is a normal Caps Lock again, so resume from the menu bar. With F13 to F20 or a modifier as the Hypr key, `Hypr + P` also resumes |
 | `Hypr + K` | Show the keybind overlay |
@@ -278,12 +278,35 @@ Everything below is configurable in Settings → Keys. The full reference lives 
 <summary><b>Pinning apps to workspaces</b></summary>
 <br>
 
-Settings → Workspaces → "Pin apps" sends an app to a workspace of your choice, or to the scratchpad.
-Every new window of a pinned app opens there, and HyprMac shows it. An app pinned to the scratchpad
+Settings → Workspaces → "Pin apps" sends an app to a workspace of your choice, or to a scratchpad.
+Every new window of a pinned app opens there, and HyprMac shows it. An app pinned to a scratchpad
 also goes back there at launch and on **Hypr + R**, with the scratchpad left closed. If a pinned
 workspace is full, the window goes to the next one with room. **Hypr + R** (Retile all
 spaces) also moves a pinned app's open windows back to its workspace. An app that always floats
 can be pinned too: it goes to its workspace and stays floating.
+
+</details>
+
+<details>
+<summary><b>Custom scratchpads</b></summary>
+<br>
+
+Settings → Workspaces → Scratchpads → "New scratchpad" → Create makes a scratchpad for one or more apps.
+Give it a name, a key and its apps. Every window of those apps lives there.
+
+- The key opens the apps if they aren't running, and brings the scratchpad up. Press it again
+  to put it away.
+- One scratchpad is up at a time. Showing another one, or the main one with **Hypr + S**, swaps
+  them.
+- **Hypr + Shift + 3** moves a window out to workspace 3 for now. The key brings it back.
+- **Hypr + Shift + S** sends a window of one of those apps back to its scratchpad. Other windows
+  still go to the main scratchpad.
+- An app has one home: a workspace, the main scratchpad or one custom scratchpad. Its card and
+  "Pin apps" show the same thing.
+
+The key recorder won't save a shortcut that HyprMac or macOS already uses. It says what holds
+it, like "Taken by macOS: Show Spotlight search". The Keys tab and the app launcher check the
+same way.
 
 </details>
 

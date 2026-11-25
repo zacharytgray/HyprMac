@@ -212,6 +212,8 @@ live for the entire app lifetime. The process-wide singletons are
 | `WindowAdmissionFilter` | Decides which AX windows discovery keeps (see "Quick Look previews"). |
 | `TabSwitchPairing` | Pairs a window that left with one of the same app that took its frame: a native tab switch. Discovery reports it in `WindowChanges.tabSwitches`, and `TilingEngine.handOverLeaf` hands the leaf over (`docs/tiling-algorithm.md`, "Native tabs"). |
 | `DestroyRecheck` | Bounded re-poll after a destroy notification whose poll saw nothing gone: up to 2 more polls, 0.35 s apart. |
+| `KeyConflict`, `SystemShortcuts` | The check every chord recorder runs before Save (the scratchpad key sheet, the Keys tab, the app launcher). A taken chord can't be saved, and the caption names its holder: a HyprMac bind or a macOS shortcut. `SystemShortcuts` reads the macOS list. See "Shortcut conflicts" in `docs/keybinds-and-actions.md`. |
+| `SettingsWindow`, `SettingsRoute` | Opens Settings from AppKit code (a reopen, What's New). `show(_:at:)` picks a section and scrolls to a `SettingsAnchor` in it. |
 | `ExternalCommand` | Parses `hyprmac://` links (`docs/external-control.md`). `WindowManager.handleExternalURL` runs them. |
 | `LoginItemController` | Launch at login through `SMAppService.mainApp`. |
 | `SingleInstance` | Lets one copy run per user, release or Debug. A second copy quits in `HyprMacApp.init` (see "Single instance"). |
@@ -1433,8 +1435,10 @@ back. The last why line names Hypr+Shift+T either way.
 Make it yours preselects Keep floating windows in front and writes it as
 onboarding ends, so macOS asks for Screen Recording then; without a usable
 grant the step shows the permission first (see docs/debugging.md, "Keep
-floating windows in front"). Upgraders get it from What's New's Turn On
-button (`WhatsNewAction`).
+floating windows in front"). Upgraders to 0.29.0 got it from What's New's
+Turn On button (`WhatsNewAction`). A row's button can also open Settings at
+a place in it: 0.30.0's Set One Up opens Workspaces at the scratchpads
+(`SettingsWindow.show(_:at:)`, `SettingsRoute`).
 When the tutorial starts (a replay, or onboarding leading into it),
 `WindowManager.snapshotDeskForTutorial` writes the user's desk the way an
 update relaunch does (`tutorial-desk.json` in Application Support): trees,

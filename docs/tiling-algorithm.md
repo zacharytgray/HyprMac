@@ -297,7 +297,7 @@ check, and the kept-length probe) use the same focused tile and hand-over.
 
 Other inserts use the walk alone: a float-to-tile toggle and a move to
 another workspace (the window being inserted is the focused one), the
-scratchpad's tree, a rebuild, and a display change.
+tree of a scratchpad (main or custom), a rebuild, and a display change.
 
 Two `.debug` tiling lines say which happened: `split focused tile: wid=<new>
 beside <focused>` and `focused tile <focused> passed over: wid=<new> split
@@ -354,7 +354,7 @@ tiling, smart-insert capacity, drop and insertion previews, verified
 sizing, and `intendedTileRects`, which the drift monitor compares against.
 A rollback still reaches the whole usable frame (`restorationRect(for:)`),
 so a window standing in the strip of a raised edge goes back where it was.
-The scratchpad layer keeps its own inset region and ignores the override.
+Every scratchpad layer, main or custom, keeps its own inset region and ignores the override.
 
 ## Two-pass layout
 

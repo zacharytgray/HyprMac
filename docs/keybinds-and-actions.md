@@ -173,9 +173,11 @@ dropped, with a beep, while a display transition is settling.
 
 ## Window rules
 
-`windowRules` in `config.json` pins an app to a workspace, or to the scratchpad
-with `"workspace": 0`. Settings → Workspaces → "Pin apps" edits it, one rule per
-app:
+`windowRules` in `config.json` pins an app to a workspace, to the main
+scratchpad with `"workspace": 0`, or to a custom scratchpad with its ID (101
+and up, see "Custom scratchpads (config)"). That number is the app's one home
+(`WindowRule.home`). Settings → Workspaces → "Pin apps" and the scratchpad
+cards edit it, one rule per app:
 
 ```
 "windowRules": [
@@ -220,8 +222,8 @@ app:
   members keep their workspace. Startup and a Maximum splits change run
   the same pass.
 - **Skipped:** Quick Look previews (they belong to whichever app opened
-  them), windows on a disabled monitor, a rule naming a workspace outside
-  1–10, and windows that come back from a minimize, Cmd-H or an unreadable
+  them), windows on a disabled monitor, a rule naming a number that is
+  neither a workspace (1–10) nor a scratchpad, and windows that come back from a minimize, Cmd-H or an unreadable
   hold (they keep their workspace). A new pinned window that
   finds every workspace full stays on the one where it opened.
 
@@ -297,8 +299,10 @@ that kind of fact (`Models/ScratchpadDefinition.swift`):
   chord no default uses.
 
 `scratchpads` is written only when there is one, so a config without any
-is written as before. No `ConfigMigration` step: `windowRules` keeps its
-shape.
+is written as before. No `ConfigMigration` step and no schema bump: nothing
+old is rewritten. `windowRules` keeps its shape, `scratchpads` is a new
+optional key, and the new action is one more keybind that older builds skip
+(see "Per-element tolerance").
 
 Downgrade: 0.17.0 to 0.29.0 keep the rules (a rule naming 101 pins
 nothing there), but drop `scratchpads` and the `toggleCustomScratchpad`
@@ -629,6 +633,9 @@ drops it on its next save, so the file reads as v1 again. That is safe: the
 new build runs the v1 → v2 step again, and it changes only a Hypr+F that is
 still the old default.
 
+Custom scratchpads (0.30.0) needed no bump: they add an optional key and a
+keybind action, and change no old value.
+
 A future bump raises `currentVersion`, adds a step in `ConfigMigration` gated
 on the old version, and updates `ConfigMigrationTests` and
 `KeybindDecoderToleranceTests` for both shapes.
@@ -898,11 +905,11 @@ Synced over iCloud when sync is on.
 | `focusFollowsMouse` | boolean | — | `true` | Mouse → Focus |
 | `mouseHoverPollHz` | integer (Hz) | 60, 120, 240; other values show as Custom, below 30 runs at 30 | 120 | Mouse → Focus → Hover speed |
 | `keepCursorOnWorkspaceSwitch` | boolean | — | `false` | Mouse → Pointer |
-| `keepFloatingWindowsInFront` | boolean | — | `false`; onboarding preselects it on, What's New offers Turn On | Tiling → Floating windows |
+| `keepFloatingWindowsInFront` | boolean | — | `false`; onboarding preselects it on, 0.29.0's What's New offered Turn On | Tiling → Floating windows |
 | `excludedBundleIDs` | array of bundle IDs | — | `com.apple.FaceTime`, `com.apple.systempreferences` | Tiling → Float and tile rules (Always float an app) |
 | `floatingRules` | array of rules | see "Float and tile rules" | none | Tiling → Float and tile rules, the menu bar, Hypr+I |
 | `windowRules` | array of rules | see "Window rules" | none | Workspaces → Pin apps |
-| `scratchpads` | array of `{id, name}` | see "Custom scratchpads (config)" | none | none yet |
+| `scratchpads` | array of `{id, name}` | see "Custom scratchpads (config)" | none | Workspaces → Scratchpads |
 | `workspaceNames` | object, `"1"`…`"10"` → name | non-empty names | none | Workspaces → Names |
 | `restoreLayoutOnLaunch` | boolean | — | `false` | General → Startup |
 | `overlayAppearance` | string | `system`, `light`, `dark` | `system` | Appearance → Overlays → Overlay look |
