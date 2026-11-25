@@ -771,6 +771,12 @@ final class AdmissionRecoveryTests: XCTestCase {
         XCTAssertTrue(harness.scheduled.isEmpty)
     }
 
+    func testACustomScratchpadAdmissionIsNeverTracked() {
+        recovery.note(failedAdmission([26], workspace: ScratchpadID.firstCustom))
+        XCTAssertTrue(recovery.pendingWindowIDs.isEmpty)
+        XCTAssertTrue(harness.scheduled.isEmpty)
+    }
+
     // MARK: - cancellation
 
     func testACloseCancelsTheRetry() {

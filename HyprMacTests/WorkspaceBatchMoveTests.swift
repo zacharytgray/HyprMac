@@ -392,6 +392,22 @@ final class WorkspaceBatchMoveTests: XCTestCase {
         rig.assertNoHalfMoves()
     }
 
+    // twin: a custom scratchpad's number is refused the same way
+    func testACustomScratchpadIsNeverInvolved() {
+        let custom = ScratchpadID.firstCustom
+        let rig = BatchMoveRig()
+        let visible = rig.visible(on: 0)
+        rig.fill(visible, [1001, 1002])
+        rig.fill(rig.hidden(on: 0), [2001])
+        rig.workspaceManager.moveWindow(2001, toWorkspace: custom)
+
+        let result = rig.orchestrator.moveWindows([(rig.window(1001), custom), (rig.window(2001), visible)])
+
+        XCTAssertEqual(result.refused, [1001: .scratchpad, 2001: .scratchpad])
+        XCTAssertEqual(rig.workspace(of: 1001), visible)
+        XCTAssertEqual(rig.workspace(of: 2001), custom)
+    }
+
     func testScratchpadIsNeverInvolved() {
         let rig = BatchMoveRig()
         let visible = rig.visible(on: 0)

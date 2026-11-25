@@ -1028,7 +1028,7 @@ final class WindowDiscoveryService {
     /// - Returns: the move it made, nil for none.
     private func reapplyRules(toReopened w: HyprWindow) -> FloatingAdmissionPolicy.RuleStep? {
         let id = w.windowID
-        guard !w.isQuickLookPanel, workspaceManager.workspaceFor(id) != ScratchpadController.workspace,
+        guard !w.isQuickLookPanel, !(workspaceManager.workspaceFor(id).map(ScratchpadID.isScratchpad) ?? false),
               !(displayManager.screen(for: w).map(workspaceManager.isMonitorDisabled) ?? false)
         else { return nil }
         let bundleID = bundleIDForPID(w.ownerPID) ?? w.bundleID
@@ -1134,7 +1134,7 @@ final class WindowDiscoveryService {
             guard now >= entry.due else { continue }
             guard stateCache.floatingWindowIDs.contains(id),
                   let workspace = workspaceManager.workspaceFor(id),
-                  workspace != ScratchpadController.workspace,
+                  !ScratchpadID.isScratchpad(workspace),
                   !(displayManager.screen(for: w).map(workspaceManager.isMonitorDisabled) ?? false) else {
                 fixedSizeRechecks[id] = nil
                 continue
@@ -1206,7 +1206,7 @@ final class WindowDiscoveryService {
             let floating = stateCache.floatingWindowIDs.contains(id)
             let workspace = workspaceManager.workspaceFor(id)
             guard floating == entry.floating, !hasManualChoice(id),
-                  workspace != ScratchpadController.workspace,
+                  !(workspace.map(ScratchpadID.isScratchpad) ?? false),
                   !(displayManager.screen(for: w).map(workspaceManager.isMonitorDisabled) ?? false) else {
                 titleRuleRechecks[id] = nil
                 continue
@@ -1375,11 +1375,11 @@ final class WindowDiscoveryService {
         var reopenedOntoHidden: Set<CGWindowID> = []
         for w in allWindows {
             guard let recordedWs = workspaceManager.workspaceFor(w.windowID) else { continue }
-            // scratchpad members (ws 0) never drift — a tiled member is
-            // non-floating and passes the floater skip below, so it needs an
-            // explicit bail. (it's currently safe only by accident: ws 0 is
-            // never in monitorWorkspace.values.)
-            guard recordedWs != ScratchpadController.workspace else { continue }
+            // members of any scratchpad never drift — a tiled member is
+            // non-floating and passes the floater skip below, and a parked
+            // member that returns reads as reopened onto a hidden ws, so it
+            // needs an explicit bail.
+            guard !ScratchpadID.isScratchpad(recordedWs) else { continue }
             // a window that just returned from hidden while its recorded ws
             // is hidden is a recycled-id reopen — without reassignment it
             // ghosts untiled over the current workspace (invisible to FFM

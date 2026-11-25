@@ -52,7 +52,7 @@ final class ScratchpadInvariantTests: XCTestCase {
 
     /// the layer's visibility flag, the one thing these tests set by hand
     private func setLayerUp(_ up: Bool) {
-        workspaces.scratchpadVisible = up
+        workspaces.visibleScratchpad = up ? .main : nil
     }
 
     // MARK: - WorkspaceManager
@@ -185,4 +185,64 @@ final class ScratchpadInvariantTests: XCTestCase {
     }
 
     private static let golden = #"{"focusedMonitor":"Golden","focusedWorkspace":1,"monitors":[{"focused":true,"name":"Golden","visibleWorkspace":1}],"scratchpad":[{"app":"Unknown app","id":90},{"app":"Unknown app","id":91}],"scratchpadVisible":false,"version":1,"workspaces":[{"id":1,"monitor":"Golden","visible":true,"windows":[{"app":"Unknown app","floating":false,"focused":false,"id":10}]},{"id":2,"monitor":"Golden","visible":false,"windows":[]},{"id":3,"monitor":"Golden","visible":false,"windows":[]},{"id":4,"monitor":"Golden","visible":false,"windows":[]},{"id":5,"monitor":"Golden","visible":false,"windows":[]},{"id":6,"monitor":"Golden","visible":false,"windows":[]},{"id":7,"monitor":"Golden","visible":false,"windows":[]},{"id":8,"monitor":"Golden","visible":false,"windows":[]},{"id":9,"monitor":"Golden","visible":false,"windows":[]},{"id":10,"monitor":"Golden","visible":false,"windows":[]}]}"#
+
+    // MARK: - twins: a custom scratchpad gets the same answer as main
+
+    private let custom = ScratchpadID.firstCustom
+
+    func testOnlyTheScratchpadThatIsUpIsVisible() {
+        workspaces.assignWindow(1, toWorkspace: main)
+        workspaces.assignWindow(2, toWorkspace: custom)
+        workspaces.visibleScratchpad = ScratchpadID(workspace: custom)
+        XCTAssertTrue(workspaces.isWorkspaceVisible(custom))
+        XCTAssertTrue(workspaces.isWindowVisible(2))
+        XCTAssertFalse(workspaces.isWorkspaceVisible(main))
+        XCTAssertFalse(workspaces.isWindowVisible(1))
+        XCTAssertTrue(scratchpad.isVisible)
+
+        setLayerUp(true)
+        XCTAssertFalse(workspaces.isWorkspaceVisible(custom))
+        XCTAssertFalse(workspaces.isWindowVisible(2))
+    }
+
+    func testADisplayChangeLeavesACustomScratchpadTreeAlone() {
+        engine.seedTree([makeWindow(id: 1), makeWindow(id: 2)], onWorkspace: custom, screen: screen)
+
+        engine.handleDisplayChange(currentScreens: [], homeScreenForWorkspace: { _ in nil })
+
+        XCTAssertEqual(Set(engine.windowIDs(inTreeForWorkspace: custom, screen: screen)), [1, 2])
+    }
+
+    func testTheStaleMemberSweepSkipsEveryScratchpadTree() {
+        engine.seedTree([makeWindow(id: 1)], onWorkspace: main, screen: screen)
+        engine.seedTree([makeWindow(id: 2)], onWorkspace: custom, screen: screen)
+        let assigned: [CGWindowID: Int] = [1: 3, 2: 4]
+
+        XCTAssertTrue(engine.dropMisassignedMembers(workspaceFor: { assigned[$0] }).isEmpty)
+        XCTAssertEqual(engine.windowIDs(inTreeForWorkspace: main, screen: screen), [1])
+        XCTAssertEqual(engine.windowIDs(inTreeForWorkspace: custom, screen: screen), [2])
+    }
+
+    func testMovingACustomScratchpadWindowToTheNextEmptyWorkspaceIsRefused() {
+        let mover = InvariantWindow(id: 4402)
+        workspaces.assignWindow(mover.windowID, toWorkspace: custom)
+        cache.cachedWindows[mover.windowID] = mover
+        workspaces.visibleScratchpad = ScratchpadID(workspace: custom)
+        let shownBefore = workspaces.workspaceForScreen(screen)
+        let border = FocusBorder()
+        let orchestrator = WorkspaceOrchestrator(
+            workspaceManager: workspaces, tilingEngine: engine,
+            accessibility: AccessibilityManager(), displayManager: display,
+            cursorManager: CursorManager(), stateCache: cache,
+            focusController: FocusStateController(focusBorder: border), focusBorder: border,
+            dimmingOverlay: DimmingOverlay(), suppressions: SuppressionRegistry(),
+            revalidation: MinimaRevalidation())
+        orchestrator.actualFocusedWindow = { mover }
+        orchestrator.isScratchpadWindow = { _ in false }
+
+        orchestrator.moveToNextEmptyWorkspace()
+
+        XCTAssertEqual(workspaces.workspaceFor(mover.windowID), custom)
+        XCTAssertEqual(workspaces.workspaceForScreen(screen), shownBefore)
+    }
 }

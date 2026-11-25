@@ -95,7 +95,7 @@ final class ScratchpadController {
     /// screenUnderCursor when unset.
     private var shownScreen: NSScreen?
 
-    var isVisible: Bool { workspaceManager.scratchpadVisible }
+    var isVisible: Bool { workspaceManager.visibleScratchpad != nil }
 
     /// The layer while it's up: its monitor and the members on screen.
     /// Directional focus, swap, resize and split stay inside it.
@@ -256,7 +256,7 @@ final class ScratchpadController {
 
         if summonedIDs.isEmpty {
             // every member closed: nothing left to show
-            workspaceManager.scratchpadVisible = false
+            workspaceManager.visibleScratchpad = nil
             lastShownFrames = [:]
             shownScreen = nil
             updatePositionCache()
@@ -338,7 +338,7 @@ final class ScratchpadController {
         suppressions.suppress(.mouseFocus, for: SuppressionDelay.mouseFocus)
         focusBeforeShow = focusController.lastFocusedID
         shownAt = Date()
-        workspaceManager.scratchpadVisible = true
+        workspaceManager.visibleScratchpad = .main
 
         // ordering is load-bearing: within the normal level, stacking is
         // recency, so the scrim must be above the tiles before the members
@@ -460,7 +460,7 @@ final class ScratchpadController {
         for w in accessibility.getAllWindows() where ids.contains(w.windowID) {
             savePlacementAndPark(w, parkScreen: parkScreen)
         }
-        workspaceManager.scratchpadVisible = false
+        workspaceManager.visibleScratchpad = nil
         summonedIDs = []
         lastShownFrames = [:]
         shownScreen = nil
@@ -769,7 +769,7 @@ final class ScratchpadController {
         // `WindowManager.forgetApp` already removed it.
         tilingEngine.removeWindowID(id)
         if isVisible && summonedIDs.isEmpty {
-            workspaceManager.scratchpadVisible = false
+            workspaceManager.visibleScratchpad = nil
             lastShownFrames = [:]
             shownScreen = nil
             updatePositionCache()
@@ -821,7 +821,7 @@ final class ScratchpadController {
                 backmost = id
                 let over = above.filter { $0.bounds.intersects(bounds) }.map(\.id)
                 if !over.isEmpty { covered[id] = over }
-            } else if let ws = workspaceManager.workspaceFor(id), ws != Self.workspace {
+            } else if let ws = workspaceManager.workspaceFor(id), !ScratchpadID.isScratchpad(ws) {
                 // unmanaged windows (a member app's settings panel, system
                 // panels) are left where they are
                 above.append((id, bounds))
@@ -861,7 +861,7 @@ final class ScratchpadController {
         guard isVisible, Date().timeIntervalSince(shownAt) > showGraceSec,
               let focused = accessibility.getFocusedWindow(),
               !summonedIDs.contains(focused.windowID),
-              let ws = workspaceManager.workspaceFor(focused.windowID), ws != Self.workspace else { return }
+              let ws = workspaceManager.workspaceFor(focused.windowID), !ScratchpadID.isScratchpad(ws) else { return }
         hyprLog(.notice, .focus, "scratchpad: focus escaped to '\(focused.title ?? "?")' (\(focused.windowID)) on ws\(ws)")
         refocusMember(reason: "scratchpad-focus-escaped")
     }

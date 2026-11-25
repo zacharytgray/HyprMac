@@ -3725,7 +3725,7 @@ class WindowManager {
         var readings: [TiledDriftReading] = []
         for window in allWindows {
             guard let workspace = workspaceManager.workspaceFor(window.windowID),
-                  workspace != ScratchpadController.workspace,
+                  !ScratchpadID.isScratchpad(workspace),
                   workspaceManager.isWorkspaceVisible(workspace),
                   !isFloating(window.windowID),
                   !tilingEngine.isMaximized(window.windowID),

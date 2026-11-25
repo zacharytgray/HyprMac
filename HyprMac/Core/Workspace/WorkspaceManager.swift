@@ -113,12 +113,12 @@ class WorkspaceManager {
 
     let workspaceCount = Constants.workspaceCount
 
-    /// True while the scratchpad layer is summoned. Workspace 0 is the
-    /// scratchpad pseudo-workspace — never in `monitorWorkspace`, so its
-    /// visibility is this flag alone. Routing it through
-    /// `isWorkspaceVisible` propagates member behavior to FFM, floater
-    /// cycling, raise-behind, dim carve-outs, and discovery for free.
-    var scratchpadVisible = false
+    /// The scratchpad layer that is up, nil while none is. A scratchpad's
+    /// pseudo-workspace is never in `monitorWorkspace`, so its visibility is
+    /// this alone. Routing it through `isWorkspaceVisible` propagates member
+    /// behavior to FFM, floater cycling, raise-behind, dim carve-outs, and
+    /// discovery for free.
+    var visibleScratchpad: ScratchpadID?
 
     init(displayManager: DisplayManager) {
         self.displayManager = displayManager
@@ -304,9 +304,9 @@ class WorkspaceManager {
     }
 
     /// `true` when `workspace` is currently shown on any screen.
-    /// Workspace 0 (scratchpad) is visible only while summoned.
+    /// A scratchpad is visible only while its layer is up.
     func isWorkspaceVisible(_ workspace: Int) -> Bool {
-        if workspace == 0 { return scratchpadVisible }
+        if let id = ScratchpadID(workspace: workspace) { return visibleScratchpad == id }
         return monitorWorkspace.values.contains(workspace)
     }
 

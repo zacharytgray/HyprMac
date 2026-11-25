@@ -167,7 +167,7 @@ final class WorkspaceOrchestrator {
               !stateCache.hiddenWindowIDs.contains(focused.windowID),
               !isScratchpadWindow(focused.windowID),
               let sourceWorkspace = workspaceManager.workspaceFor(focused.windowID),
-              sourceWorkspace != TilingEngine.scratchpadWorkspace,
+              !ScratchpadID.isScratchpad(sourceWorkspace),
               workspaceManager.isWorkspaceVisible(sourceWorkspace),
               let initialPhysicalScreen = displayManager.screen(for: focused),
               !workspaceManager.isMonitorDisabled(initialPhysicalScreen),
@@ -727,7 +727,7 @@ final class WorkspaceOrchestrator {
         defer { if !revealed.isEmpty { onFloatersRevealed(revealed) } }
         for w in allWindows where stateCache.floatingWindowIDs.contains(w.windowID) {
             guard let ws = workspaceManager.workspaceFor(w.windowID),
-                  ws != ScratchpadController.workspace,
+                  !ScratchpadID.isScratchpad(ws),
                   workspaceManager.isWorkspaceVisible(ws),
                   workspaceManager.savedFloatingFrame(for: w.windowID) != nil
             else { continue }
@@ -1238,7 +1238,7 @@ final class WorkspaceOrchestrator {
             let id = window.windowID
             let source = workspaceManager.workspaceFor(id)
             if source == number { continue }
-            if number == TilingEngine.scratchpadWorkspace || source == TilingEngine.scratchpadWorkspace
+            if ScratchpadID.isScratchpad(number) || (source.map(ScratchpadID.isScratchpad) ?? false)
                 || isScratchpadWindow(id) {
                 result.refused[id] = .scratchpad
                 continue

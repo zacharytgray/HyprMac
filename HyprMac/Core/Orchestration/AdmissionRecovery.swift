@@ -274,7 +274,7 @@ final class AdmissionRecovery {
     func note(_ result: TilingEngine.AdmissionResult) {
         // the scratchpad layer runs its own recovery and must never enter
         // this path
-        guard result.workspace != TilingEngine.scratchpadWorkspace else { return }
+        guard !ScratchpadID.isScratchpad(result.workspace) else { return }
 
         noteVacated(result)
 

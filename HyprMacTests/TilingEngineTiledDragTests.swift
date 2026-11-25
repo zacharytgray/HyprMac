@@ -873,6 +873,13 @@ final class TilingEngineTiledDragTests: XCTestCase {
                      "a floater in the release tree")
     }
 
+    func testPreviewTargetIsDeclinedOverACustomScratchpad() throws {
+        let fixture = makeCrossFixture()
+        let snapshot = try captureCross(fixture)
+        XCTAssertNil(fixture.engine.tiledDragPreviewTarget(
+            for: snapshot, location: (ScratchpadID.firstCustom, fixture.wide, [])))
+    }
+
     func testSameMonitorDropIgnoresTheReleaseLocation() throws {
         let fixture = makeCrossFixture()
         let targetTree = fixture.engine.existingTree(forWorkspace: 2, screen: fixture.wide)

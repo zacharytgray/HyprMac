@@ -1159,6 +1159,10 @@ final class WindowDiscoveryServiceTests: XCTestCase {
         XCTAssertEqual(workspaces.workspaceFor(26), workspace, file: file, line: line)
     }
 
+    func testACustomScratchpadMemberReopenedWithItsIdStaysInTheScratchpad() {
+        scratchpadReopenStaysPut(workspace: ScratchpadID.firstCustom)
+    }
+
     // ordinary drift skips a floater: one dragged onto the other display
     // keeps its workspace, where a tiled one moves with it
     func testAFloaterThatNeverLeftDoesNotDrift() {
@@ -2067,6 +2071,16 @@ final class WindowDiscoveryServiceTests: XCTestCase {
         var settable: Bool? = false
         let (svc, cache, workspaces, w, advance) = fixedSizeFixture { settable }
         workspaces.moveWindow(2, toWorkspace: ScratchpadController.workspace)
+        settable = true
+        advance()
+        XCTAssertTrue(compute(svc, snapshot: [w], runningPIDs: [100]).unfloated.isEmpty)
+        XCTAssertTrue(cache.floatingWindowIDs.contains(2))
+    }
+
+    func testACustomScratchpadMemberIsNotHandedToTiling() {
+        var settable: Bool? = false
+        let (svc, cache, workspaces, w, advance) = fixedSizeFixture { settable }
+        workspaces.moveWindow(2, toWorkspace: ScratchpadID.firstCustom)
         settable = true
         advance()
         XCTAssertTrue(compute(svc, snapshot: [w], runningPIDs: [100]).unfloated.isEmpty)

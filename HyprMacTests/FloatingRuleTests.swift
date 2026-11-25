@@ -469,6 +469,10 @@ final class FloatingRuleDiscoveryTests: XCTestCase {
         XCTAssertNil(svc.secondsUntilARetryIsDue, "the re-check ends", file: file, line: line)
     }
 
+    func testALateTitleLeavesACustomScratchpadMemberAlone() {
+        lateTitleLeavesItAlone(movedTo: ScratchpadID.firstCustom)
+    }
+
     func testALateTitleHandsAFloaterToATileRule() {
         let rule = FloatingRule(bundleID: teams, action: .tile, match: .titleContains("Meeting"))
         let (_, cache, _, setTitle, next) = lateTitleFixture(rule: rule, startTitle: nil, excluded: [teams])
@@ -812,6 +816,14 @@ final class ReopenedWindowRuleTests: XCTestCase {
         let rule = FloatingRule(bundleID: mail, action: .float)
         let (changes, r) = hideAndReturn(.absent, before: [], after: [rule],
                                          workspace: ScratchpadController.workspace)
+        XCTAssertTrue(changes.ruleFloated.isEmpty)
+        XCTAssertFalse(r.cache.floatingWindowIDs.contains(5))
+    }
+
+    func testAReopenOnACustomScratchpadIsLeftToIt() {
+        let rule = FloatingRule(bundleID: mail, action: .float)
+        let (changes, r) = hideAndReturn(.absent, before: [], after: [rule],
+                                         workspace: ScratchpadID.firstCustom)
         XCTAssertTrue(changes.ruleFloated.isEmpty)
         XCTAssertFalse(r.cache.floatingWindowIDs.contains(5))
     }
@@ -1209,6 +1221,17 @@ final class FloatingRuleControllerTests: XCTestCase {
         let before = h.controller.ruleBook
         h.rules = [FloatingRule(bundleID: zoom, action: .float, match: .titleIs("Zoom Meeting"))]
         let result = h.controller.applyRuleChange(from: before, windows: [stashed, ghost])
+        XCTAssertEqual(result.floated, [])
+        XCTAssertEqual(h.retiles, 0)
+    }
+
+    func testARuleChangeLeavesACustomScratchpadAlone() {
+        let h = Harness()
+        let stashed = h.window(1, bundleID: zoom, title: "Zoom Meeting", floating: false)
+        h.workspaces.moveWindow(1, toWorkspace: ScratchpadID.firstCustom)
+        let before = h.controller.ruleBook
+        h.rules = [FloatingRule(bundleID: zoom, action: .float, match: .titleIs("Zoom Meeting"))]
+        let result = h.controller.applyRuleChange(from: before, windows: [stashed])
         XCTAssertEqual(result.floated, [])
         XCTAssertEqual(h.retiles, 0)
     }

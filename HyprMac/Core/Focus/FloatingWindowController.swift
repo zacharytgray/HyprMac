@@ -1099,7 +1099,7 @@ final class FloatingWindowController {
             guard stateCache.knownWindowIDs.contains(id), !stateCache.hiddenWindowIDs.contains(id),
                   !window.isQuickLookPanel, manualChoices[id] == nil,
                   let workspace = workspaceManager.workspaceFor(id),
-                  workspace != ScratchpadController.workspace,
+                  !ScratchpadID.isScratchpad(workspace),
                   !(displayManager.screen(for: window).map(workspaceManager.isMonitorDisabled) ?? false)
             else { continue }
             let after = window.floatingVerdict(new)

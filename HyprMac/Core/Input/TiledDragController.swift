@@ -409,7 +409,7 @@ final class TiledDragController {
                                         reason: "tiled drag across monitors")
             committedAcross = frames
         }
-        if completion.snapshot.context.workspace == ScratchpadController.workspace {
+        if ScratchpadID.isScratchpad(completion.snapshot.context.workspace) {
             scratchpad.syncTiledFrames()
         }
         // the same per-window decisions the tiled-position cache just

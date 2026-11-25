@@ -40,7 +40,7 @@ final class ActionDispatcher {
         _ windowIDs: [CGWindowID],
         workspaceFor: (CGWindowID) -> Int?
     ) -> [CGWindowID] {
-        windowIDs.filter { workspaceFor($0) != ScratchpadController.workspace }
+        windowIDs.filter { !(workspaceFor($0).map(ScratchpadID.isScratchpad) ?? false) }
     }
 
     /// Workspace a window rule pins this window's app to, nil when none
@@ -391,7 +391,7 @@ final class ActionDispatcher {
             cancelAdmissionRecovery(hiddenID, "native tab switch")
             if let workspace = workspaceManager.workspaceFor(hiddenID) {
                 workspaceManager.assignWindow(shownID, toWorkspace: workspace)
-                if workspace == ScratchpadController.workspace { scratchpadTabSwitch(hiddenID, shownID) }
+                if ScratchpadID.isScratchpad(workspace) { scratchpadTabSwitch(hiddenID, shownID) }
             } else {
                 // a floater on a disabled monitor has none, and a ghost's
                 // stale one must not come back with the tab
@@ -510,7 +510,7 @@ final class ActionDispatcher {
                                  gate: CursorPlacementGate) -> [CGWindowID: CursorMove] {
         let candidates = changes.newWindows.filter {
             !changes.newOnDisabledMonitor.contains($0.windowID)
-                && workspaceManager.workspaceFor($0.windowID) != ScratchpadController.workspace
+                && !(workspaceManager.workspaceFor($0.windowID).map(ScratchpadID.isScratchpad) ?? false)
         } + changes.returned.filter { changes.reopenedAfterClose.contains($0.windowID) }
         guard !candidates.isEmpty else { return [:] }
         let cursorScreen = screenUnderCursor()
@@ -1287,7 +1287,7 @@ final class ActionDispatcher {
 
         let outcome = tilingEngine.resizeInDirection(focused, direction: direction,
                                                      onWorkspace: workspace, screen: screen)
-        if workspace == ScratchpadController.workspace { scratchpadLayoutChanged() }
+        if ScratchpadID.isScratchpad(workspace) { scratchpadLayoutChanged() }
         updatePositionCache()
         showRefusal(outcome, focused: focused, action: "resizeDirection", message: Self.layoutRefusedMessage)
     }
@@ -1300,7 +1300,7 @@ final class ActionDispatcher {
         hyprLog(.debug, .orchestration, "toggleSplit on '\(focused.title ?? "?")'")
 
         let outcome = tilingEngine.toggleSplit(focused, onWorkspace: workspace, screen: screen)
-        if workspace == ScratchpadController.workspace { scratchpadLayoutChanged() }
+        if ScratchpadID.isScratchpad(workspace) { scratchpadLayoutChanged() }
         updatePositionCache()
         showRefusal(outcome, focused: focused, action: "toggleSplit", message: Self.layoutRefusedMessage)
     }

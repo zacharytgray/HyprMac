@@ -1077,13 +1077,13 @@ class TilingEngine {
         func decline(_ reason: String) -> Result<CrossMonitorTarget, CrossMonitorDecline> {
             .failure(CrossMonitorDecline(reason: reason))
         }
-        guard snapshot.context.workspace != Self.scratchpadWorkspace else {
+        guard !ScratchpadID.isScratchpad(snapshot.context.workspace) else {
             return decline("the source is the scratchpad")
         }
         guard let release = releaseLocation() else {
             return decline("no release location (see the refusal above)")
         }
-        guard release.workspace != Self.scratchpadWorkspace else {
+        guard !ScratchpadID.isScratchpad(release.workspace) else {
             return decline("the release workspace is the scratchpad")
         }
         guard release.workspace != snapshot.context.workspace else {
@@ -1272,11 +1272,11 @@ class TilingEngine {
         // misses it and the window ends up duplicated across two trees, feeding
         // intendedTileRects a wrong-monitor rect and scrambling directional focus.
         for key in trees.keys {
-            // scratchpad (ws 0) tree has no static home (homeScreenForWorkspace(0)
-            // is nil) so it would land in orphans and get destroyed on every
+            // a scratchpad tree has no static home (homeScreenForWorkspace is
+            // nil for it) so it would land in orphans and get destroyed on every
             // display change / wake. leave it alone — the next show() reconciles
-            // it (tileScratchpad clears any stale (0, deadScreen) tree).
-            if key.workspace == Self.scratchpadWorkspace { continue }
+            // it (tileScratchpad clears that scratchpad's tree on a dead screen).
+            if ScratchpadID.isScratchpad(key.workspace) { continue }
             let dest = homeScreenForWorkspace(key.workspace)
             let homeID = dest.map { TilingKey(workspace: key.workspace, screen: $0).screenID }
             if homeID == key.screenID { continue }
@@ -1432,7 +1432,7 @@ class TilingEngine {
     /// member back, so restoration uses the whole monitor, as tileScratchpad
     /// does. nil for every other key.
     private func scratchpadRestorationFrame(for key: TilingKey) -> CGRect? {
-        guard key.workspace == Self.scratchpadWorkspace,
+        guard ScratchpadID.isScratchpad(key.workspace),
               let screen = displayManager.screens.first(where: {
                   TilingKey(workspace: key.workspace, screen: $0) == key
               }) else { return nil }
@@ -2964,7 +2964,7 @@ class TilingEngine {
     /// resizes, split toggles and retiles in the layer read it here, so
     /// they stay inside the region instead of spreading over the monitor.
     private func layoutRect(for key: TilingKey, screen: NSScreen) -> CGRect {
-        if key.workspace == Self.scratchpadWorkspace, let region = scratchpadRegions[key] {
+        if ScratchpadID.isScratchpad(key.workspace), let region = scratchpadRegions[key] {
             return region
         }
         return Self.insetBottom(Self.tilingRect(displayManager.cgRect(for: screen), outerPadding: outerPadding,
@@ -3102,7 +3102,7 @@ class TilingEngine {
     @discardableResult
     func dropMisassignedMembers(workspaceFor: (CGWindowID) -> Int?) -> [CGWindowID] {
         var dropped: [CGWindowID] = []
-        for (key, t) in trees where key.workspace != Self.scratchpadWorkspace {
+        for (key, t) in trees where !ScratchpadID.isScratchpad(key.workspace) {
             let stale = t.allWindows.filter {
                 guard let assigned = workspaceFor($0.windowID) else { return false }
                 return assigned != key.workspace
