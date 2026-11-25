@@ -18,6 +18,8 @@ struct AppLauncherEditorSheet: View {
     @State private var useControl = false
     @State private var useOption = false
     @State private var useCommand = false
+    /// macOS shortcuts that are on. nil when they couldn't be read
+    @State private var system: [SystemShortcut]? = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: HyprSpacing.lg) {
@@ -89,11 +91,7 @@ struct AppLauncherEditorSheet: View {
                     useControl: $useControl, useOption: $useOption,
                     useCommand: $useCommand
                 )
-                if let taken = conflict {
-                    Text("Already bound to \(taken.actionDescription)")
-                        .font(.caption2)
-                        .foregroundStyle(.red)
-                }
+                KeyConflictCaption(conflict: conflict, systemUnreadable: system == nil)
             }
 
             HStack {
@@ -108,6 +106,7 @@ struct AppLauncherEditorSheet: View {
         }
         .padding(HyprSpacing.xl)
         .frame(width: 460)
+        .readingSystemShortcuts(into: $system)
     }
 
     private func pickApp() {
@@ -132,8 +131,11 @@ struct AppLauncherEditorSheet: View {
                        action: .launchApp(bundleID: selectedBundleID))
     }
 
-    private var conflict: Keybind? {
-        recordedKeyCode == 0 ? nil : otherBinds.conflict(with: built, editing: nil)
+    private var conflict: KeyConflict? {
+        guard recordedKeyCode != 0 else { return nil }
+        return KeyConflict.check(keyCode: built.keyCode, modifiers: built.modifiers,
+                                 editing: nil, binds: otherBinds,
+                                 system: system, hyprKey: UserConfig.shared.hyprKey)
     }
 
     private func save() {
