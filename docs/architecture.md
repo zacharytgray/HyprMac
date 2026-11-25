@@ -177,7 +177,7 @@ live for the entire app lifetime. The process-wide singletons are
 | `FailedTilePromptController` | The once-per-app offer after admission recovery floated a new window in place. `FailedTilePromptPolicy` decides. |
 | `ScreenRecordingAccess` | Screen Recording for Keep floating windows in front, as onboarding, Settings and What's New show it: granted, not granted, or granted but waiting on a reopen (a fresh `--check-screen-recording` copy of the binary answers that). Holds the Reopen HyprMac hook `AppDelegate.reopen` sets. |
 | `OwnPanelTracker` | HyprMac's own panels (menu bar panel, rules overlay); hover focus pauses while one is visible. |
-| `MouseTrackingManager` | Focus-follows-mouse, refocus-under-cursor, menu and popup suppression. |
+| `MouseTrackingManager` | Focus-follows-mouse, refocus-under-cursor, menu and popup suppression. Hover and clicks stop at a HyprMac window that takes the click (Settings, the Colors panel); click-through chrome and stand-ins are looked through. |
 | `TiledFocusRouter` | Focus for hover, Hypr+Arrow, Hypr keydown and the focus invariant. Puts floaters an old tile covers back on top, then focuses and lifts the target. |
 | `WindowStacking` | Rules over the CG window list: the frontmost app's open popup, pointer hit-test, floaters above or below a tile, the tiles covering each floater, and the rect-strip `subtract` that `FocusBorder` shares. Pure apart from `onScreen()` and `bounds(of:)`, which read the list. `bounds(of:)` returns one window's current frame. |
 | `TiledDragHandler` | Owns captured press/release state, cancellation, and verified cache updates. |

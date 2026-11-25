@@ -183,7 +183,7 @@ struct AppearanceSettingsView: View {
         SettingsRow(title, icon: icon, tint: tint, subtitle: subtitle, divider: divider) {
             ColorPickerRow(label: "", isCustom: hex != nil, onReset: { set(nil) },
                            color: Binding(get: { Color(resolved) }, set: { set(NSColor($0).hexString) }),
-                           defaultLabel: defaultLabel + " · default")
+                           defaultLabel: defaultLabel + " · default", accessibilityTitle: title)
         }
     }
 
@@ -225,7 +225,7 @@ struct AppearanceSettingsView: View {
                                onReset: { config.overlayAccentHex = nil },
                                color: Binding(get: { Color.overlayPrimary },
                                               set: { config.overlayAccentHex = NSColor($0).hexString }),
-                               defaultLabel: "cyan · default")
+                               defaultLabel: "cyan · default", accessibilityTitle: "Overlay accent")
             }
         }
     }

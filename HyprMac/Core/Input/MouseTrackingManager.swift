@@ -329,8 +329,9 @@ class MouseTrackingManager {
         let hit = hover(at: cgPoint)
         switch hit {
         case .blocked(let raised):
-            // over an open menu or a panel of the frontmost app. the window
-            // below is not the target, and focusing it would close the menu.
+            // over an open menu or a panel of the frontmost app, or over
+            // Settings or another window of ours. the window below is not
+            // the target, and focusing it would close the menu.
             noteBlocked("raised window \(raised.windowID) pid=\(raised.ownerPID) layer=\(raised.layer)")
             hyprLog(.debug, .mouse, "ffm-bail: over raised window \(raised.windowID) layer=\(raised.layer)")
             return nil
@@ -565,8 +566,18 @@ class MouseTrackingManager {
     /// Pointer hit test at `point` (CG coordinates) against the cached list.
     func hitTest(at point: CGPoint, maxAge: CFAbsoluteTime = MouseTrackingManager.windowListMaxAge) -> WindowStacking.Hit {
         guard let windows = stackedWindows(maxAge: maxAge) else { return .none }
+        if let own = ownWindowHit(at: point, in: windows) { return .blocked(own) }
         return WindowStacking.hitTest(point, in: windows, frontmostPID: frontmostPID(), ownPID: ownPID,
                                       managedFloaters: floatingWindowIDs(), mouseTarget: mouseTargetAt)
+    }
+
+    /// Settings, the Colors panel or another window of ours under the
+    /// pointer. Hover and clicks stop there, so the tile below it doesn't
+    /// take focus and pull HyprMac out of the front. A stand-in is left to
+    /// its own path: it stands for its floater.
+    private func ownWindowHit(at point: CGPoint, in windows: [StackedWindow]) -> StackedWindow? {
+        guard standInFloaterAt(point) == nil else { return nil }
+        return WindowStacking.ownWindow(at: point, in: windows, ownPID: ownPID, mouseTarget: mouseTargetAt)
     }
 
     /// The hit test `refocusUnderCursor` shares with hover, through the
@@ -599,6 +610,7 @@ class MouseTrackingManager {
             hyprLog(.notice, .mouse, "ffm resumed: popup \(pausedByPopupID) gone")
             pausedByPopupID = 0
         }
+        if let own = ownWindowHit(at: point, in: windows) { return .blocked(own) }
         return WindowStacking.hitTest(point, in: windows, frontmostPID: front, ownPID: ownPID,
                                       managedFloaters: floatingWindowIDs(), mouseTarget: mouseTargetAt)
     }
