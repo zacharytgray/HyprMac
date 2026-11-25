@@ -183,6 +183,8 @@ final class ActionDispatcher {
     }
     var toggleScratchpad: () -> Void = {}
     var moveToScratchpad: () -> Void = {}
+    // a custom scratchpad's key
+    var toggleCustomScratchpad: (ScratchpadID) -> Void = { _ in }
     // the scratchpad layer while it's up. directional actions stay inside it
     var scratchpadLayer: () -> ScratchpadController.Layer? = { nil }
     // the engine re-laid the layer's tree
@@ -326,6 +328,8 @@ final class ActionDispatcher {
         // is on its way there
         let pinPlaced = Set(pinnedReopens.map(\.windowID)).union(cursorMoves.keys)
         for drift in changes.screenDrift where !pinPlaced.contains(drift.windowID) {
+            // a scratchpad took it above (a key press waiting on its app)
+            if workspaceManager.workspaceFor(drift.windowID).map(ScratchpadID.isScratchpad) ?? false { continue }
             workspaceManager.moveWindow(drift.windowID, toWorkspace: drift.toWorkspace)
         }
 
@@ -674,9 +678,12 @@ final class ActionDispatcher {
         case .moveToScratchpad:
             moveToScratchpad()
         case .toggleCustomScratchpad(let id):
-            // config only for now: the layer has no runtime yet
-            hyprLog(.notice, .orchestration, "custom scratchpad \(id): not available in this build")
-            NSSound.beep()
+            if let scratchpad = ScratchpadID(workspace: id), scratchpad.ownsWholeApps {
+                toggleCustomScratchpad(scratchpad)
+            } else {
+                hyprLog(.notice, .orchestration, "custom scratchpad key: \(id) is no custom scratchpad")
+                NSSound.beep()
+            }
         case .resizeDirection(let dir):
             resizeInDirection(dir)
         case .toggleTiling:
@@ -1197,11 +1204,17 @@ final class ActionDispatcher {
             return
         }
         guard let focused = currentFocusedWindow() else { return }
-        if floatingController.isMaximized(focused.windowID) {
-            floatingController.forgetMaximized(focused.windowID)
-            if let screen = displayManager.screen(for: focused) { onFloaterMaximizeChanged(screen, false) }
+        endMaximize(involving: focused)
+    }
+
+    /// Take `window` out of a maximize, its own as a floater or its
+    /// workspace's as a tile, so the layout is back before it moves.
+    func endMaximize(involving window: HyprWindow) {
+        if floatingController.isMaximized(window.windowID) {
+            floatingController.forgetMaximized(window.windowID)
+            if let screen = displayManager.screen(for: window) { onFloaterMaximizeChanged(screen, false) }
         }
-        if let location = tilingEngine.maximizeLocation(involving: focused.windowID) {
+        if let location = tilingEngine.maximizeLocation(involving: window.windowID) {
             tilingEngine.endMaximize(onWorkspace: location.workspace, screen: location.screen)
             updatePositionCache()
         }

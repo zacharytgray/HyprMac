@@ -65,9 +65,10 @@ are the action names, not the legacy JSON keys: use `switchWorkspace`, not
 
 ### Not available
 
-`runCommand`, `launchApp` and `saveLayout` have no link. A web page can open
-a `hyprmac://` link once the browser asks you, so no link may run a program
-or overwrite saved state.
+`runCommand`, `launchApp`, `saveLayout` and `toggleCustomScratchpad` have no
+link. A web page can open a `hyprmac://` link once the browser asks you, so
+no link may run a program or overwrite saved state. A custom scratchpad's
+key launches its apps when they are not running.
 
 ## Examples
 

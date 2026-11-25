@@ -43,7 +43,7 @@ enum ActionPolicy {
         switch action {
         case .switchWorkspace, .moveToWorkspace, .moveToWorkspaceAndFollow, .moveWindowToMonitor,
              .cycleWorkspace, .moveToNextEmptyWorkspace, .toggleMaximize, .saveLayout,
-             .restoreLayout, .retileAll:
+             .restoreLayout, .retileAll, .toggleCustomScratchpad:
             return true
         default:
             return false

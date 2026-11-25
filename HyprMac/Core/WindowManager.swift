@@ -423,6 +423,36 @@ class WindowManager {
                 rules: self.config.windowRules) else { return nil }
             return home
         }
+        scratchpad.scratchpadApps = { [weak self] id in
+            self?.config.windowRules.filter { $0.workspace == id.workspace }.map(\.bundleID) ?? []
+        }
+        scratchpad.scratchpadExists = { [weak self] id in
+            id.isMain || (self?.config.scratchpads.contains { $0.id == id.workspace } ?? false)
+        }
+        scratchpad.scratchpadName = { [weak self] id in
+            self?.config.scratchpadName(id) ?? ScratchpadDefinition.defaultName(for: id.workspace)
+        }
+        scratchpad.appName = { bundleID in
+            NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.localizedName
+                ?? appDisplayName(for: bundleID)
+        }
+        scratchpad.appState = { [weak self] bundleID in
+            self?.scratchpadAppState(bundleID) ?? .notRunning
+        }
+        scratchpad.reviveApp = { [weak self] bundleID, state in
+            self?.appLauncher.revive(bundleID: bundleID, state: state)
+        }
+        scratchpad.showHUD = { [weak self] caption, title, detail, failed in
+            guard let self else { return }
+            let screen = self.displayManager.screenUnderCursor()
+            let target = self.workspaceManager.isMonitorDisabled(screen)
+                ? self.displayManager.screens.first { !self.workspaceManager.isMonitorDisabled($0) }
+                : screen
+            guard let target else { return }
+            self.workspaceOverview.showStatusHUD(caption: caption, title: title, detail: detail,
+                                                 failed: failed, screen: target)
+        }
+        scratchpad.endMaximize = { [weak self] w in self?.actionDispatcher.endMaximize(involving: w) }
         scratchpad.raiseScrim = { [weak self] in
             guard let self else { return }
             self.floaterStandIn.hideAll(reason: "scratchpad")
@@ -738,6 +768,7 @@ class WindowManager {
         }
         actionDispatcher.toggleScratchpad = { [weak self] in self?.scratchpad.toggle(.main) }
         actionDispatcher.moveToScratchpad = { [weak self] in self?.scratchpad.sendFocusedWindow() }
+        actionDispatcher.toggleCustomScratchpad = { [weak self] id in self?.scratchpad.pressKey(id) }
         actionDispatcher.scratchpadLayer = { [weak self] in self?.scratchpad.visibleLayer }
         actionDispatcher.scratchpadLayoutChanged = { [weak self] in self?.scratchpad.syncTiledFrames() }
         actionDispatcher.refocusScratchpad = { [weak self] in
@@ -2627,7 +2658,7 @@ class WindowManager {
     private static let untouchingActions: Set<String> = [
         "switchWorkspace", "cycleWorkspace", "focusDirection", "focusFloating", "focusMenuBar",
         "showKeybinds", "showWorkspaceOverview", "showWindowRules", "toggleTiling", "retileAll",
-        "saveLayout", "restoreLayout", "toggleScratchpad", "launchApp", "runCommand",
+        "saveLayout", "restoreLayout", "toggleScratchpad", "toggleCustomScratchpad", "launchApp", "runCommand",
     ]
 
     /// The tutorial ended: HyprMac's own panels it may have opened close
@@ -2869,6 +2900,26 @@ class WindowManager {
                 + " \(stashed) of \(handoff.scratchpad.count) in the scratchpad,"
                 + " \(stashedCustom) of \((handoff.customScratchpads ?? []).map(\.windows.count).reduce(0, +)) in custom ones,"
                 + " showing \(handoff.visibleWorkspaces)")
+    }
+
+    /// Where one app of a custom scratchpad stands for its key. A window
+    /// counts when discovery knows it and it is not hidden; a parked member
+    /// and one on a hidden workspace count, though the position cache keeps
+    /// only visible windows. The AX read for minimized windows runs only
+    /// when nothing else decided.
+    private func scratchpadAppState(_ bundleID: String) -> ScratchpadAppState {
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+        guard let app = apps.first else { return .notRunning }
+        let pids = Set(apps.map(\.processIdentifier))
+        let isHidden = apps.contains(where: \.isHidden)
+        let tracked = !isHidden && stateCache.windowOwners.contains { owner in
+            let id = owner.key
+            return pids.contains(owner.value) && stateCache.knownWindowIDs.contains(id)
+                && !stateCache.hiddenWindowIDs.contains(id) && !stateCache.popupWindowIDs.contains(id)
+        }
+        let minimized = isHidden || tracked ? 0 : AppLauncherManager.minimizedWindowCount(pid: app.processIdentifier)
+        return ScratchpadAppState.classify(isRunning: true, isHidden: isHidden, hasTrackedWindow: tracked,
+                                           minimizedWindowCount: minimized)
     }
 
     private func windowRef(for window: HyprWindow) -> SavedWindowRef? {

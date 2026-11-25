@@ -21,6 +21,10 @@ private final class RuntimeWindow: HyprWindow {
     }
     override var frame: CGRect? { CGRect(x: 100, y: 100, width: 800, height: 600) }
     override func raise() { log("raise \(windowID)") }
+    override func setPositionOnly(_ point: CGPoint) -> AXError {
+        log("park \(windowID)")
+        return .success
+    }
 }
 
 /// Answers the AX walk with the test's windows only.
@@ -97,7 +101,23 @@ final class ScratchpadRuntimeTests: XCTestCase {
         XCTAssertEqual(scratchpad.scratchpad(of: 1), .main, "membership is untouched")
     }
 
-    func testTheScrimGoesUpBeforeTheNewMembersThroughASwap() {
+    func testTheScrimGoesUpBeforeTheMembersOnAShow() {
+        window(1, on: ScratchpadID.main.workspace)
+        events = []
+
+        scratchpad.show(.main)
+
+        let scrim = events.firstIndex(of: "scrim")
+        let raise = events.firstIndex(of: "raise 1")
+        XCTAssertNotNil(scrim)
+        XCTAssertNotNil(raise)
+        XCTAssertLessThan(scrim ?? .max, raise ?? .min)
+    }
+
+    // the layer that is up parks only after the new one is raised, and the
+    // scrim, already above the tiles, is not raised over it again. no frame
+    // shows the scrim with nothing lit on it
+    func testASwapParksTheOldLayerOnlyAfterTheNewOneIsRaised() {
         window(1, on: ScratchpadID.main.workspace)
         window(2, on: custom.workspace)
         scratchpad.show(.main)
@@ -105,11 +125,12 @@ final class ScratchpadRuntimeTests: XCTestCase {
 
         scratchpad.show(custom)
 
-        let scrim = events.firstIndex(of: "scrim")
         let raise = events.firstIndex(of: "raise 2")
-        XCTAssertNotNil(scrim)
+        let park = events.firstIndex(of: "park 1")
         XCTAssertNotNil(raise)
-        XCTAssertLessThan(scrim ?? .max, raise ?? .min)
+        XCTAssertNotNil(park)
+        XCTAssertLessThan(raise ?? .max, park ?? .min)
+        XCTAssertFalse(events.contains("scrim"), "the scrim stays where it is through a swap")
         XCTAssertFalse(events.contains("raise 1"), "the parked layer is not raised")
     }
 
@@ -294,11 +315,42 @@ final class ScratchpadRuntimeTests: XCTestCase {
         XCTAssertEqual(retiles, 0)
     }
 
-    func testAnAppMovedToAnotherScratchpadIsReleasedToo() {
+    func testAnAppMovedToAnotherScratchpadTakesItsWindowsThere() {
         window(1, on: custom.workspace)
+        window(2, on: custom.workspace, floating: false)
         scratchpad.homeScratchpad = { [other] _ in other }
+        var retiles = 0
+        scratchpad.retile = { prepare, completion in retiles += 1; prepare?(); completion?() }
+
         scratchpad.reconcileHomes()
-        XCTAssertEqual(workspaces.workspaceFor(1), workspace, "its new scratchpad takes it on its next summon")
+
+        XCTAssertEqual(scratchpad.scratchpad(of: 1), other, "moved, not released")
+        XCTAssertEqual(scratchpad.scratchpad(of: 2), other)
+        XCTAssertNil(scratchpad.activeID, "parked: the move brings nothing up")
+        XCTAssertEqual(retiles, 0, "no workspace changed")
+    }
+
+    func testAnAppMovedIntoTheLayerThatIsUpJoinsIt() {
+        window(1, on: custom.workspace)
+        window(2, on: other.workspace)
+        scratchpad.show(other)
+        scratchpad.homeScratchpad = { [other] _ in other }
+
+        scratchpad.reconcileHomes()
+
+        XCTAssertEqual(scratchpad.activeID, other)
+        XCTAssertTrue(scratchpad.isSummoned(1), "on screen in the layer it now lives in")
+    }
+
+    func testAMovedHiddenWindowKeepsItsStateAndChangesScratchpad() {
+        window(1, on: custom.workspace)
+        cache.hiddenWindowIDs.insert(1)
+        scratchpad.homeScratchpad = { [other] _ in other }
+
+        scratchpad.reconcileHomes()
+
+        XCTAssertEqual(scratchpad.scratchpad(of: 1), other)
+        XCTAssertTrue(cache.floatingWindowIDs.contains(1))
     }
 
     func testTheLayerLosingAWindowIsPutAwayFirst() {

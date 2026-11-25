@@ -944,6 +944,13 @@ extension UserConfig {
 // MARK: - custom scratchpads
 
 extension UserConfig {
+    /// What banners and HUDs call a scratchpad: "scratchpad" for main, the
+    /// definition's name for a custom one.
+    func scratchpadName(_ id: ScratchpadID) -> String {
+        if id.isMain { return "scratchpad" }
+        return scratchpads.first { $0.id == id.workspace }?.name ?? ScratchpadDefinition.defaultName(for: id.workspace)
+    }
+
     /// The scratchpad's key: the first bind that toggles it. nil when it has none.
     func scratchpadKey(_ id: Int) -> Keybind? {
         keybinds.first { $0.action == .toggleCustomScratchpad(id) }

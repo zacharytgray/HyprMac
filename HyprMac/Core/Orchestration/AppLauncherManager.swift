@@ -20,43 +20,75 @@ class AppLauncherManager {
             }
 
             // unminimize any minimized windows
-            let pid = app.processIdentifier
-            let appRef = AXUIElementCreateApplication(pid)
-            var windowsRef: CFTypeRef?
-            var hasWindows = false
-            if AXUIElementCopyAttributeValue(appRef, kAXWindowsAttribute as CFString, &windowsRef) == .success,
-               let windows = windowsRef as? [AXUIElement] {
-                hasWindows = !windows.isEmpty
-                for window in windows {
-                    var minimized: CFTypeRef?
-                    if AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized) == .success,
-                       (minimized as? Bool) == true {
-                        AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, false as CFTypeRef)
-                    }
-                }
+            let windows = Self.axWindows(of: app.processIdentifier)
+            for window in windows where Self.isMinimized(window) {
+                AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, false as CFTypeRef)
             }
 
-            if hasWindows {
+            if windows.isEmpty {
+                // no windows — re-open the app to trigger a new window
+                open(bundleID: bundleID)
+            } else {
                 // windows exist, just activate
                 app.activate(options: [.activateAllWindows])
-            } else {
-                // no windows — re-open the app to trigger a new window
-                guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
-                NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, _ in }
             }
             return
         }
 
         // otherwise launch it
+        open(bundleID: bundleID)
+    }
+
+    /// A custom scratchpad's key: give the app one window back. It never
+    /// activates all of the app's windows; the scratchpad layer does its
+    /// own raising.
+    func revive(bundleID: String, state: ScratchpadAppState) {
+        let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
+        switch state {
+        case .onScreen:
+            return
+        case .notRunning, .windowless:
+            // on a running app this sends "reopen", and the app opens a window
+            open(bundleID: bundleID)
+        case .appHidden:
+            app?.unhide()
+        case .minimized:
+            guard let app else { return }
+            if let window = Self.axWindows(of: app.processIdentifier).first(where: Self.isMinimized) {
+                AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, false as CFTypeRef)
+            }
+        }
+        hyprLog(.notice, .lifecycle, "scratchpad key: revive \(bundleID) (\(state))")
+    }
+
+    /// How many of the app's AX windows are minimized.
+    static func minimizedWindowCount(pid: pid_t) -> Int {
+        axWindows(of: pid).filter(isMinimized).count
+    }
+
+    private func open(bundleID: String) {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
             hyprLog(.debug, .lifecycle, "app not found: \(bundleID)")
             return
         }
-
         NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, error in
             if let error = error {
                 hyprLog(.debug, .lifecycle, "failed to launch \(bundleID): \(error)")
             }
         }
+    }
+
+    private static func axWindows(of pid: pid_t) -> [AXUIElement] {
+        let appRef = AXUIElementCreateApplication(pid)
+        var windowsRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appRef, kAXWindowsAttribute as CFString, &windowsRef) == .success,
+              let windows = windowsRef as? [AXUIElement] else { return [] }
+        return windows
+    }
+
+    private static func isMinimized(_ window: AXUIElement) -> Bool {
+        var minimized: CFTypeRef?
+        return AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized) == .success
+            && (minimized as? Bool) == true
     }
 }
