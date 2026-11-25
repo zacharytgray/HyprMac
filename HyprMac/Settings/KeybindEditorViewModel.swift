@@ -15,6 +15,7 @@ final class KeybindEditorViewModel: ObservableObject {
     @Published var bundleIDParam = "com.apple.Terminal"
     @Published var commandLabelParam = ""
     @Published var commandParam = ""
+    @Published var scratchpadParam = ScratchpadID.firstCustom
 
     @Published var recordedKeyCode: UInt16 = 0
     @Published var useHypr = true
@@ -43,6 +44,7 @@ final class KeybindEditorViewModel: ObservableObject {
         case cycleWorkspace         = "Cycle Workspace"
         case toggleScratchpad       = "Toggle Scratchpad"
         case moveToScratchpad       = "Send to Scratchpad"
+        case toggleCustomScratchpad = "Toggle Custom Scratchpad"
         case resizeDirection        = "Resize Direction"
         case toggleTiling           = "Pause / Resume Tiling"
         case runCommand             = "Run a command"
@@ -50,6 +52,13 @@ final class KeybindEditorViewModel: ObservableObject {
         case restoreLayout          = "Restore Layout"
         case retileAll              = "Retile All Spaces"
         case showWindowRules        = "Show Window Rules"
+    }
+
+    /// The action picker's list. A custom scratchpad toggle is listed only
+    /// while it is the bind being edited, so its chord can change without
+    /// losing the action. Scratchpad keys are made on the scratchpad's card.
+    var pickerChoices: [ActionChoice] {
+        ActionChoice.allCases.filter { $0 != .toggleCustomScratchpad || $0 == selectedAction }
     }
 
     /// nil unless the command action is selected and its line is unusable
@@ -96,6 +105,7 @@ final class KeybindEditorViewModel: ObservableObject {
         case .cycleWorkspace(let d):         selectedAction = .cycleWorkspace;         workspaceParam = d
         case .toggleScratchpad:              selectedAction = .toggleScratchpad
         case .moveToScratchpad:              selectedAction = .moveToScratchpad
+        case .toggleCustomScratchpad(let id): selectedAction = .toggleCustomScratchpad; scratchpadParam = id
         case .resizeDirection(let d):        selectedAction = .resizeDirection;       directionParam = d
         case .toggleTiling:                  selectedAction = .toggleTiling
         case .runCommand(let label, let cmd):
@@ -135,6 +145,7 @@ final class KeybindEditorViewModel: ObservableObject {
         case .cycleWorkspace:         action = .cycleWorkspace(workspaceParam)
         case .toggleScratchpad:       action = .toggleScratchpad
         case .moveToScratchpad:       action = .moveToScratchpad
+        case .toggleCustomScratchpad: action = .toggleCustomScratchpad(scratchpadParam)
         case .resizeDirection:        action = .resizeDirection(directionParam)
         case .toggleTiling:           action = .toggleTiling
         case .runCommand:

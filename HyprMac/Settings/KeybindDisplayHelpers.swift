@@ -84,6 +84,8 @@ extension Keybind {
             return "tray"
         case .moveToScratchpad:
             return "tray.and.arrow.down"
+        case .toggleCustomScratchpad:
+            return "tray"
         case .resizeDirection:
             return "arrow.up.left.and.arrow.down.right"
         case .toggleTiling:
@@ -133,6 +135,7 @@ extension Keybind {
         case .cycleWorkspace(let d):        return d > 0 ? "Next Workspace" : "Previous Workspace"
         case .toggleScratchpad:             return "Toggle Scratchpad"
         case .moveToScratchpad:             return "Send to Scratchpad"
+        case .toggleCustomScratchpad(let id): return "Toggle \(ScratchpadDefinition.defaultName(for: id))"
         case .resizeDirection(let d):       return "Resize \(d.rawValue.capitalized)"
         case .toggleTiling:                 return "Pause / Resume Tiling"
         case .runCommand(let label, let cmd): return Keybind.commandDescription(label: label, command: cmd)

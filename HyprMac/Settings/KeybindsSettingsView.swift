@@ -476,7 +476,7 @@ struct KeybindEditorSheet: View {
                     .kerning(0.5)
 
                 Picker("", selection: $vm.selectedAction) {
-                    ForEach(KeybindEditorViewModel.ActionChoice.allCases, id: \.self) {
+                    ForEach(vm.pickerChoices, id: \.self) {
                         Text($0.rawValue).tag($0)
                     }
                 }

@@ -675,6 +675,10 @@ final class ActionDispatcher {
             toggleScratchpad()
         case .moveToScratchpad:
             moveToScratchpad()
+        case .toggleCustomScratchpad(let id):
+            // config only for now: the layer has no runtime yet
+            hyprLog(.notice, .orchestration, "custom scratchpad \(id): not available in this build")
+            NSSound.beep()
         case .resizeDirection(let dir):
             resizeInDirection(dir)
         case .toggleTiling:
@@ -722,6 +726,7 @@ final class ActionDispatcher {
         case .cycleWorkspace:      return "cycleWorkspace"
         case .toggleScratchpad:    return "toggleScratchpad"
         case .moveToScratchpad:    return "moveToScratchpad"
+        case .toggleCustomScratchpad: return "toggleCustomScratchpad"
         case .resizeDirection:     return "resizeDirection"
         case .toggleTiling:        return "toggleTiling"
         case .runCommand:          return "runCommand"
