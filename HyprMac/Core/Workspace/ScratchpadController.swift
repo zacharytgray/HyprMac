@@ -3,7 +3,7 @@
 // members live on that ID's pseudo-workspace (main is 0) and in the floating
 // set. One layer is up at a time, so the summoned set, the shown screen and
 // the rest of the show-time state belong to the active layer; the MRU is kept
-// per ID. Summoning IS raising — dismissal re-parks, so there is never a
+// per ID. Showing one while another is up swaps them. Summoning IS raising — dismissal re-parks, so there is never a
 // z-order to defend while the layer is down (the operation macOS forbids
 // under SIP is designed out, not worked around).
 //
@@ -78,6 +78,10 @@ final class ScratchpadController {
     var retile: ((() -> Void)?, (() -> Void)?) -> Void = { prepare, completion in
         prepare?(); completion?()
     }
+    /// The scratchpad the window rules give this window's app, nil for none.
+    /// An app that can't be named answers its current scratchpad, so a
+    /// failed lookup never releases a window.
+    var homeScratchpad: (CGWindowID) -> ScratchpadID? = { _ in nil }
 
     /// Most-recent-first summon order per scratchpad. Pruned lazily against
     /// live members.
@@ -187,10 +191,15 @@ final class ScratchpadController {
             tilingEngine.removeWindow(window, fromWorkspace: workspace)
         }
         hyprLog(.notice, .lifecycle, "\(reason): \(window.bundleID ?? "?") (\(id)) pinned to the scratchpad\(target.isMain ? "" : " \(target.workspace)")")
+        // out of the other scratchpad's memory too
+        forgetMRU(id)
         if activeID == target {
             joinVisibleLayer(window)
             return
         }
+        // on screen in the layer that is up, which is not its home
+        let leftActiveLayer = summonedIDs.remove(id) != nil
+        if leftActiveLayer { lastShownFrames.removeValue(forKey: id) }
         let frame = window.frame
         workspaceManager.assignWindow(id, toWorkspace: target.workspace)
         let tiled = tileNewMembers && !isNeverTile(window) && !stateCache.floatingWindowIDs.contains(id)
@@ -199,9 +208,29 @@ final class ScratchpadController {
         noteFocus(id)
         if summon {
             show(target, focusing: id)
-        } else if let screen = displayManager.screens.first {
+            return
+        }
+        if let screen = displayManager.screens.first {
             workspaceManager.hideInCorner(window, on: screen)
         }
+        if leftActiveLayer { closeGapInActiveLayer(reason: "member went home") }
+    }
+
+    /// A summoned member left for another scratchpad. The layer re-lays, or
+    /// drops when nothing is left on it.
+    private func closeGapInActiveLayer(reason: String) {
+        guard isVisible else { return }
+        if summonedIDs.isEmpty {
+            workspaceManager.visibleScratchpad = nil
+            lastShownFrames = [:]
+            shownScreen = nil
+            updatePositionCache()
+            refocusUnderCursor()
+            hyprLog(.notice, .lifecycle, "scratchpad: \(reason), nothing left — layer dropped")
+            return
+        }
+        retileLayer()
+        updatePositionCache()
     }
 
     /// Same entry rule as a send: tiled when tile-by-default is on and it
@@ -346,13 +375,10 @@ final class ScratchpadController {
         if activeID == id { hide(reason: .toggle) } else { show(id) }
     }
 
-    /// Bring `id`'s layer up. Refused while another layer is up.
+    /// Bring `id`'s layer up. One layer is up at a time: with another one up,
+    /// that one parks and this one takes the scrim it leaves.
     func show(_ id: ScratchpadID, focusing preferredID: CGWindowID? = nil) {
-        if let active = activeID {
-            guard active == id else {
-                hyprLog(.notice, .lifecycle, "scratchpad show: \(active) is up — \(id) not shown")
-                return
-            }
+        if let active = activeID, active == id {
             if let preferredID, let w = stateCache.cachedWindows[preferredID] {
                 w.focus()
                 noteFocus(preferredID)
@@ -362,25 +388,38 @@ final class ScratchpadController {
         }
         let ids = members(of: id)
         guard !ids.isEmpty else {
+            // the layer that is up, if any, stays
             NSSound.beep()
-            hyprLog(.notice, .lifecycle, "scratchpad toggle: empty — nothing to show")
+            hyprLog(.notice, .lifecycle, "scratchpad toggle: \(id) empty — nothing to show")
             return
+        }
+        // one walk serves the swap's park and the show
+        let allWindows = accessibility.getAllWindows()
+        let swappedFrom = activeID
+        if let swappedFrom {
+            // the scrim stays up through the swap, so no position-cache
+            // refresh here: it would drop the scrim for a frame
+            parkActiveLayer(swappedFrom, windows: allWindows)
+            hyprLog(.notice, .lifecycle, "scratchpad swap: \(swappedFrom) → \(id)")
         }
         suppressions.suppress(.workspaceTransition, for: SuppressionDelay.transition)
         suppressions.suppress(.activationSwitch, for: SuppressionDelay.activationSwitch)
         suppressions.suppress(.mouseFocus, for: SuppressionDelay.mouseFocus)
-        focusBeforeShow = focusController.lastFocusedID
+        // a swap keeps the window from before the first layer. the one
+        // focused now is a member of the layer that just parked
+        if swappedFrom == nil { focusBeforeShow = focusController.lastFocusedID }
         shownAt = Date()
         workspaceManager.visibleScratchpad = id
 
         // ordering is load-bearing: within the normal level, stacking is
         // recency, so the scrim must be above the tiles before the members
         // are raised above the scrim. fine that summonedIDs isn't populated
-        // yet — the scrim needs no member rects.
+        // yet — the scrim needs no member rects. on a swap the scrim is
+        // already up; raising it again is harmless
         raiseScrim()
 
         var windowsByID: [CGWindowID: HyprWindow] = [:]
-        for w in accessibility.getAllWindows() where ids.contains(w.windowID) {
+        for w in allWindows where ids.contains(w.windowID) {
             windowsByID[w.windowID] = w
         }
         // minimized / app-hidden members are absent from AX — they stay
@@ -490,24 +529,101 @@ final class ScratchpadController {
     func hide(reason: DismissReason) {
         guard let active = activeID else { return }
         suppressions.suppress(.workspaceTransition, for: SuppressionDelay.transition)
+        parkActiveLayer(active, windows: accessibility.getAllWindows())
+        workspaceManager.visibleScratchpad = nil
+        updatePositionCache()
+        if reason == .toggle, focusBeforeShow != 0 {
+            if contains(focusBeforeShow) {
+                // it went into a scratchpad since (the show adopted it), so
+                // it is parked now. keystrokes must not go off screen
+                hyprLog(.notice, .focus, "scratchpad dismiss: pre-show window \(focusBeforeShow) is parked — focus under the cursor")
+                refocusUnderCursor()
+            } else if let prev = stateCache.cachedWindows[focusBeforeShow] {
+                prev.focusWithoutRaise()
+                focusController.recordFocus(focusBeforeShow, reason: "scratchpad-dismiss")
+                updateFocusBorder(prev)
+            }
+        }
+        focusBeforeShow = 0
+        hyprLog(.notice, .lifecycle, "scratchpad hidden (\(reason.rawValue))\(active.isMain ? "" : " id=\(active.workspace)")")
+    }
+
+    /// The parking half of `hide`: every member of `active` saves its frame
+    /// and goes to the park corner, and the show-time state is cleared. The
+    /// visible ID and the scrim are left to the caller.
+    private func parkActiveLayer(_ active: ScratchpadID, windows: [HyprWindow]) {
         let ids = members(of: active)
         let parkScreen = displayManager.screens.first
-        for w in accessibility.getAllWindows() where ids.contains(w.windowID) {
+        for w in windows where ids.contains(w.windowID) {
             savePlacementAndPark(w, parkScreen: parkScreen)
         }
-        workspaceManager.visibleScratchpad = nil
         summonedIDs = []
         lastShownFrames = [:]
         shownScreen = nil
-        updatePositionCache()
-        if reason == .toggle, focusBeforeShow != 0,
-           let prev = stateCache.cachedWindows[focusBeforeShow] {
-            prev.focusWithoutRaise()
-            focusController.recordFocus(focusBeforeShow, reason: "scratchpad-dismiss")
-            updateFocusBorder(prev)
+    }
+
+    // MARK: - homes
+
+    /// A custom scratchpad owns every window of its apps, so a window may
+    /// not stay in one its app no longer lives in: the app was taken out,
+    /// moved elsewhere, or the scratchpad was deleted. Each such window is
+    /// released onto the workspace under the cursor, in one retile. A layer
+    /// that loses a window is put away first. Main is never reconciled:
+    /// unpinning an app from it leaves its windows where they are.
+    func reconcileHomes() {
+        let strays = allMembers.filter { id in
+            guard let current = scratchpad(of: id), current.ownsWholeApps else { return false }
+            return homeScratchpad(id) != current
         }
-        focusBeforeShow = 0
-        hyprLog(.notice, .lifecycle, "scratchpad hidden (\(reason.rawValue))")
+        guard !strays.isEmpty else { return }
+        if let active = activeID, strays.contains(where: { scratchpad(of: $0) == active }) {
+            hide(reason: .workspaceAction)
+        }
+        guard let screen = releaseScreen() else {
+            hyprLog(.notice, .lifecycle, "scratchpad homes: no enabled screen — \(strays.sorted()) stay")
+            return
+        }
+        let workspace = workspaceManager.workspaceForScreen(screen)
+        let screenRect = displayManager.cgRect(for: screen)
+        var placed: [(HyprWindow, CGRect)] = []
+        retile({ [weak self] in
+            guard let self else { return }
+            for id in strays.sorted() {
+                tilingEngine.removeWindowID(id)
+                forgetMRU(id)
+                let window = stateCache.cachedWindows[id]
+                let hidden = stateCache.hiddenWindowIDs.contains(id)
+                let floats = window.map(isNeverTile) ?? stateCache.floatingWindowIDs.contains(id)
+                let saved = workspaceManager.savedFloatingFrame(for: id)
+                workspaceManager.assignWindow(id, toWorkspace: workspace)
+                // a hidden window keeps its state and comes back on the
+                // workspace like any other
+                guard !hidden, let window else { continue }
+                if floats {
+                    stateCache.setFloating(true, window: window)
+                    if let base = saved ?? window.frame {
+                        placed.append((window, carriedRect(base, to: screenRect)))
+                    }
+                } else {
+                    stateCache.setFloating(false, window: window)
+                }
+                workspaceManager.clearSavedFloatingFrame(for: id)
+            }
+        }, { [weak self] in
+            guard let self else { return }
+            for (window, frame) in placed {
+                window.placeFloating(frame, reason: "scratchpad release", on: screen, displayManager: displayManager)
+            }
+            updatePositionCache()
+        })
+        hyprLog(.notice, .lifecycle, "scratchpad homes: released \(strays.sorted()) → ws\(workspace)")
+    }
+
+    /// The screen released windows land on: the cursor's, else the first
+    /// one that is not disabled.
+    private func releaseScreen() -> NSScreen? {
+        if let screen = screenUnderCursor(), !workspaceManager.isMonitorDisabled(screen) { return screen }
+        return displayManager.screens.first { !workspaceManager.isMonitorDisabled($0) }
     }
 
     /// Save the live frame when trustworthy, fall back to the frame we

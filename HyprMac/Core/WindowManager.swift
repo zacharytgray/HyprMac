@@ -409,6 +409,20 @@ class WindowManager {
         scratchpad.retile = { [weak self] prepare, completion in
             self?.retile(prepare: prepare, completion: completion)
         }
+        scratchpad.homeScratchpad = { [weak self] id in
+            guard let self else { return nil }
+            let window = self.stateCache.cachedWindows[id]
+            let pid = self.stateCache.windowOwners[id] ?? window?.ownerPID
+            guard let bundleID = window?.bundleID
+                    ?? pid.flatMap({ NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }) else {
+                // an app that can't be named keeps its window where it is
+                return self.scratchpad.scratchpad(of: id)
+            }
+            guard case .scratchpad(let home)? = ActionDispatcher.home(
+                bundleID: bundleID, isQuickLookPanel: window?.isQuickLookPanel ?? false,
+                rules: self.config.windowRules) else { return nil }
+            return home
+        }
         scratchpad.raiseScrim = { [weak self] in
             guard let self else { return }
             self.floaterStandIn.hideAll(reason: "scratchpad")
@@ -962,6 +976,10 @@ class WindowManager {
         }
         coordinator.onDoubleTapCapsLock = { [weak self] on in
             self?.hotkeyManager.updateDoubleTapCapsLock(on)
+        }
+        coordinator.onScratchpadHomes = { [weak self] in
+            guard let self, self.isRunning else { return }
+            self.scratchpad.reconcileHomes()
         }
 
         coordinator.observe(config)
@@ -2728,7 +2746,8 @@ class WindowManager {
     static func sameDesk(_ a: RelaunchHandoff, _ b: RelaunchHandoff) -> Bool {
         var b = b
         b = RelaunchHandoff(savedAt: a.savedAt, displayKey: b.displayKey, visibleWorkspaces: b.visibleWorkspaces,
-                            focused: b.focused, workspaces: b.workspaces, floaters: b.floaters, scratchpad: b.scratchpad)
+                            focused: b.focused, workspaces: b.workspaces, floaters: b.floaters, scratchpad: b.scratchpad,
+                            customScratchpads: b.customScratchpads)
         return a == b
     }
 
@@ -2757,7 +2776,9 @@ class WindowManager {
             focused: key(focusController.lastFocusedID),
             workspaces: exact.capture(),
             floaters: floaters,
-            scratchpad: scratchpad.members(of: .main).subtracting(ghosts).sorted().compactMap(key))
+            scratchpad: scratchpad.members(of: .main).subtracting(ghosts).sorted().compactMap(key),
+            customScratchpads: RelaunchHandoff.customScratchpads(
+                scratchpad.allMembers.subtracting(ghosts), scratchpadOf: scratchpad.scratchpad(of:), key: key))
         return handoff
     }
 
@@ -2789,6 +2810,17 @@ class WindowManager {
                 scratchpad.adoptPinned(w, into: .main, summon: false, reason: "update relaunch")
             }
             if scratchpad.contains(w.windowID) { stashed += 1 }
+        }
+        // a custom scratchpad's windows go back to it while their app still
+        // lives there. the launch tile has adopted most of them already
+        var stashedCustom = 0
+        for group in handoff.customScratchpads ?? [] {
+            guard let target = ScratchpadID(workspace: group.id), target.ownsWholeApps else { continue }
+            for key in group.windows {
+                guard let w = window(key), scratchpad.homeScratchpad(w.windowID) == target else { continue }
+                scratchpad.adoptPinned(w, into: target, summon: false, reason: "update relaunch")
+                if scratchpad.scratchpad(of: w.windowID) == target { stashedCustom += 1 }
+            }
         }
 
         // the launch tile put every floater in a tree. take them out again
@@ -2835,6 +2867,7 @@ class WindowManager {
         hyprLog(.notice, .lifecycle, "relaunch handoff restored: \(outcome.logSummary);"
                 + " \(floated.count) of \(handoff.floaters.count) floating,"
                 + " \(stashed) of \(handoff.scratchpad.count) in the scratchpad,"
+                + " \(stashedCustom) of \((handoff.customScratchpads ?? []).map(\.windows.count).reduce(0, +)) in custom ones,"
                 + " showing \(handoff.visibleWorkspaces)")
     }
 

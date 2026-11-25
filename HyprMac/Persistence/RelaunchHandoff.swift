@@ -37,7 +37,30 @@ struct RelaunchHandoff: Codable, Equatable {
     /// tiled windows: each workspace's tree, leaves written with `ref`
     let workspaces: [WorkspaceLayout]
     let floaters: [Floater]
+    /// main's members
     let scratchpad: [WindowKey]
+    /// each custom scratchpad's members, by id. nil when there are none, so
+    /// the file is unchanged for a user with no custom scratchpad. a build
+    /// before them ignores the key
+    var customScratchpads: [CustomScratchpad]? = nil
+
+    struct CustomScratchpad: Codable, Equatable {
+        let id: Int
+        let windows: [WindowKey]
+    }
+
+    /// Custom scratchpad members grouped by id, ids ascending, nil for none.
+    static func customScratchpads(_ members: Set<CGWindowID>,
+                                  scratchpadOf: (CGWindowID) -> ScratchpadID?,
+                                  key: (CGWindowID) -> WindowKey?) -> [CustomScratchpad]? {
+        var byID: [Int: [WindowKey]] = [:]
+        for id in members.sorted() {
+            guard let scratchpad = scratchpadOf(id), scratchpad.ownsWholeApps, let key = key(id) else { continue }
+            byID[scratchpad.workspace, default: []].append(key)
+        }
+        guard !byID.isEmpty else { return nil }
+        return byID.keys.sorted().map { CustomScratchpad(id: $0, windows: byID[$0] ?? []) }
+    }
 
     /// The leaf written for a window, so `LayoutRestorer` matches it exactly.
     static func ref(id: CGWindowID, pid: pid_t) -> SavedWindowRef {

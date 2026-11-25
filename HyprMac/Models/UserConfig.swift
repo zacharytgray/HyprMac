@@ -176,17 +176,18 @@ class UserConfig: ObservableObject {
         didSet { guard !isReloading else { return }; save() }
     }
 
-    // per-app workspace pins. read when a window is placed, so nothing
-    // live needs re-applying on change
+    // per-app homes: a workspace or a scratchpad. read when a window is
+    // placed; the runtime only hears of a change to a custom scratchpad's
+    // apps, whose windows can't stay where their app no longer lives
     @Published var windowRules: [WindowRule] {
-        didSet { guard !isReloading else { return }; save() }
+        didSet { persistRuntimeChange() }
     }
 
     // custom scratchpads: which exist, and their names. their apps are
     // windowRules and their keys are keybinds (see ScratchpadDefinition).
     // edit through the calls under "custom scratchpads" below
     @Published var scratchpads: [ScratchpadDefinition] {
-        didSet { guard !isReloading else { return }; save() }
+        didSet { persistRuntimeChange() }
     }
 
     // float and tile rules beyond the app-wide float list in

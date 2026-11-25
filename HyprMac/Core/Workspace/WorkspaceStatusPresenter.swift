@@ -121,7 +121,8 @@ final class WorkspaceStatusPresenter {
                 isMaximized: maximized.contains(workspace))
         }
         let scratchpadCount = scratchpad.members(of: .main).count
-        let scratchpadVisible = scratchpad.isVisible
+        // the menu bar box means main only
+        let scratchpadVisible = scratchpad.activeID == .main
 
         // focus changes call this in bursts; an unchanged value must not redraw the label
         DispatchQueue.main.async {
@@ -218,7 +219,7 @@ final class WorkspaceStatusPresenter {
             }),
             assigned: assigned,
             scratchpad: members,
-            scratchpadVisible: scratchpad.isVisible,
+            scratchpadVisible: scratchpad.activeID == .main,
             hidden: hidden,
             floating: stateCache.floatingWindowIDs,
             focusedWindowID: focusController.lastFocusedID,

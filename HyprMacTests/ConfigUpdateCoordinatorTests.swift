@@ -46,7 +46,9 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         dim: Bool = false,
         intensity: Double = 0.2,
         fade: Double = 0.22,
-        radius: CGFloat = 10
+        radius: CGFloat = 10,
+        homes: [String: Int] = [:],
+        customIDs: Set<Int> = []
     ) -> RuntimeConfigState {
         RuntimeConfigState(
             enabled: true, keybinds: [], hyprKey: .capsLock,
@@ -65,7 +67,8 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
             focusBracketLength: bracketLength,
             dimInactiveWindows: dim, dimIntensity: intensity,
             chromeFadeDurationSec: fade, windowCornerRadius: radius,
-            scratchpadTileByDefault: true, scratchpadRegionInset: 0.06)
+            scratchpadTileByDefault: true, scratchpadRegionInset: 0.06,
+            scratchpadHomes: homes, customScratchpadIDs: customIDs)
     }
 
     func testDoubleTapCapsLockSettingReachesItsOwnCallbackOnly() {
@@ -394,6 +397,63 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
             scratchpadTileByDefault: false, scratchpadRegionInset: 0.1))
 
         XCTAssertEqual([enabled, keybinds, keys, regions, modes], [1, 1, 1, 1, 1])
+    }
+
+    // a custom scratchpad's apps changing reaches the runtime, which
+    // releases windows their app left. nothing else does
+    func testTheScratchpadHomesRouteFiresOnlyOnACustomChange() {
+        let coordinator = ConfigUpdateCoordinator(initial: state())
+        var homes = 0
+        var chrome = 0
+        coordinator.onScratchpadHomes = { homes += 1 }
+        coordinator.onChrome = { _, _ in chrome += 1 }
+
+        coordinator.receive(state(customIDs: [101]))
+        XCTAssertEqual(homes, 1, "a scratchpad was added")
+        coordinator.receive(state(homes: ["com.apple.Terminal": 101], customIDs: [101]))
+        coordinator.receive(state(homes: ["com.apple.Terminal": 101], customIDs: [101]))
+        XCTAssertEqual(homes, 2, "an app joined, once")
+        coordinator.receive(state(radius: 4, homes: ["com.apple.Terminal": 101], customIDs: [101]))
+        XCTAssertEqual(homes, 2)
+        XCTAssertEqual(chrome, 1)
+        coordinator.receive(state(radius: 4))
+        XCTAssertEqual(homes, 3, "deleted: the app and the scratchpad went together")
+    }
+
+    func testOnlyCustomScratchpadHomesAreRuntimeState() {
+        let rules = [WindowRule(bundleID: "a", workspace: 0), WindowRule(bundleID: "b", workspace: 3),
+                     WindowRule(bundleID: "c", workspace: 101), WindowRule(bundleID: "c", workspace: 102),
+                     WindowRule(bundleID: "d", workspace: 50), WindowRule(bundleID: "e", workspace: 102)]
+        XCTAssertEqual(RuntimeConfigState.customHomes(rules), ["c": 101, "e": 102],
+                       "main and workspace pins stay out, and an app's first rule wins")
+        XCTAssertEqual(RuntimeConfigState.customHomes([WindowRule(bundleID: "a", workspace: 0)]), [:])
+    }
+
+    func testSettingAnAppsHomeReachesTheHomesRouteOnlyForACustomOne() throws {
+        try requireIsolatedHome()
+        let configBefore = try? Data(contentsOf: ConfigStore.configPath)
+        defer { restore(configBefore, to: ConfigStore.configPath) }
+        let config = UserConfig()
+        config.windowRules = []
+        for definition in config.scratchpads { config.deleteScratchpad(definition.id) }
+        let coordinator = ConfigUpdateCoordinator(initial: RuntimeConfigState(config))
+        var homes = 0
+        coordinator.onScratchpadHomes = { homes += 1 }
+        coordinator.observe(config)
+
+        config.setHome(.workspace(3), forBundleID: "com.apple.Notes")
+        config.setHome(.scratchpad(.main), forBundleID: "com.apple.Safari")
+        XCTAssertEqual(homes, 0, "pins to a workspace or main need no runtime work")
+
+        let definition = config.addScratchpad(named: "Terminal")
+        XCTAssertEqual(homes, 1)
+        config.setHome(.scratchpad(ScratchpadID(workspace: definition.id)!), forBundleID: "com.apple.Terminal")
+        XCTAssertEqual(homes, 2)
+        config.setHome(nil, forBundleID: "com.apple.Terminal")
+        XCTAssertEqual(homes, 3, "the app left")
+        config.setHome(.scratchpad(ScratchpadID(workspace: definition.id)!), forBundleID: "com.apple.Terminal")
+        config.deleteScratchpad(definition.id)
+        XCTAssertEqual(homes, 5, "a delete is one change")
     }
 
     // per machine: lives in monitor-config.json, never config.json, and

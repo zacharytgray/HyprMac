@@ -46,14 +46,11 @@ final class ActionDispatcher {
     /// The home a window rule gives this window's app, nil when none does.
     /// A Quick Look preview is never pinned: it belongs to whichever app
     /// opened it, so a pinned Finder would otherwise drag every preview.
-    ///
-    /// Only main exists for now, so a rule naming another scratchpad pins
-    /// nothing, as it did before scratchpad IDs.
+    /// A custom scratchpad's rule always has a definition: the config
+    /// rebuilds a missing one on load.
     static func home(bundleID: String?, isQuickLookPanel: Bool, rules: [WindowRule]) -> AppHome? {
         guard !isQuickLookPanel else { return nil }
-        let home = WindowRule.home(forBundleID: bundleID, in: rules)
-        if case .scratchpad(let id) = home, !id.isMain { return nil }
-        return home
+        return WindowRule.home(forBundleID: bundleID, in: rules)
     }
 
     /// A pinned new window and where it went.
@@ -466,8 +463,9 @@ final class ActionDispatcher {
             tilingEngine.forgetAdmittedIdentity(windowID: w.windowID)
         }
 
-        // a member app's new window joins the scratchpad while it's up. the
-        // admission below skips ws-0 windows
+        // a new window of an app a scratchpad owns goes there and brings it
+        // up; a member app's other new window joins the layer that is up.
+        // the admission below skips scratchpad windows
         for w in changes.newWindows where !changes.newOnDisabledMonitor.contains(w.windowID) {
             if let scratchpad = homeScratchpad(for: w) {
                 adoptPinnedToScratchpad(w, scratchpad)

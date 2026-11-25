@@ -57,11 +57,13 @@ final class WindowRuleTests: XCTestCase {
         }
     }
 
-    // only main exists until custom scratchpads ship: a hand-edited rule
-    // naming another one pins nothing, as in 0.29.0
-    func testARuleForAScratchpadThatDoesNotExistPinsNothing() {
+    // a custom scratchpad's app lives there: its windows are adopted into it
+    func testARuleForACustomScratchpadIsItsAppsHome() {
         let pins = rules(("com.apple.Terminal", 101))
-        XCTAssertNil(ActionDispatcher.home(bundleID: "com.apple.Terminal", isQuickLookPanel: false, rules: pins))
+        XCTAssertEqual(ActionDispatcher.home(bundleID: "com.apple.Terminal", isQuickLookPanel: false, rules: pins),
+                       .scratchpad(ScratchpadID(workspace: 101)!))
+        XCTAssertNil(ActionDispatcher.home(bundleID: "com.apple.Terminal", isQuickLookPanel: true, rules: pins),
+                     "a preview belongs to no scratchpad")
         XCTAssertNil(WindowRule.pinnedWorkspace(forBundleID: "com.apple.Terminal", in: pins))
     }
 

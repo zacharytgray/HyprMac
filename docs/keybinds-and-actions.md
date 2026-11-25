@@ -262,6 +262,12 @@ that kind of fact (`Models/ScratchpadDefinition.swift`):
   rule or key names gets a definition. A missing one comes back as
   "Scratchpad N" (N = ID − 100).
 - **Delete** removes the definition, its rules and its keys in one save.
+- **At runtime** an app's windows live in its scratchpad: open ones park
+  there at launch and on Retile All, and a new one (a Dock launch too)
+  brings the layer up. One layer is up at a time; showing another swaps.
+  When an app leaves a scratchpad, or the scratchpad is deleted, its
+  windows are released onto the workspace under the cursor. An update
+  relaunch keeps them in the handoff's optional `customScratchpads`.
 - **Resets.** Reset all and the Workspaces reset remove every custom
   scratchpad and its keys. Reset keybinds keeps each scratchpad key on a
   chord no default uses.
