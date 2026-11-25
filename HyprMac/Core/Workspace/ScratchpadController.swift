@@ -1,14 +1,18 @@
 // Scratchpad: a quasimodal layer of floating windows, parked off-screen by
-// default and summoned on demand. Members live on pseudo-workspace 0 and in
-// the floating set. Summoning IS raising — dismissal re-parks, so there is
-// never a z-order to defend while the layer is down (the operation macOS
-// forbids under SIP is designed out, not worked around).
+// default and summoned on demand. A scratchpad is a `ScratchpadID`; its
+// members live on that ID's pseudo-workspace (main is 0) and in the floating
+// set. One layer is up at a time, so the summoned set, the shown screen and
+// the rest of the show-time state belong to the active layer; the MRU is kept
+// per ID. Summoning IS raising — dismissal re-parks, so there is never a
+// z-order to defend while the layer is down (the operation macOS forbids
+// under SIP is designed out, not worked around).
 //
-// Two distinct id sets: `members` (assigned to ws 0, possibly parked) and
-// `summonedIDs` (actually on screen right now). Every focus/click decision
-// consults summonedIDs so a parked member can never be raised while the
-// layer is up. The scrim dims every monitor at .normal level; members are
-// raised above it at show time (stack recency), so nothing is carved out.
+// Two distinct id sets: `members(of:)` (assigned to the ID's pseudo-workspace,
+// possibly parked) and `summonedIDs` (actually on screen right now). Every
+// focus/click decision consults summonedIDs so a parked member can never be
+// raised while the layer is up. The scrim dims every monitor at .normal
+// level; members are raised above it at show time (stack recency), so
+// nothing is carved out.
 //
 // Frame decisions never trust a live AX read taken right after a write —
 // Tahoe AX reads lag writes by >1s. Show computes geometry from the saved
@@ -26,9 +30,6 @@ final class ScratchpadController {
         return tileByDefault ? .tiled : .floating
     }
 
-    /// Pseudo-workspace id for scratchpad membership. Outside the regular workspace range, so it
-    /// falls out of every switch / home-anchor / cycle path automatically.
-    static let workspace = 0
     static let scrimIntensity: CGFloat = 0.45
     /// Fraction of the layer monitor inset on each edge for the tiled
     /// region — tiled members lay out inside this smaller frame so the
@@ -78,8 +79,9 @@ final class ScratchpadController {
         prepare?(); completion?()
     }
 
-    /// Most-recent-first summon order. Pruned lazily against live members.
-    private var mruOrder: [CGWindowID] = []
+    /// Most-recent-first summon order per scratchpad. Pruned lazily against
+    /// live members.
+    private var mruOrder: [ScratchpadID: [CGWindowID]] = [:]
     /// Members currently on screen. Subset of `members` while visible,
     /// empty while hidden.
     private var summonedIDs: Set<CGWindowID> = []
@@ -95,25 +97,32 @@ final class ScratchpadController {
     /// screenUnderCursor when unset.
     private var shownScreen: NSScreen?
 
-    var isVisible: Bool { workspaceManager.visibleScratchpad != nil }
+    /// The scratchpad whose layer is up, nil while none is.
+    var activeID: ScratchpadID? { workspaceManager.visibleScratchpad }
+    var isVisible: Bool { activeID != nil }
 
-    /// The layer while it's up: its monitor and the members on screen.
-    /// Directional focus, swap, resize and split stay inside it.
+    /// The layer while it's up: which scratchpad, its monitor and the
+    /// members on screen. Directional focus, swap, resize and split stay
+    /// inside it.
     struct Layer {
+        let id: ScratchpadID
         let screen: NSScreen
         let members: Set<CGWindowID>
     }
 
     var visibleLayer: Layer? {
-        guard isVisible, let screen = layerScreen() else { return nil }
-        return Layer(screen: screen, members: summonedIDs)
+        guard let id = activeID, let screen = layerScreen() else { return nil }
+        return Layer(id: id, screen: screen, members: summonedIDs)
     }
+
+    /// The active layer's MRU, empty while no layer is up.
+    private var activeMRU: [CGWindowID] { activeID.flatMap { mruOrder[$0] } ?? [] }
 
     /// The member focus belongs to when it has nowhere better to go: the
     /// most recent summoned member, else any summoned member.
     var focusTarget: HyprWindow? {
         guard isVisible else { return nil }
-        let recent = mruOrder.first { summonedIDs.contains($0) && stateCache.cachedWindows[$0] != nil }
+        let recent = activeMRU.first { summonedIDs.contains($0) && stateCache.cachedWindows[$0] != nil }
         let id = recent ?? summonedIDs.sorted().first { stateCache.cachedWindows[$0] != nil }
         return id.flatMap { stateCache.cachedWindows[$0] }
     }
@@ -138,7 +147,7 @@ final class ScratchpadController {
             .map(\.processIdentifier))
         let owners = stateCache.windowOwners
         let owned = { (id: CGWindowID) in owners[id].map(pids.contains) ?? false }
-        let id = mruOrder.first { summonedIDs.contains($0) && owned($0) }
+        let id = activeMRU.first { summonedIDs.contains($0) && owned($0) }
             ?? summonedIDs.sorted().first(where: owned)
         guard let id, let w = stateCache.cachedWindows[id] else { return false }
         w.focus()
@@ -166,25 +175,30 @@ final class ScratchpadController {
     /// the workspace's tree is enough: the caller's retile closes the gap.
     ///
     /// An update relaunch puts the last run's members back the same way.
-    func adoptPinned(_ window: HyprWindow, summon: Bool, reason: String = "window rule") {
+    ///
+    /// A window already in `target` is left alone. One in another scratchpad
+    /// leaves that scratchpad's tree here, since the stale-member sweep skips
+    /// scratchpad trees.
+    func adoptPinned(_ window: HyprWindow, into target: ScratchpadID, summon: Bool,
+                     reason: String = "window rule") {
         let id = window.windowID
-        guard !window.isQuickLookPanel, !contains(id) else { return }
+        guard !window.isQuickLookPanel, scratchpad(of: id) != target else { return }
         if let workspace = workspaceManager.workspaceFor(id), !stateCache.floatingWindowIDs.contains(id) {
             tilingEngine.removeWindow(window, fromWorkspace: workspace)
         }
-        hyprLog(.notice, .lifecycle, "\(reason): \(window.bundleID ?? "?") (\(id)) pinned to the scratchpad")
-        if isVisible {
+        hyprLog(.notice, .lifecycle, "\(reason): \(window.bundleID ?? "?") (\(id)) pinned to the scratchpad\(target.isMain ? "" : " \(target.workspace)")")
+        if activeID == target {
             joinVisibleLayer(window)
             return
         }
         let frame = window.frame
-        workspaceManager.assignWindow(id, toWorkspace: Self.workspace)
+        workspaceManager.assignWindow(id, toWorkspace: target.workspace)
         let tiled = tileNewMembers && !isNeverTile(window) && !stateCache.floatingWindowIDs.contains(id)
         saveFreeFormFrame(window, fallback: frame)
         stateCache.setFloating(!tiled, window: window)
         noteFocus(id)
         if summon {
-            show(focusing: id)
+            show(target, focusing: id)
         } else if let screen = displayManager.screens.first {
             workspaceManager.hideInCorner(window, on: screen)
         }
@@ -193,8 +207,9 @@ final class ScratchpadController {
     /// Same entry rule as a send: tiled when tile-by-default is on and it
     /// fits, else floating.
     private func joinVisibleLayer(_ window: HyprWindow) {
+        guard let active = activeID else { return }
         let id = window.windowID
-        workspaceManager.assignWindow(id, toWorkspace: Self.workspace)
+        workspaceManager.assignWindow(id, toWorkspace: active.workspace)
         summonedIDs.insert(id)
         let autoFloated = stateCache.floatingWindowIDs.contains(id)
         if tileNewMembers && !autoFloated {
@@ -221,18 +236,18 @@ final class ScratchpadController {
     /// Discovery saw members close, minimize or come back. A gone member
     /// leaves the layer and the rest re-lay to fill its slot; focus moves to
     /// another member when it was the focused one. A returning member rejoins
-    /// the layer while it's up, and goes back to its park spot while it's
-    /// down.
+    /// the layer while its scratchpad is up, and goes back to its park spot
+    /// while it's down.
     func noteDiscovery(goneIDs: Set<CGWindowID>, returned: [HyprWindow]) {
         let returning = returned.filter { contains($0.windowID) }
-        if !isVisible {
-            if let parkScreen = displayManager.screens.first {
-                for w in returning { workspaceManager.hideInCorner(w, on: parkScreen) }
-            }
-            return
+        let rejoining = returning.filter { activeID != nil && scratchpad(of: $0.windowID) == activeID }
+        let parking = returning.filter { activeID == nil || scratchpad(of: $0.windowID) != activeID }
+        if !parking.isEmpty, let parkScreen = displayManager.screens.first {
+            for w in parking { workspaceManager.hideInCorner(w, on: parkScreen) }
         }
+        if !isVisible { return }
         let goneMembers = summonedIDs.intersection(goneIDs)
-        let back = returning.filter { !summonedIDs.contains($0.windowID) }
+        let back = rejoining.filter { !summonedIDs.contains($0.windowID) }
         guard !goneMembers.isEmpty || !back.isEmpty else { return }
 
         let focusedGone = goneMembers.contains(focusController.lastFocusedID)
@@ -269,9 +284,21 @@ final class ScratchpadController {
         updatePositionCache()
         hyprLog(.notice, .lifecycle, "scratchpad: members gone=\(goneMembers.sorted()) back=\(back.map(\.windowID).sorted()) — layer re-laid")
     }
-    var members: Set<CGWindowID> { workspaceManager.windowIDs(onWorkspace: Self.workspace) }
+    /// Windows assigned to `scratchpad`, parked ones included.
+    func members(of scratchpad: ScratchpadID) -> Set<CGWindowID> {
+        workspaceManager.windowIDs(onWorkspace: scratchpad.workspace)
+    }
+    /// Windows assigned to any scratchpad.
+    var allMembers: Set<CGWindowID> {
+        Set(workspaceManager.allWindowWorkspaces().filter { ScratchpadID.isScratchpad($0.value) }.keys)
+    }
+    /// The scratchpad this window is assigned to, nil for none.
+    func scratchpad(of id: CGWindowID) -> ScratchpadID? {
+        workspaceManager.workspaceFor(id).flatMap { ScratchpadID(workspace: $0) }
+    }
+    /// In any scratchpad.
     func contains(_ id: CGWindowID) -> Bool {
-        workspaceManager.workspaceFor(id) == Self.workspace
+        scratchpad(of: id) != nil
     }
     func isSummoned(_ id: CGWindowID) -> Bool { summonedIDs.contains(id) }
 
@@ -280,16 +307,17 @@ final class ScratchpadController {
     func noteTabSwitch(from hiddenID: CGWindowID, to shownID: CGWindowID) {
         if summonedIDs.remove(hiddenID) != nil { summonedIDs.insert(shownID) }
         if let frame = lastShownFrames.removeValue(forKey: hiddenID) { lastShownFrames[shownID] = frame }
-        if mruOrder.contains(hiddenID) {
-            mruOrder.removeAll { $0 == shownID }
-            mruOrder = mruOrder.map { $0 == hiddenID ? shownID : $0 }
+        for (scratchpad, order) in mruOrder where order.contains(hiddenID) {
+            mruOrder[scratchpad] = order.filter { $0 != shownID }.map { $0 == hiddenID ? shownID : $0 }
         }
     }
+    /// Owns a member of the scratchpad that is up.
     func ownsPID(_ pid: pid_t) -> Bool {
-        stateCache.windowOwners.contains { $0.value == pid && contains($0.key) }
+        guard let active = activeID else { return false }
+        return stateCache.windowOwners.contains { $0.value == pid && scratchpad(of: $0.key) == active }
     }
-    /// A member is tiled when it's on ws 0 and NOT in the floating set —
-    /// no separate membership set, tiled-ness is derived state.
+    /// A member is tiled when it's in a scratchpad and NOT in the floating
+    /// set — no separate membership set, tiled-ness is derived state.
     private func isTiled(_ id: CGWindowID) -> Bool {
         contains(id) && !stateCache.floatingWindowIDs.contains(id)
     }
@@ -314,12 +342,17 @@ final class ScratchpadController {
 
     // MARK: - toggle / show / hide
 
-    func toggle() {
-        if isVisible { hide(reason: .toggle) } else { show() }
+    func toggle(_ id: ScratchpadID) {
+        if activeID == id { hide(reason: .toggle) } else { show(id) }
     }
 
-    func show(focusing preferredID: CGWindowID? = nil) {
-        if isVisible {
+    /// Bring `id`'s layer up. Refused while another layer is up.
+    func show(_ id: ScratchpadID, focusing preferredID: CGWindowID? = nil) {
+        if let active = activeID {
+            guard active == id else {
+                hyprLog(.notice, .lifecycle, "scratchpad show: \(active) is up — \(id) not shown")
+                return
+            }
             if let preferredID, let w = stateCache.cachedWindows[preferredID] {
                 w.focus()
                 noteFocus(preferredID)
@@ -327,7 +360,7 @@ final class ScratchpadController {
             }
             return
         }
-        let ids = members
+        let ids = members(of: id)
         guard !ids.isEmpty else {
             NSSound.beep()
             hyprLog(.notice, .lifecycle, "scratchpad toggle: empty — nothing to show")
@@ -338,7 +371,7 @@ final class ScratchpadController {
         suppressions.suppress(.mouseFocus, for: SuppressionDelay.mouseFocus)
         focusBeforeShow = focusController.lastFocusedID
         shownAt = Date()
-        workspaceManager.visibleScratchpad = .main
+        workspaceManager.visibleScratchpad = id
 
         // ordering is load-bearing: within the normal level, stacking is
         // recency, so the scrim must be above the tiles before the members
@@ -353,9 +386,10 @@ final class ScratchpadController {
         // minimized / app-hidden members are absent from AX — they stay
         // parked members but don't join the summoned set
         summonedIDs = Set(windowsByID.keys)
-        mruOrder = mruOrder.filter { windowsByID[$0] != nil }
-        for id in windowsByID.keys.sorted() where !mruOrder.contains(id) { mruOrder.append(id) }
-        if let preferredID, mruOrder.contains(preferredID) { noteFocus(preferredID) }
+        var order = (mruOrder[id] ?? []).filter { windowsByID[$0] != nil }
+        for member in windowsByID.keys.sorted() where !order.contains(member) { order.append(member) }
+        mruOrder[id] = order
+        if let preferredID, order.contains(preferredID) { noteFocus(preferredID) }
 
         // the monitor the layer lives on for this show. tiled region and
         // retiles key off this; captured now so a later cursor move doesn't
@@ -374,7 +408,8 @@ final class ScratchpadController {
         if let targetScreen, let tiledRegionRect {
             let tiledMembers = summonedIDs.filter { isTiled($0) }.compactMap { windowsByID[$0] }
             if !tiledMembers.isEmpty {
-                let rejects = tilingEngine.tileScratchpad(tiledMembers, screen: targetScreen, in: tiledRegionRect)
+                let rejects = tilingEngine.tileScratchpad(tiledMembers, id: id, screen: targetScreen,
+                                                          in: tiledRegionRect)
                 for w in rejects {
                     stateCache.setFloating(true, window: w)
                     hyprLog(.notice, .lifecycle, "scratchpad show: no slot for '\(w.title ?? "?")' (\(w.windowID)) — falls back to floating")
@@ -386,14 +421,14 @@ final class ScratchpadController {
         // read — reads lag the park write. tiled members skip setFrame (the
         // tile pass already placed them). unpark + raise back-to-front so the
         // MRU head lands on top; raise every summoned member either way.
-        for id in mruOrder.reversed() {
-            guard let w = windowsByID[id] else { continue }
-            if !isTiled(id) {
-                let base = workspaceManager.savedFloatingFrame(for: id) ?? w.frame ?? .zero
-                workspaceManager.clearSavedFloatingFrame(for: id)
+        for member in activeMRU.reversed() {
+            guard let w = windowsByID[member] else { continue }
+            if !isTiled(member) {
+                let base = workspaceManager.savedFloatingFrame(for: member) ?? w.frame ?? .zero
+                workspaceManager.clearSavedFloatingFrame(for: member)
                 if base != .zero {
                     let carried = targetRect.map { carriedRect(base, to: $0) } ?? base
-                    lastShownFrames[id] = w.placeFloating(carried, reason: "scratchpad show",
+                    lastShownFrames[member] = w.placeFloating(carried, reason: "scratchpad show",
                                                           on: targetScreen,
                                                           displayManager: displayManager)
                 }
@@ -406,10 +441,10 @@ final class ScratchpadController {
         // (which is why Hypr+F used to rescue buried members one at a time).
         // activate every non-head member app back-to-front; head.focus()
         // below activates the head's app last so the MRU head ends frontmost.
-        let headPID = mruOrder.first.flatMap { windowsByID[$0]?.ownerPID }
+        let headPID = activeMRU.first.flatMap { windowsByID[$0]?.ownerPID }
         var activatedPIDs = Set<pid_t>()
-        for id in mruOrder.reversed() {
-            guard let w = windowsByID[id] else { continue }
+        for member in activeMRU.reversed() {
+            guard let w = windowsByID[member] else { continue }
             let pid = w.ownerPID
             guard pid != headPID, !activatedPIDs.contains(pid) else { continue }
             activatedPIDs.insert(pid)
@@ -425,19 +460,19 @@ final class ScratchpadController {
         // members — handleMouseDown containment and eject geometry read
         // lastShownFrames.
         if let targetScreen, let tiledRegionRect {
-            let intended = tilingEngine.scratchpadTileRects(screen: targetScreen, in: tiledRegionRect)
-            for id in summonedIDs where isTiled(id) {
-                if let r = intended[id] { lastShownFrames[id] = r }
+            let intended = tilingEngine.scratchpadTileRects(id: id, screen: targetScreen, in: tiledRegionRect)
+            for member in summonedIDs where isTiled(member) {
+                if let r = intended[member] { lastShownFrames[member] = r }
             }
         }
 
-        if let headID = mruOrder.first, let head = windowsByID[headID] {
+        if let headID = activeMRU.first, let head = windowsByID[headID] {
             head.focus()
             focusController.recordFocus(headID, reason: "scratchpad-show")
             updateFocusBorder(head)
         }
         updatePositionCache()
-        hyprLog(.notice, .lifecycle, "scratchpad shown (\(summonedIDs.count) windows)")
+        hyprLog(.notice, .lifecycle, "scratchpad shown (\(summonedIDs.count) windows)\(id.isMain ? "" : " id=\(id.workspace)")")
 
         // settle passes: activations land async, and orderFrontRegardless'd
         // scrim panels can beat even an activation reorder. repeatedly tuck
@@ -453,9 +488,9 @@ final class ScratchpadController {
     }
 
     func hide(reason: DismissReason) {
-        guard isVisible else { return }
+        guard let active = activeID else { return }
         suppressions.suppress(.workspaceTransition, for: SuppressionDelay.transition)
-        let ids = members
+        let ids = members(of: active)
         let parkScreen = displayManager.screens.first
         for w in accessibility.getAllWindows() where ids.contains(w.windowID) {
             savePlacementAndPark(w, parkScreen: parkScreen)
@@ -482,7 +517,7 @@ final class ScratchpadController {
         let id = w.windowID
         // tiled member: the tile slot is transient — its savedFloatingFrame
         // still holds the pre-tile free-form frame for toggle-back, so DON'T
-        // overwrite it with the slot rect. re-show re-tiles from the ws-0 tree,
+        // overwrite it with the slot rect. re-show re-tiles from the layer's tree,
         // not from savedFloatingFrame. just park it.
         if !isTiled(id) {
             workspaceManager.saveFloatingFrame(w)
@@ -516,6 +551,8 @@ final class ScratchpadController {
             _ = ejectFocusedWindow()
             return
         }
+        // Hypr+Shift+S always sends to main
+        let target = ScratchpadID.main
         let entryMode = Self.entryMode(isExistingMember: contains(id),
                                        tileByDefault: tileNewMembers && !isNeverTile(focused))
         if entryMode == .preserve {
@@ -535,7 +572,7 @@ final class ScratchpadController {
             if !wasFloating, let ws = sourceWs {
                 tilingEngine.removeWindow(focused, fromWorkspace: ws)
             }
-            workspaceManager.assignWindow(id, toWorkspace: Self.workspace)
+            workspaceManager.assignWindow(id, toWorkspace: target.workspace)
             if entryMode == .tiled {
                 // tile-by-default: the member enters the layer tree. save
                 // the pre-send frame first — it's the restore target for a
@@ -543,7 +580,7 @@ final class ScratchpadController {
                 // if the tile is rejected).
                 saveFreeFormFrame(focused, fallback: frameBeforeSend)
                 stateCache.setFloating(false, window: focused)
-                if isVisible {
+                if activeID == target {
                     summonedIDs.insert(id)
                     if !tileIntoVisibleLayer(focused) {
                         // no fitting slot — stays a floating member
@@ -557,7 +594,7 @@ final class ScratchpadController {
                 }
             } else {
                 stateCache.setFloating(true, window: focused)
-                if isVisible {
+                if activeID == target {
                     summonedIDs.insert(id)
                     if let f = frameBeforeSend { lastShownFrames[id] = f }
                 } else {
@@ -570,7 +607,7 @@ final class ScratchpadController {
             noteFocus(id)
         }, { [weak self] in
             guard let self else { return }
-            if isVisible {
+            if activeID == target {
                 focused.raise()
                 focusController.recordFocus(id, reason: "scratchpad-send")
             } else {
@@ -591,7 +628,7 @@ final class ScratchpadController {
     /// move-to-workspace out of the scratchpad. Returns false when the
     /// focused window isn't an ejectable summoned member.
     func ejectFocusedWindow() -> Bool {
-        guard isVisible,
+        guard let active = activeID,
               let focused = currentFocusedWindow(),
               isSummoned(focused.windowID) else { return false }
         let id = focused.windowID
@@ -601,10 +638,10 @@ final class ScratchpadController {
         guard let screen, !workspaceManager.isMonitorDisabled(screen) else { return false }
         let targetWs = workspaceManager.workspaceForScreen(screen)
 
-        // tiled member: pull it out of the ws-0 tree before reassigning, else
-        // a ghost node lingers in the layer tree after the eject.
+        // tiled member: pull it out of the layer's tree before reassigning,
+        // else a ghost node lingers in the layer tree after the eject.
         if isTiled(id) {
-            tilingEngine.removeWindow(focused, fromWorkspace: Self.workspace)
+            tilingEngine.removeWindow(focused, fromWorkspace: active.workspace)
         }
 
         // a floating member of a never-tile app leaves the layer floating
@@ -612,7 +649,7 @@ final class ScratchpadController {
 
         // drop membership first so hide() parks only the remaining members
         summonedIDs.remove(id)
-        mruOrder.removeAll { $0 == id }
+        forgetMRU(id)
         lastShownFrames.removeValue(forKey: id)
         workspaceManager.clearSavedFloatingFrame(for: id)
         workspaceManager.assignWindow(id, toWorkspace: targetWs)
@@ -634,20 +671,20 @@ final class ScratchpadController {
 
     /// Hypr+T on a summoned member: toggle it between floating and
     /// tiled-within-the-layer. Membership is untouched either way — the
-    /// member stays on ws 0. Returns true when the focused window was a
+    /// member stays in its scratchpad. Returns true when the focused window was a
     /// summoned member and the toggle was handled (including a rejected
     /// float→tile, which flashes rather than changing state).
     func toggleTilingOfFocusedMember() -> Bool {
-        guard isVisible,
+        guard let active = activeID,
               let focused = currentFocusedWindow(),
               isSummoned(focused.windowID) else { return false }
         let id = focused.windowID
         guard let screen = layerScreen() else { return false }
 
         if isTiled(id) {
-            // tiled → floating: pull it out of the ws-0 tree, restore the
+            // tiled → floating: pull it out of the layer's tree, restore the
             // pre-tile free-form frame, then close the gap left behind.
-            tilingEngine.removeWindow(focused, fromWorkspace: Self.workspace)
+            tilingEngine.removeWindow(focused, fromWorkspace: active.workspace)
             stateCache.setFloating(true, window: focused)
             let full = displayManager.cgRect(for: screen)
             let base = workspaceManager.savedFloatingFrame(for: id) ?? focused.frame ?? .zero
@@ -758,13 +795,13 @@ final class ScratchpadController {
     }
 
     /// Discovery forgot this id. Called after WorkspaceManager
-    /// dropped the assignment, so `members` already excludes it.
+    /// dropped the assignment, so `members(of:)` already excludes it.
     func forget(_ id: CGWindowID) {
         let wasSummoned = summonedIDs.contains(id)
-        mruOrder.removeAll { $0 == id }
+        forgetMRU(id)
         summonedIDs.remove(id)
         lastShownFrames.removeValue(forKey: id)
-        // sweep the id from the ws-0 tree in case it was a tiled member. safe
+        // sweep the id from the layer's tree in case it was a tiled member. safe
         // and idempotent — a no-op when `ActionDispatcher.applyChanges` or
         // `WindowManager.forgetApp` already removed it.
         tilingEngine.removeWindowID(id)
@@ -788,9 +825,19 @@ final class ScratchpadController {
     }
 
     func noteFocus(_ id: CGWindowID) {
-        guard contains(id) else { return }
-        mruOrder.removeAll { $0 == id }
-        mruOrder.insert(id, at: 0)
+        guard let scratchpad = scratchpad(of: id) else { return }
+        var order = mruOrder[scratchpad] ?? []
+        order.removeAll { $0 == id }
+        order.insert(id, at: 0)
+        mruOrder[scratchpad] = order
+    }
+
+    /// Drop `id` from every scratchpad's MRU. Its assignment may already be
+    /// gone, so its own scratchpad can't be asked.
+    private func forgetMRU(_ id: CGWindowID) {
+        for (scratchpad, order) in mruOrder where order.contains(id) {
+            mruOrder[scratchpad] = order.filter { $0 != id }
+        }
     }
 
     // MARK: - helpers
@@ -847,7 +894,7 @@ final class ScratchpadController {
            !memberPIDs.contains(front) {
             focusTarget?.focus()
         }
-        let ordered = mruOrder.reversed().filter { summonedIDs.contains($0) }
+        let ordered = activeMRU.reversed().filter { summonedIDs.contains($0) }
         for id in ordered.filter({ isTiled($0) }) + ordered.filter({ !isTiled($0) }) {
             stateCache.cachedWindows[id]?.raise()
         }
@@ -912,15 +959,15 @@ final class ScratchpadController {
     /// slot — the caller reverts the member to floating. Deliberately
     /// never routes into adopt (see tileScratchpad).
     private func tileIntoVisibleLayer(_ window: HyprWindow) -> Bool {
-        guard let screen = layerScreen() else { return false }
+        guard let active = activeID, let screen = layerScreen() else { return false }
         let region = tiledRegion(on: screen)
         var tiledMembers = summonedIDs.filter { isTiled($0) }.compactMap { stateCache.cachedWindows[$0] }
         if !tiledMembers.contains(where: { $0.windowID == window.windowID }) {
             tiledMembers.append(window)
         }
-        let rejects = tilingEngine.tileScratchpad(tiledMembers, screen: screen, in: region)
+        let rejects = tilingEngine.tileScratchpad(tiledMembers, id: active, screen: screen, in: region)
         if rejects.contains(where: { $0.windowID == window.windowID }) { return false }
-        let intended = tilingEngine.scratchpadTileRects(screen: screen, in: region)
+        let intended = tilingEngine.scratchpadTileRects(id: active, screen: screen, in: region)
         for m in summonedIDs where isTiled(m) {
             if let r = intended[m] { lastShownFrames[m] = r }
         }
@@ -935,16 +982,16 @@ final class ScratchpadController {
         updatePositionCache()
     }
 
-    /// Re-run the layer's ws-0 tree against its current tiled members and
+    /// Re-run the layer's tree against its current tiled members and
     /// refresh `lastShownFrames` for the summoned tiled ids from the
     /// engine's intended rects. No-op when the layer isn't visible.
     private func retileLayer() {
-        guard isVisible, let screen = layerScreen() else { return }
+        guard let active = activeID, let screen = layerScreen() else { return }
         let region = tiledRegion(on: screen)
         let tiledMembers: [HyprWindow] = summonedIDs
             .filter { isTiled($0) }
             .compactMap { stateCache.cachedWindows[$0] }
-        tilingEngine.tileScratchpad(tiledMembers, screen: screen, in: region)
+        tilingEngine.tileScratchpad(tiledMembers, id: active, screen: screen, in: region)
         syncTiledFrames()
     }
 
@@ -952,8 +999,8 @@ final class ScratchpadController {
     /// (a retile, swap, resize or split toggle). Click containment and the
     /// eject read `lastShownFrames`.
     func syncTiledFrames() {
-        guard isVisible, let screen = layerScreen() else { return }
-        let rects = tilingEngine.scratchpadTileRects(screen: screen, in: tiledRegion(on: screen))
+        guard let active = activeID, let screen = layerScreen() else { return }
+        let rects = tilingEngine.scratchpadTileRects(id: active, screen: screen, in: tiledRegion(on: screen))
         for id in summonedIDs where isTiled(id) {
             if let r = rects[id] { lastShownFrames[id] = r }
         }

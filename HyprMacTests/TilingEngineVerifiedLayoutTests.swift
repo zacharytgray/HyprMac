@@ -549,7 +549,7 @@ final class TilingEngineVerifiedLayoutTests: XCTestCase {
             case .tileWindows:
                 engine.tileWindows([first, second], onWorkspace: 1, screen: screen)
             case .tileScratchpad:
-                _ = engine.tileScratchpad([first, second], screen: screen, in: rect)
+                _ = engine.tileScratchpad([first, second], id: .main, screen: screen, in: rect)
             case .tileWindowsWithNewcomer:
                 let third = makeWindow(id: entryPoint.baseID + 2)
                 trace.frames[third.windowID] = CGRect(x: 100, y: 100, width: 300, height: 300)

@@ -18,8 +18,6 @@ final class ScratchpadIDUsageTests: XCTestCase {
     }
 
     private static let allowed: Set<Site> = [
-        Site("Core/Input/TiledDragController.swift", #"return ScratchpadController.workspace"#, 1),
-        Site("Core/Orchestration/ActionDispatcher.swift", #"return (ScratchpadController.workspace, layer.screen)"#, 1),
         Site("Core/Orchestration/DockAffordance.swift", #".filter { !visibleWorkspaces.contains($0) && $0 != scratchpadWorkspace }"#, 1),
         Site("Core/Orchestration/DockAffordance.swift", #"if hidden.contains(scratchpadWorkspace), !scratchpadVisible { return .showScratchpad }"#, 1),
         Site("Core/Orchestration/DockAffordance.swift", #"if let target = hidden.filter({ $0 != scratchpadWorkspace }).min() { return .switchWorkspace(target) }"#, 1),
@@ -27,16 +25,8 @@ final class ScratchpadIDUsageTests: XCTestCase {
         Site("Core/Orchestration/DockAffordance.swift", #"scratchpadWorkspace: Int, scratchpadVisible: Bool) -> Bool {"#, 1),
         Site("Core/Orchestration/DockAffordance.swift", #"scratchpadWorkspace: scratchpadWorkspace,"#, 2),
         Site("Core/Orchestration/DockAffordance.swift", #"visibleWorkspaces.contains($0) || ($0 == scratchpadWorkspace && scratchpadVisible)"#, 1),
-        Site("Core/WindowManager.swift", #"scratchpadWorkspace: ScratchpadController.workspace,"#, 2),
-        Site("Core/Workspace/ScratchpadController.swift", #"tilingEngine.removeWindow(focused, fromWorkspace: Self.workspace)"#, 2),
-        Site("Core/Workspace/ScratchpadController.swift", #"var members: Set<CGWindowID> { workspaceManager.windowIDs(onWorkspace: Self.workspace) }"#, 1),
-        Site("Core/Workspace/ScratchpadController.swift", #"workspaceManager.assignWindow(id, toWorkspace: Self.workspace)"#, 3),
-        Site("Core/Workspace/ScratchpadController.swift", #"workspaceManager.workspaceFor(id) == Self.workspace"#, 1),
-        Site("Models/WindowRule.swift", #"static let scratchpad = ScratchpadController.workspace"#, 1),
+        Site("Core/WindowManager.swift", #"scratchpadWorkspace: ScratchpadID.main.workspace,"#, 2),
         Site("Settings/WorkspacesSettingsView.swift", #"[(WindowRule.scratchpad, "Scratchpad"), nil]"#, 1),
-        Site("Tiling/TilingEngine.swift", #"for other in trees.keys where other.workspace == Self.scratchpadWorkspace && other != key {"#, 1),
-        Site("Tiling/TilingEngine.swift", #"let key = TilingKey(workspace: Self.scratchpadWorkspace, screen: screen)"#, 2),
-        Site("Tiling/TilingEngine.swift", #"static let scratchpadWorkspace = 0"#, 1),
     ]
 
     private static let patterns = [

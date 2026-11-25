@@ -447,7 +447,7 @@ final class FloatingRuleDiscoveryTests: XCTestCase {
     // a window sent to the scratchpad before its title arrived keeps the
     // scratchpad's choice
     func testALateTitleLeavesAScratchpadMemberAlone() {
-        lateTitleLeavesItAlone(movedTo: ScratchpadController.workspace)
+        lateTitleLeavesItAlone(movedTo: ScratchpadID.main.workspace)
     }
 
     private func lateTitleLeavesItAlone(movedTo workspace: Int, file: StaticString = #filePath, line: UInt = #line) {
@@ -815,7 +815,7 @@ final class ReopenedWindowRuleTests: XCTestCase {
     func testAReopenOnTheScratchpadIsLeftToIt() {
         let rule = FloatingRule(bundleID: mail, action: .float)
         let (changes, r) = hideAndReturn(.absent, before: [], after: [rule],
-                                         workspace: ScratchpadController.workspace)
+                                         workspace: ScratchpadID.main.workspace)
         XCTAssertTrue(changes.ruleFloated.isEmpty)
         XCTAssertFalse(r.cache.floatingWindowIDs.contains(5))
     }
@@ -1215,7 +1215,7 @@ final class FloatingRuleControllerTests: XCTestCase {
     func testARuleChangeLeavesScratchpadAndHiddenWindowsAlone() {
         let h = Harness()
         let stashed = h.window(1, bundleID: zoom, title: "Zoom Meeting", floating: false)
-        h.workspaces.moveWindow(1, toWorkspace: ScratchpadController.workspace)
+        h.workspaces.moveWindow(1, toWorkspace: ScratchpadID.main.workspace)
         let ghost = h.window(2, bundleID: zoom, title: "Zoom Meeting", floating: false)
         h.cache.hiddenWindowIDs.insert(2)
         let before = h.controller.ruleBook

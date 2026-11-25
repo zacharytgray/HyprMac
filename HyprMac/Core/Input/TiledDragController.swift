@@ -361,7 +361,7 @@ final class TiledDragController {
     private func tiledDragWorkspace(on screen: NSScreen) -> Int? {
         if let layer = scratchpad.visibleLayer {
             guard Self.tiledDragDisplayID(layer.screen) == Self.tiledDragDisplayID(screen) else { return nil }
-            return ScratchpadController.workspace
+            return layer.id.workspace
         }
         return workspaceManager.workspaceForScreen(screen)
     }

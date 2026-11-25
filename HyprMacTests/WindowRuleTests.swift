@@ -166,7 +166,7 @@ final class WindowRuleTests: XCTestCase {
     }
 
     func testOnlyFloatersAwayFromTheirPinMove() {
-        let current: [CGWindowID: Int] = [1: 1, 2: 4, 3: 1, 4: ScratchpadController.workspace]
+        let current: [CGWindowID: Int] = [1: 1, 2: 4, 3: 1, 4: ScratchpadID.main.workspace]
         let pins: [CGWindowID: Int] = [1: 4, 2: 4, 4: 4, 5: 4]
         let moves = RetileAllPlanner.pinnedFloaterMoves(
             floatingWindowIDs: [3, 1, 2, 4, 5],

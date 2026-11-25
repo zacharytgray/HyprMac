@@ -51,9 +51,9 @@ final class ScratchpadPinTests: XCTestCase {
         workspaces.assignWindow(other.windowID, toWorkspace: workspace)
         engine.seedTree([window, other], onWorkspace: workspace, screen: screen)
 
-        scratchpad.adoptPinned(window, summon: false)
+        scratchpad.adoptPinned(window, into: .main, summon: false)
 
-        XCTAssertEqual(workspaces.workspaceFor(window.windowID), ScratchpadController.workspace)
+        XCTAssertEqual(workspaces.workspaceFor(window.windowID), ScratchpadID.main.workspace)
         XCTAssertTrue(scratchpad.contains(window.windowID))
         XCTAssertFalse(scratchpad.isVisible)
         XCTAssertFalse(cache.floatingWindowIDs.contains(window.windowID))
@@ -64,7 +64,7 @@ final class ScratchpadPinTests: XCTestCase {
     func testANeverTileAppParksAsAFloatingMember() {
         let window = PinWindow(id: 3)
         scratchpad.isNeverTile = { _ in true }
-        scratchpad.adoptPinned(window, summon: false)
+        scratchpad.adoptPinned(window, into: .main, summon: false)
         XCTAssertTrue(scratchpad.contains(window.windowID))
         XCTAssertTrue(cache.floatingWindowIDs.contains(window.windowID))
     }
@@ -72,9 +72,9 @@ final class ScratchpadPinTests: XCTestCase {
     func testAnExistingMemberIsLeftAlone() {
         let window = PinWindow(id: 4)
         cache.setFloating(true, window: window)
-        workspaces.assignWindow(window.windowID, toWorkspace: ScratchpadController.workspace)
+        workspaces.assignWindow(window.windowID, toWorkspace: ScratchpadID.main.workspace)
         scratchpad.tileNewMembers = true
-        scratchpad.adoptPinned(window, summon: false)
+        scratchpad.adoptPinned(window, into: .main, summon: false)
         XCTAssertTrue(cache.floatingWindowIDs.contains(window.windowID), "a floating member stays floating")
     }
 }

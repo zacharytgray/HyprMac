@@ -1077,11 +1077,11 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
     func testUnreadableScratchpadCandidateKeepsPriorMembership() throws {
         let f = try fixture()
         let usable = f.engine.displayManager.cgRect(for: f.screen)
-        f.engine.tileScratchpad(Array(f.windows.prefix(2)), screen: f.screen, in: usable)
+        f.engine.tileScratchpad(Array(f.windows.prefix(2)), id: .main, screen: f.screen, in: usable)
         let before = try XCTUnwrap(f.engine.existingTree(forWorkspace: 0, screen: f.screen)).structuralFingerprint()
         f.trace.rejectNextRead = true
 
-        f.engine.tileScratchpad(f.windows, screen: f.screen, in: usable)
+        f.engine.tileScratchpad(f.windows, id: .main, screen: f.screen, in: usable)
 
         XCTAssertEqual(f.engine.existingTree(forWorkspace: 0, screen: f.screen)?.structuralFingerprint(), before)
     }
@@ -1096,16 +1096,16 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
     func testFailedScratchpadMigrationKeepsSourceTreeAndDoesNotPublishDestination() throws {
         let f = try fixture()
         let usable = f.engine.displayManager.cgRect(for: f.screen)
-        f.engine.tileScratchpad(Array(f.windows.prefix(2)), screen: f.screen, in: usable)
+        f.engine.tileScratchpad(Array(f.windows.prefix(2)), id: .main, screen: f.screen, in: usable)
         let before = try XCTUnwrap(f.engine.existingTree(forWorkspace: 0, screen: f.screen)).structuralFingerprint()
         let destination = MembershipTestScreen()
         f.trace.rejectNextRead = true
 
-        f.engine.tileScratchpad(f.windows, screen: destination, in: CGRect(x: 4000, y: 0, width: 1600, height: 1000))
+        f.engine.tileScratchpad(f.windows, id: .main, screen: destination, in: CGRect(x: 4000, y: 0, width: 1600, height: 1000))
 
         XCTAssertEqual(f.engine.existingTree(forWorkspace: 0, screen: f.screen)?.structuralFingerprint(), before)
         XCTAssertNil(f.engine.existingTree(forWorkspace: 0, screen: destination))
-        XCTAssertFalse(unverifiedIDs(f.engine, workspace: TilingEngine.scratchpadWorkspace).isEmpty)
+        XCTAssertFalse(unverifiedIDs(f.engine, workspace: ScratchpadID.main.workspace).isEmpty)
     }
 
     func testDegradedLayoutWithFailedRestorationKeepsPriorMembership() throws {
@@ -2309,7 +2309,7 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
         let pinned = makeWindow(id: 97900)
         _ = engine.seedTree([dia, orca, unassigned], onWorkspace: 4, screen: screen)
         _ = engine.seedTree([messages, dia, orca], onWorkspace: 1, screen: screen)
-        _ = engine.seedTree([pinned], onWorkspace: TilingEngine.scratchpadWorkspace, screen: screen)
+        _ = engine.seedTree([pinned], onWorkspace: ScratchpadID.main.workspace, screen: screen)
         let assigned: [CGWindowID: Int] = [85636: 1, 97553: 1, 97727: 1, 97900: 5]
 
         let dropped = engine.dropMisassignedMembers(workspaceFor: { assigned[$0] })
@@ -2318,7 +2318,7 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
         XCTAssertEqual(engine.windowIDs(inTreeForWorkspace: 4, screen: screen), [97800],
                        "a member with no assignment is not this pass's call")
         XCTAssertEqual(Set(engine.windowIDs(inTreeForWorkspace: 1, screen: screen)), [85636, 97553, 97727])
-        XCTAssertEqual(engine.windowIDs(inTreeForWorkspace: TilingEngine.scratchpadWorkspace, screen: screen),
+        XCTAssertEqual(engine.windowIDs(inTreeForWorkspace: ScratchpadID.main.workspace, screen: screen),
                        [97900], "the scratchpad layer keeps its own members")
         XCTAssertTrue(engine.dropMisassignedMembers(workspaceFor: { assigned[$0] }).isEmpty)
     }

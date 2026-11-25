@@ -1095,7 +1095,7 @@ final class ActionDispatcher {
     private func tilingContext(for window: HyprWindow) -> (workspace: Int, screen: NSScreen)? {
         if let layer = scratchpadLayer() {
             guard layer.members.contains(window.windowID) else { return nil }
-            return (ScratchpadController.workspace, layer.screen)
+            return (layer.id.workspace, layer.screen)
         }
         guard let screen = displayManager.screen(for: window) ?? displayManager.screens.first else { return nil }
         return (workspaceManager.workspaceForScreen(screen), screen)

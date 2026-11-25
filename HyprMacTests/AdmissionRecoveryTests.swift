@@ -766,7 +766,7 @@ final class AdmissionRecoveryTests: XCTestCase {
     // MARK: - scratchpad
 
     func testScratchpadAdmissionIsNeverTracked() {
-        recovery.note(failedAdmission([26], workspace: TilingEngine.scratchpadWorkspace))
+        recovery.note(failedAdmission([26], workspace: ScratchpadID.main.workspace))
         XCTAssertTrue(recovery.pendingWindowIDs.isEmpty)
         XCTAssertTrue(harness.scheduled.isEmpty)
     }

@@ -722,7 +722,7 @@ class WindowManager {
         actionDispatcher.focusWindow = { [weak self] w, reason in
             self?.tiledFocusRouter.focus(w, reason: reason, fallback: .activate)
         }
-        actionDispatcher.toggleScratchpad = { [weak self] in self?.scratchpad.toggle() }
+        actionDispatcher.toggleScratchpad = { [weak self] in self?.scratchpad.toggle(.main) }
         actionDispatcher.moveToScratchpad = { [weak self] in self?.scratchpad.sendFocusedWindow() }
         actionDispatcher.scratchpadLayer = { [weak self] in self?.scratchpad.visibleLayer }
         actionDispatcher.scratchpadLayoutChanged = { [weak self] in self?.scratchpad.syncTiledFrames() }
@@ -732,7 +732,7 @@ class WindowManager {
         actionDispatcher.admitToScratchpad = { [weak self] w in self?.scratchpad.admitNewWindow(w) ?? false }
         actionDispatcher.adoptPinnedToScratchpad = { [weak self] w in
             guard let self else { return }
-            self.scratchpad.adoptPinned(w, summon: !self.displayTransitionPending)
+            self.scratchpad.adoptPinned(w, into: .main, summon: !self.displayTransitionPending)
         }
         actionDispatcher.scratchpadDiscovery = { [weak self] gone, returned in
             self?.scratchpad.noteDiscovery(goneIDs: gone, returned: returned)
@@ -2757,7 +2757,7 @@ class WindowManager {
             focused: key(focusController.lastFocusedID),
             workspaces: exact.capture(),
             floaters: floaters,
-            scratchpad: scratchpad.members.subtracting(ghosts).sorted().compactMap(key))
+            scratchpad: scratchpad.members(of: .main).subtracting(ghosts).sorted().compactMap(key))
         return handoff
     }
 
@@ -2786,7 +2786,7 @@ class WindowManager {
         for key in handoff.scratchpad {
             guard let w = window(key) else { continue }
             if !scratchpad.contains(w.windowID) {
-                scratchpad.adoptPinned(w, summon: false, reason: "update relaunch")
+                scratchpad.adoptPinned(w, into: .main, summon: false, reason: "update relaunch")
             }
             if scratchpad.contains(w.windowID) { stashed += 1 }
         }
@@ -3858,14 +3858,14 @@ class WindowManager {
                 let appWorkspaces = appWindows.compactMap { (wid, _) in workspaceManager.workspaceFor(wid) }
                 switch DockAffordance.decide(appWorkspaces: appWorkspaces,
                                              visibleWorkspaces: visibleWorkspaces,
-                                             scratchpadWorkspace: ScratchpadController.workspace,
+                                             scratchpadWorkspace: ScratchpadID.main.workspace,
                                              scratchpadVisible: scratchpad.isVisible) {
                 case .none:
                     break
                 case .showScratchpad:
                     let member = appWindows.keys.first { scratchpad.contains($0) }
                     hyprLog(.notice, .lifecycle, "dock-affordance: \(app.bundleIdentifier ?? "?") lives in scratchpad — auto-showing layer")
-                    scratchpad.show(focusing: member)
+                    scratchpad.show(.main, focusing: member)
                     return
                 case .switchWorkspace(let targetWS):
                     let bid = app.bundleIdentifier ?? "?"
@@ -3924,7 +3924,7 @@ class WindowManager {
             returnedWorkspaces: returned.compactMap(wsOf),
             appWorkspaces: trackedWindows(ofApp: front).keys.compactMap(wsOf),
             visibleWorkspaces: Set(workspaceManager.monitorWorkspace.values),
-            scratchpadWorkspace: ScratchpadController.workspace,
+            scratchpadWorkspace: ScratchpadID.main.workspace,
             scratchpadVisible: scratchpad.isVisible
         ), let id = returned.filter({ wsOf($0) == target }).min() else { return nil }
         return (id, target)

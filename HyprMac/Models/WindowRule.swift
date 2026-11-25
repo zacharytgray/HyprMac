@@ -15,7 +15,7 @@ struct WindowRule: Codable, Equatable, Identifiable {
 }
 
 extension WindowRule {
-    static let scratchpad = ScratchpadController.workspace
+    static let scratchpad = ScratchpadID.main.workspace
 
     /// Whether the rules pin this app to the scratchpad. Builds without this
     /// option read the value as a workspace outside 1–10, which pins nothing.

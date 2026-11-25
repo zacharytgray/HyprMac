@@ -15,7 +15,7 @@ final class ScratchpadLayerLayoutTests: XCTestCase {
     private var screen: LayerScreen!
     private var engine: TilingEngine!
     private let region = CGRect(x: 200, y: 150, width: 1200, height: 700)
-    private let layer = TilingEngine.scratchpadWorkspace
+    private let layer = ScratchpadID.main.workspace
 
     override func setUp() {
         let screen = LayerScreen()
@@ -26,7 +26,7 @@ final class ScratchpadLayerLayoutTests: XCTestCase {
 
     private func tileTwo() -> (HyprWindow, HyprWindow) {
         let left = makeWindow(id: 1), right = makeWindow(id: 2)
-        XCTAssertTrue(engine.tileScratchpad([left, right], screen: screen, in: region).isEmpty)
+        XCTAssertTrue(engine.tileScratchpad([left, right], id: .main, screen: screen, in: region).isEmpty)
         return (left, right)
     }
 
@@ -41,14 +41,14 @@ final class ScratchpadLayerLayoutTests: XCTestCase {
     func testIntendedRectsForTheLayerUseItsRegion() {
         _ = tileTwo()
         let intended = engine.intendedTileRects()
-        XCTAssertEqual(intended[1], engine.scratchpadTileRects(screen: screen, in: region)[1])
-        XCTAssertEqual(intended[2], engine.scratchpadTileRects(screen: screen, in: region)[2])
+        XCTAssertEqual(intended[1], engine.scratchpadTileRects(id: .main, screen: screen, in: region)[1])
+        XCTAssertEqual(intended[2], engine.scratchpadTileRects(id: .main, screen: screen, in: region)[2])
         assertInsideRegion(intended)
     }
 
     func testSwapInsideTheLayerExchangesSlotsWithinItsRegion() {
         let (left, right) = tileTwo()
-        let before = engine.scratchpadTileRects(screen: screen, in: region)
+        let before = engine.scratchpadTileRects(id: .main, screen: screen, in: region)
 
         XCTAssertTrue(engine.canSwapWindows(left, right, onWorkspace: layer, screen: screen))
         XCTAssertTrue(engine.swapWindows(left, right, onWorkspace: layer, screen: screen))
@@ -68,7 +68,7 @@ final class ScratchpadLayerLayoutTests: XCTestCase {
 
     func testResizeInsideTheLayerStaysInItsRegion() {
         let (left, _) = tileTwo()
-        let before = engine.scratchpadTileRects(screen: screen, in: region)
+        let before = engine.scratchpadTileRects(id: .main, screen: screen, in: region)
 
         engine.resizeInDirection(left, direction: .right, onWorkspace: layer, screen: screen)
 
@@ -79,7 +79,7 @@ final class ScratchpadLayerLayoutTests: XCTestCase {
 
     func testSplitToggleInsideTheLayerStaysInItsRegion() {
         let (left, _) = tileTwo()
-        let before = engine.scratchpadTileRects(screen: screen, in: region)
+        let before = engine.scratchpadTileRects(id: .main, screen: screen, in: region)
 
         engine.toggleSplit(left, onWorkspace: layer, screen: screen)
 
@@ -91,7 +91,7 @@ final class ScratchpadLayerLayoutTests: XCTestCase {
     func testANewRegionReplacesTheOldOne() {
         _ = tileTwo()
         let smaller = region.insetBy(dx: 100, dy: 50)
-        engine.tileScratchpad([makeWindow(id: 1), makeWindow(id: 2)], screen: screen, in: smaller)
+        engine.tileScratchpad([makeWindow(id: 1), makeWindow(id: 2)], id: .main, screen: screen, in: smaller)
         for (_, r) in engine.intendedTileRects() {
             XCTAssertTrue(smaller.insetBy(dx: -1, dy: -1).contains(r))
         }

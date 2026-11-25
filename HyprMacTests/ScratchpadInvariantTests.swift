@@ -25,7 +25,7 @@ private final class InvariantWindow: HyprWindow {
 }
 
 final class ScratchpadInvariantTests: XCTestCase {
-    private let main = ScratchpadController.workspace
+    private let main = ScratchpadID.main.workspace
     private var screen: InvariantScreen!
     private var display: DisplayManager!
     private var workspaces: WorkspaceManager!
@@ -133,7 +133,7 @@ final class ScratchpadInvariantTests: XCTestCase {
         engine.seedTree([window], onWorkspace: main, screen: screen)
         scratchpad.tileNewMembers = false
 
-        scratchpad.adoptPinned(window, summon: false)
+        scratchpad.adoptPinned(window, into: .main, summon: false)
 
         XCTAssertEqual(workspaces.workspaceFor(window.windowID), main)
         XCTAssertFalse(cache.floatingWindowIDs.contains(window.windowID), "still a tiled member")
@@ -146,7 +146,7 @@ final class ScratchpadInvariantTests: XCTestCase {
         workspaces.assignWindow(1, toWorkspace: main)
         workspaces.assignWindow(2, toWorkspace: main)
         workspaces.assignWindow(3, toWorkspace: 1)
-        XCTAssertEqual(scratchpad.members, [1, 2])
+        XCTAssertEqual(scratchpad.members(of: .main), [1, 2])
         XCTAssertTrue(scratchpad.contains(1))
         XCTAssertFalse(scratchpad.contains(3))
         XCTAssertFalse(scratchpad.contains(4), "an untracked window is not a member")

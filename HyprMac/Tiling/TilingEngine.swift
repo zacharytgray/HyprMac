@@ -197,11 +197,6 @@ class TilingEngine {
     /// reconcile path.
     static let revalidationBypassBefore: UInt64 = .max
 
-    /// Pseudo-workspace the scratchpad layer's tree lives on. Matches
-    /// `ScratchpadController.workspace`; kept local so the engine has no
-    /// dependency on the controller.
-    static let scratchpadWorkspace = 0
-
     private var trees: [TilingKey: BSPTree] = [:]
     /// Region each scratchpad tree was last tiled into. See `layoutRect`.
     private var scratchpadRegions: [TilingKey: CGRect] = [:]
@@ -2895,8 +2890,8 @@ class TilingEngine {
                                restoredIDs: [], refusedIDs: refused)
     }
 
-    /// Tile scratchpad members into a caller-supplied `rect` on the layer's
-    /// `screen`, keyed on `TilingKey(workspace: 0, screen)`.
+    /// Tile scratchpad `id`'s members into a caller-supplied `rect` on the
+    /// layer's `screen`, keyed on `TilingKey(workspace: id.workspace, screen)`.
     ///
     /// Unlike `tileWindows`, the layout rect is passed in (the inset region
     /// inside the layer's monitor) rather than derived from
@@ -2907,13 +2902,14 @@ class TilingEngine {
     /// through the overflow-adopt path would loop back into the scratchpad.
     /// - Returns: the windows that didn't fit (stay floating members).
     @discardableResult
-    func tileScratchpad(_ windows: [HyprWindow], screen: NSScreen, in rect: CGRect) -> [HyprWindow] {
+    func tileScratchpad(_ windows: [HyprWindow], id: ScratchpadID, screen: NSScreen,
+                        in rect: CGRect) -> [HyprWindow] {
         let previousHold = passHeldIDs
         passHeldIDs = passHold(for: windows)
         defer { passHeldIDs = previousHold }
         let generation = beginLayoutGeneration()
         primeMinimumSizes(windows)
-        let key = TilingKey(workspace: Self.scratchpadWorkspace, screen: screen)
+        let key = TilingKey(workspace: id.workspace, screen: screen)
         let live = trees[key]
         let t = live?.deepClone() ?? BSPTree()
 
@@ -2949,8 +2945,9 @@ class TilingEngine {
         if publishes(outcome), layoutGeneration == generation {
             publish(t, over: live, key: key)
             // discard the old monitor's tree only once the destination holds
-            // the candidate frames
-            for other in trees.keys where other.workspace == Self.scratchpadWorkspace && other != key {
+            // the candidate frames. only this scratchpad's: another one's
+            // tree is its own
+            for other in trees.keys where other.workspace == key.workspace && other != key {
                 dropTree(other)
                 scratchpadRegions.removeValue(forKey: other)
             }
@@ -2983,11 +2980,11 @@ class TilingEngine {
         return rect.union(displayManager.cgRect(for: screen))
     }
 
-    /// Intended layout rects for the scratchpad layer's ws-0 tree, laid out in
-    /// the caller's `rect` (the inset region) rather than the full screen.
+    /// Intended layout rects for scratchpad `id`'s tree, laid out in the
+    /// caller's `rect` (the inset region) rather than the full screen.
     /// The controller reads these into `lastShownFrames`.
-    func scratchpadTileRects(screen: NSScreen, in rect: CGRect) -> [CGWindowID: CGRect] {
-        let key = TilingKey(workspace: Self.scratchpadWorkspace, screen: screen)
+    func scratchpadTileRects(id: ScratchpadID, screen: NSScreen, in rect: CGRect) -> [CGWindowID: CGRect] {
+        let key = TilingKey(workspace: id.workspace, screen: screen)
         guard let t = trees[key] else { return [:] }
         var out: [CGWindowID: CGRect] = [:]
         for (window, frame) in t.layout(in: rect, gap: gapSize, padding: outerPadding) {

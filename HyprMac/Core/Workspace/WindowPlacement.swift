@@ -128,7 +128,7 @@ final class WindowPlacement {
         // that AX omits, and globally sort with newly discovered windows.
         let excludedWids = stateCache.floatingWindowIDs
             .union(stateCache.hiddenWindowIDs)
-            .union(scratchpad.members)
+            .union(scratchpad.allMembers)
         let tilingWids = RetileAllPlanner.eligibleWindowIDs(
             workspaceAssignments: workspaceManager.regularWorkspaceWindowIDs(),
             discoveredWindowIDs: allWids,
@@ -181,7 +181,7 @@ final class WindowPlacement {
         for window in allWindows where actionDispatcher.isPinnedToScratchpad(window) {
             guard !stateCache.hiddenWindowIDs.contains(window.windowID),
                   displayManager.screen(for: window).map(workspaceManager.isMonitorDisabled) != true else { continue }
-            scratchpad.adoptPinned(window, summon: false)
+            scratchpad.adoptPinned(window, into: .main, summon: false)
         }
     }
 

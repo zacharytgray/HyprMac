@@ -120,7 +120,7 @@ final class WorkspaceStatusPresenter {
                 hasFloatingWindows: floating.contains(workspace),
                 isMaximized: maximized.contains(workspace))
         }
-        let scratchpadCount = scratchpad.members.count
+        let scratchpadCount = scratchpad.members(of: .main).count
         let scratchpadVisible = scratchpad.isVisible
 
         // focus changes call this in bursts; an unchanged value must not redraw the label
@@ -188,7 +188,7 @@ final class WorkspaceStatusPresenter {
         }
         let scratchFrame = displayManager.screens.first.map { displayManager.cgRect(for: $0) } ?? .zero
         let scratchIDs = WorkspaceOverviewPresentation.displayedWindowIDs(
-            assigned: scratchpad.members,
+            assigned: scratchpad.members(of: .main),
             current: currentWindowIDs,
             knownOrCached: knownOrCachedWindowIDs,
             hidden: hiddenWindowIDs,
@@ -200,7 +200,7 @@ final class WorkspaceStatusPresenter {
     /// Read-only, no AX walk: workspace state plus app names from the owners.
     func statusSnapshot() -> StatusSnapshot {
         let assigned = workspaceManager.regularWorkspaceWindowIDs()
-        let members = scratchpad.members
+        let members = scratchpad.members(of: .main)
         let hidden = stateCache.hiddenWindowIDs
         var apps: [CGWindowID: StatusSnapshot.Input.App] = [:]
         for id in assigned.values.reduce(members, { $0.union($1) }).subtracting(hidden) {
@@ -257,7 +257,7 @@ final class WorkspaceStatusPresenter {
             reserved: stateCache.reservedHiddenWindowIDs,
             floating: stateCache.floatingWindowIDs,
             trees: trees,
-            scratchpad: scratchpad.members,
+            scratchpad: scratchpad.members(of: .main),
             knownCount: stateCache.knownWindowIDs.count,
             minima: tilingEngine.knownMinimumSizes,
             fixedSizes: tilingEngine.knownFixedSizeApps,

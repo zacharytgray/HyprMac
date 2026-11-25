@@ -1123,7 +1123,7 @@ final class WindowDiscoveryServiceTests: XCTestCase {
     // is not a recycled-id reopen onto a hidden workspace: the drift would
     // move it out of the scratchpad and onto the workspace it reopened over
     func testAScratchpadMemberReopenedWithItsIdStaysInTheScratchpad() {
-        scratchpadReopenStaysPut(workspace: ScratchpadController.workspace)
+        scratchpadReopenStaysPut(workspace: ScratchpadID.main.workspace)
     }
 
     private func scratchpadReopenStaysPut(workspace: Int, file: StaticString = #filePath, line: UInt = #line) {
@@ -2070,7 +2070,7 @@ final class WindowDiscoveryServiceTests: XCTestCase {
     func testAScratchpadMemberIsNotHandedToTiling() {
         var settable: Bool? = false
         let (svc, cache, workspaces, w, advance) = fixedSizeFixture { settable }
-        workspaces.moveWindow(2, toWorkspace: ScratchpadController.workspace)
+        workspaces.moveWindow(2, toWorkspace: ScratchpadID.main.workspace)
         settable = true
         advance()
         XCTAssertTrue(compute(svc, snapshot: [w], runningPIDs: [100]).unfloated.isEmpty)

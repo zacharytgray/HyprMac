@@ -413,15 +413,15 @@ final class WorkspaceBatchMoveTests: XCTestCase {
         let visible = rig.visible(on: 0)
         rig.fill(visible, [1001, 1002])
         rig.fill(rig.hidden(on: 0), [2001])
-        rig.workspaceManager.moveWindow(2001, toWorkspace: TilingEngine.scratchpadWorkspace)
+        rig.workspaceManager.moveWindow(2001, toWorkspace: ScratchpadID.main.workspace)
 
         let result = rig.orchestrator.moveWindows([
-            (rig.window(1001), TilingEngine.scratchpadWorkspace), (rig.window(2001), visible),
+            (rig.window(1001), ScratchpadID.main.workspace), (rig.window(2001), visible),
         ])
 
         XCTAssertEqual(result.refused, [1001: .scratchpad, 2001: .scratchpad])
         XCTAssertEqual(rig.workspace(of: 1001), visible)
-        XCTAssertEqual(rig.workspace(of: 2001), TilingEngine.scratchpadWorkspace)
+        XCTAssertEqual(rig.workspace(of: 2001), ScratchpadID.main.workspace)
     }
 
     // homes are drawn from enabled screens only, so a workspace that lived

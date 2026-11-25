@@ -726,7 +726,7 @@ final class WorkspaceRevealRepairTests: XCTestCase {
 
     // the layer places its own floaters; the repair is for workspaces
     func testTheRepairLeavesAScratchpadFloaterAloneWhileTheLayerIsUp() {
-        repairLeavesItParked(on: ScratchpadController.workspace, id: 7305)
+        repairLeavesItParked(on: ScratchpadID.main.workspace, id: 7305)
     }
 
     private func repairLeavesItParked(on workspace: Int, id: CGWindowID,
