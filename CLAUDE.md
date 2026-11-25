@@ -18,6 +18,10 @@ workspaces with home monitors, a floating scratchpad layer, and multi-monitor su
   removing files. Never hand-edit `project.pbxproj`. On a PR, regenerate and compare; stale
   hand-edited copies have dropped tests before.
 - `TilingEngine` owns the BSP trees. Nothing else mutates a tree.
+- Never compare a workspace number to 0. Use `ScratchpadID`: `isScratchpad(_:)` for "any
+  scratchpad", an ID comparison for "this one". `ScratchpadIDUsageTests` scans for it.
+- Never compare a workspace number to 0. Use `ScratchpadID`: `isScratchpad(_:)` for "any
+  scratchpad", an ID comparison for "this one". `ScratchpadIDUsageTests` scans for it.
 - `Action` JSON wire keys are frozen, including legacy ones like `switchDesktop`. Never rename
   one. Config decoding drops only the bad keybind. Schema changes need a `ConfigMigration` step
   and `KeybindDecoderToleranceTests` updates.

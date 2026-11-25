@@ -203,7 +203,8 @@ live for the entire app lifetime. The process-wide singletons are
 | `AppLauncherManager` | Launch-or-focus path for the `launchApp` action. |
 | `CommandRunner` | Runs the `runCommand` action's command line directly through `Process` — tokenize, resolve the program, launch. Never a shell. |
 | `KeybindOverlayController` | HUD panel listing every active keybind (`Hypr+K`). |
-| `ScratchpadController` | The scratchpad layer: windows on pseudo-workspace 0, parked until summoned. Separate `members` and `summonedIDs` sets. |
+| `ScratchpadController` | The scratchpad layer: windows on a scratchpad's pseudo-workspace, parked until summoned. One layer is up at a time (`activeID`, from `WorkspaceManager.visibleScratchpad`). The summoned set, last shown frames, shown screen and focus before the show belong to that layer; the MRU is kept per `ScratchpadID`. `members(of:)` is a scratchpad's assigned windows, parked or not; `summonedIDs` is what is on screen; `contains` means "in any scratchpad". |
+| `ScratchpadID` | Names a scratchpad by its pseudo-workspace number: main is 0, custom ones start at 101, and 11 to 100 is no scratchpad. `isScratchpad(_:)` answers "any scratchpad" from the number alone; code that means "this one" compares IDs. Nothing compares a workspace number to 0. Only main exists today. |
 | `WorkspaceOverviewController` | The overview panel (`Hypr+O`), the workspace-switch HUD and the status HUD. |
 | `ScreenshotPickerWatcher` | Says when macOS's screenshot picker is open, from the `screencaptureui` launch, or a fork of an app that runs `screencapture` itself (CleanShot), and the picker's overlay in the window list. The dim stays down until it closes. |
 | `WindowCornerRadius` | The one global window corner radius for borders and dim cutouts. |
@@ -847,7 +848,7 @@ assignment but hold no slot here. The source and any workspace showing on a
 screen are never candidates.
 A sole assigned window is already dedicated, so the action returns without moving it.
 Workspace 10 belongs to the same anchoring formula; keyboard 0 selects it,
-while internal workspace 0 remains the scratchpad.
+while internal workspace 0 remains the main scratchpad (`ScratchpadID.main`).
 
 The transfer captures source frames, verifies a private one-window candidate,
 then verifies position-only source-window parking before publishing destination membership.

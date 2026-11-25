@@ -71,8 +71,8 @@ its physical display. See `docs/architecture.md` for eligibility and failure beh
 Regular workspace IDs are 1–10. The physical 0 key maps to ID 10:
 Hypr+0 switches, and Hypr+Shift+0 sends. Their wire values remain
 `{"switchDesktop":{"_0":10}}` and `{"moveToDesktop":{"_0":10}}`.
-Internal workspace 0 still means scratchpad. No workspace renumbering or schema
-migration is involved.
+Internal workspace 0 still means the main scratchpad (`ScratchpadID.main`). No
+workspace renumbering or schema migration is involved.
 
 `mergeNewDefaults` first runs the legacy Shift+T Toggle Float migration, then
 the narrow F-to-Shift+T Cycle Floating migration. The latter requires one exact
