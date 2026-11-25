@@ -310,6 +310,15 @@ enum SettingsWindow {
         NSApp.activate(ignoringOtherApps: true)
         return true
     }
+
+    /// Opens Settings at `section`, scrolled to `anchor`.
+    @discardableResult
+    static func show(_ section: SettingsSection, at anchor: SettingsAnchor? = nil,
+                     route: SettingsRoute = .shared) -> Bool {
+        guard openWindow != nil else { return false }
+        route.request = SettingsRoute.Request(section: section, anchor: anchor)
+        return show()
+    }
 }
 
 // Bridge for the menu bar label between WindowManager (which knows the

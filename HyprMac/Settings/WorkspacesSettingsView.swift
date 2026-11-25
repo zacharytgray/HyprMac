@@ -192,6 +192,7 @@ struct WorkspacesSettingsView: View {
             scratchpadLayoutCard
                 .padding(.top, HyprSpacing.xs)
         }
+        .id(SettingsAnchor.scratchpads)
         .sheet(item: $keySheetFor) { ScratchpadKeySheet(scratchpad: $0) }
         .alert(pendingMove?.question ?? "", isPresented: movePresented, presenting: pendingMove) { move in
             Button("Move") { config.setHomes(move.bundleIDs, to: move.target) }

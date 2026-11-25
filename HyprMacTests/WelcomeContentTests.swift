@@ -3,15 +3,36 @@ import XCTest
 import Carbon
 
 final class WelcomeContentTests: XCTestCase {
-    func testWhatsNewDescribesOnlyThe0290Changes() {
+    func testWhatsNewDescribesOnlyThe0300Changes() {
         let features = WhatsNewFeatures.current
 
-        XCTAssertEqual(features.map(\.title), ["Floating Windows Stay in Front", "Resize From the Gap", "Cleaner Dim on Switch", "Pop-Ups Stay Open", "Floaters Come Back in Front", "Full Screen Stays Put", "Outlines Leave With Their Windows", "Caps Lock on Every Keyboard"])
-        XCTAssertEqual(features.compactMap(\.credit), ["dex157", "dex157", "kenmencher"])
-        // only the top row has a button: Turn On for floaters in front
-        XCTAssertEqual(features.compactMap { $0.action?.title }, ["Turn On"])
-        XCTAssertTrue(features[0].description.contains("Screen Recording"))
+        XCTAssertEqual(features.map(\.title), ["Custom Scratchpads", "Taken Shortcuts Are Named", "Color Swatches Open Again"])
+        XCTAssertEqual(features.compactMap(\.credit), [])
+        XCTAssertEqual(features[0].tint, .magenta)
+        // only the top row has a button: Set One Up for custom scratchpads
+        XCTAssertEqual(features.compactMap { $0.action?.title }, ["Set One Up"])
+        XCTAssertTrue(features[2].description.contains("0.28.0"))
         XCTAssertEqual(WelcomeContent.productURL.absoluteString, "https://hyprmac.app/")
+    }
+
+    // Set One Up opens Settings at the scratchpads, and is done once one exists
+    func testSetOneUpOpensSettingsAndIsDoneOnceAScratchpadExists() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ConfigStore(localConfigURL: dir.appendingPathComponent("config.json"),
+                                monitorConfigURL: dir.appendingPathComponent("monitors.json"),
+                                iCloudRootURL: dir.appendingPathComponent("icloud"))
+        let config = UserConfig(store: store, iCloudSyncEnabled: false, showDockIcon: false, repairsOnLaunch: false)
+        var opened = 0
+        let action = WhatsNewFeatures.setUpScratchpad(config: config, open: { opened += 1 })
+        XCTAssertFalse(action.isDone())
+        action.perform()
+        XCTAssertEqual(opened, 1)
+        XCTAssertFalse(action.isDone(), "opening Settings alone sets nothing up")
+        _ = config.addScratchpad(named: "Terminal")
+        XCTAssertTrue(action.isDone())
+        XCTAssertEqual(action.doneTitle, "Set Up")
     }
 
     // Turn On flips the switch, which asks macOS for Screen Recording, and

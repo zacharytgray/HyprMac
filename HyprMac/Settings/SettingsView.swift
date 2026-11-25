@@ -10,6 +10,7 @@ import SwiftUI
 struct SettingsView: View {
     let showTutorial: () -> Void
     @ObservedObject private var config = UserConfig.shared
+    @ObservedObject private var route = SettingsRoute.shared
     @State private var selected: SettingsSection
     @State private var search: String
     #if !HYPRMAC_DEBUG_VARIANT
@@ -132,13 +133,25 @@ struct SettingsView: View {
                 .padding(.top, HyprSpacing.lg)
                 .padding(.bottom, HyprSpacing.md)
 
-            ScrollView {
-                VStack(spacing: HyprSpacing.lg) {
-                    if config.isConfigReadOnly { ReadOnlyConfigNotice() }
-                    SettingsSectionContent(section: selected, showTutorial: showTutorial)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: HyprSpacing.lg) {
+                        if config.isConfigReadOnly { ReadOnlyConfigNotice() }
+                        SettingsSectionContent(section: selected, showTutorial: showTutorial)
+                    }
+                    .padding(.horizontal, HyprSpacing.xl)
+                    .padding(.bottom, HyprSpacing.xl)
                 }
-                .padding(.horizontal, HyprSpacing.xl)
-                .padding(.bottom, HyprSpacing.xl)
+                // a request made before the window opened arrives here too
+                .onReceive(route.$request) { request in
+                    guard let request else { return }
+                    route.request = nil
+                    search = ""
+                    selected = request.section
+                    guard let anchor = request.anchor else { return }
+                    // after the new section's content is laid out
+                    DispatchQueue.main.async { proxy.scrollTo(anchor, anchor: .top) }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -228,6 +241,24 @@ enum SettingsSection: String, CaseIterable, Hashable {
         }
     }
 
+}
+
+/// A place inside a section that Settings can scroll to.
+enum SettingsAnchor: Hashable {
+    case scratchpads
+}
+
+/// Asks the Settings window to show a section, scrolled to an anchor in it.
+/// `SettingsWindow.show(_:at:)` sets it; SettingsView takes it and clears it.
+final class SettingsRoute: ObservableObject {
+    static let shared = SettingsRoute()
+
+    struct Request: Equatable {
+        let section: SettingsSection
+        let anchor: SettingsAnchor?
+    }
+
+    @Published var request: Request?
 }
 
 // MARK: - search index
