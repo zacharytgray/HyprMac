@@ -207,7 +207,7 @@ final class WorkspaceOverviewPresentationTests: XCTestCase {
         let controller = WorkspaceOverviewController()
         XCTAssertFalse(controller.isOpen)
         var walked = false
-        controller.refreshIfOpen { walked = true; return ([], []) }
+        controller.refreshIfOpen { walked = true; return WorkspaceOverviewContent(workspaces: []) }
         XCTAssertFalse(walked, "a closed overview must not walk AX for snapshots")
     }
 

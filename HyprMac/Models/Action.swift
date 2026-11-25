@@ -54,6 +54,10 @@ enum Action: Equatable {
     /// Send the focused window to the scratchpad (or put a summoned
     /// scratchpad window away — the key is symmetric).
     case moveToScratchpad
+    /// Show or put away the custom scratchpad with this ID
+    /// (`ScratchpadID.workspace`, 101 and up). Its name lives in
+    /// `config.scratchpads`. Main keeps `toggleScratchpad`.
+    case toggleCustomScratchpad(Int)
     /// Resize the focused window by moving the nearest matching-axis split
     /// boundary in the BSP tree one step in that direction.
     case resizeDirection(Direction)
@@ -116,6 +120,7 @@ extension Action: Codable {
         case cycleWorkspace
         case toggleScratchpad
         case moveToScratchpad
+        case toggleCustomScratchpad
         case resizeDirection
         case toggleTiling
         case runCommand
@@ -188,6 +193,16 @@ extension Action: Codable {
         case .closeWindow:    self = .closeWindow
         case .toggleScratchpad: self = .toggleScratchpad
         case .moveToScratchpad: self = .moveToScratchpad
+        case .toggleCustomScratchpad:
+            // only a custom ID. 0 would be a second main toggle, and an older
+            // build reads none of it anyway
+            let id = try inner.decode(Int.self, forKey: ._0)
+            guard id >= ScratchpadID.firstCustom else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: ._0, in: inner,
+                    debugDescription: "toggleCustomScratchpad: \(id) is not a custom scratchpad")
+            }
+            self = .toggleCustomScratchpad(id)
         case .toggleTiling: self = .toggleTiling
         case .runCommand:
             // command is required (same as launchApp's bundleID); a missing
@@ -265,6 +280,9 @@ extension Action: Codable {
             _ = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .toggleScratchpad)
         case .moveToScratchpad:
             _ = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .moveToScratchpad)
+        case .toggleCustomScratchpad(let id):
+            var p = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .toggleCustomScratchpad)
+            try p.encode(id, forKey: ._0)
         case .resizeDirection(let d):
             var p = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .resizeDirection)
             try p.encode(d.rawValue, forKey: ._0)

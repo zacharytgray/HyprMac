@@ -68,7 +68,11 @@ comes back with the next write after tiling resumes.
       ] }
   ],
   "scratchpad": [ { "id": 456, "app": "Notes", "bundleID": "com.apple.Notes" } ],
-  "scratchpadVisible": false
+  "scratchpadVisible": false,
+  "scratchpads": [
+    { "id": 101, "name": "Terminal", "visible": false,
+      "windows": [ { "id": 789, "app": "Terminal", "bundleID": "com.apple.Terminal" } ] }
+  ]
 }
 ```
 
@@ -84,6 +88,10 @@ comes back with the next write after tiling resumes.
   does not hold the focused window (say an empty one), no window is marked
   `focused`. The Compact menu bar badge uses the same rule
   (`StatusSnapshot.focusedScreenIndex`).
+- `scratchpad` and `scratchpadVisible` are the main scratchpad (Hypr+S).
+  `scratchpads` lists the custom ones in Settings order, each with its
+  `visible` flag and its windows. It is left out when there are none.
+  `focused` counts a window in whichever layer is up.
 - Window titles are never written. Monitors are named as macOS names them, so
   two monitors of one model share a name.
 - Keys are written sorted. A reader should ignore keys it does not know.

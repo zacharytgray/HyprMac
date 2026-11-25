@@ -3,8 +3,7 @@ import XCTest
 @testable import HyprMac
 
 // the controller keeps each scratchpad's members apart and acts only on the
-// layer that is up. only main exists for users; these pin the ID plumbing
-// a second scratchpad will rely on.
+// layer that is up. the swap between layers is in ScratchpadRuntimeTests.
 
 private final class IDScreen: SyntheticScreen {
     override var frame: NSRect { NSRect(x: 0, y: 0, width: 2400, height: 1600) }
@@ -97,17 +96,6 @@ final class ScratchpadControllerIDTests: XCTestCase {
         scratchpad.tileNewMembers = false
         scratchpad.adoptPinned(window, into: custom, summon: false)
         XCTAssertFalse(cache.floatingWindowIDs.contains(7))
-    }
-
-    func testShowIsRefusedWhileAnotherLayerIsUp() {
-        workspaces.assignWindow(2, toWorkspace: custom.workspace)
-        workspaces.visibleScratchpad = .main
-
-        scratchpad.show(custom)
-        XCTAssertEqual(workspaces.visibleScratchpad, .main)
-
-        scratchpad.toggle(custom)
-        XCTAssertEqual(workspaces.visibleScratchpad, .main, "a toggle of the other one shows, so it is refused too")
     }
 
     func testAToggleOfTheLayerThatIsUpHidesIt() {

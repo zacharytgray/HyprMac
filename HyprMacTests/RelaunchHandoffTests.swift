@@ -149,6 +149,48 @@ final class RelaunchHandoffTests: XCTestCase {
         XCTAssertEqual(WindowManager.restorableIDs([1, 2, 3, 4], touched: [2], fullScreen: [3]), [1, 4])
     }
 
+    // custom scratchpads ride in one optional field. a desk with none
+    // writes the file as before, and a file without the field still reads
+    func testCustomScratchpadsSurviveTheFile() throws {
+        var desk = handoff()
+        desk.customScratchpads = [.init(id: 101, windows: [.init(id: 401, pid: 800)]),
+                                  .init(id: 102, windows: [.init(id: 402, pid: 801), .init(id: 403, pid: 801)])]
+        try store.write(desk)
+        let back = store.take(now: saved.addingTimeInterval(8), displayKey: "Built-in:1512x982")
+        XCTAssertEqual(back, desk)
+    }
+
+    func testADeskWithNoCustomScratchpadWritesNoField() throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(handoff())) as? [String: Any])
+        XCTAssertNil(json["customScratchpads"])
+        XCTAssertNotNil(json["scratchpad"])
+    }
+
+    func testAnOlderFileWithoutTheFieldReads() throws {
+        try store.write(handoff())
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any])
+        json.removeValue(forKey: "customScratchpads")
+        try JSONSerialization.data(withJSONObject: json).write(to: fileURL)
+        let back = store.take(now: saved.addingTimeInterval(8), displayKey: "Built-in:1512x982")
+        XCTAssertEqual(back?.customScratchpads, nil)
+        XCTAssertEqual(back?.scratchpad, handoff().scratchpad)
+    }
+
+    func testCustomMembersAreGroupedByScratchpad() {
+        let homes: [CGWindowID: Int] = [1: 0, 2: 102, 3: 101, 4: 102, 5: 101]
+        let groups = RelaunchHandoff.customScratchpads(
+            [1, 2, 3, 4, 5, 6],
+            scratchpadOf: { homes[$0].flatMap(ScratchpadID.init(workspace:)) },
+            key: { $0 == 5 ? nil : .init(id: $0, pid: 900) })
+        XCTAssertEqual(groups, [.init(id: 101, windows: [.init(id: 3, pid: 900)]),
+                                .init(id: 102, windows: [.init(id: 2, pid: 900), .init(id: 4, pid: 900)])],
+                       "main stays in its own field, and a window with no owner is skipped")
+        XCTAssertNil(RelaunchHandoff.customScratchpads([1], scratchpadOf: { _ in .main },
+                                                       key: { .init(id: $0, pid: 900) }))
+    }
+
     func testNoFileMeansNoHandoff() {
         XCTAssertNil(store.take(now: saved, displayKey: "Built-in:1512x982"))
     }

@@ -121,7 +121,8 @@ final class WorkspaceStatusPresenter {
                 isMaximized: maximized.contains(workspace))
         }
         let scratchpadCount = scratchpad.members(of: .main).count
-        let scratchpadVisible = scratchpad.isVisible
+        // the menu bar box means main only
+        let scratchpadVisible = scratchpad.activeID == .main
 
         // focus changes call this in bursts; an unchanged value must not redraw the label
         DispatchQueue.main.async {
@@ -138,7 +139,7 @@ final class WorkspaceStatusPresenter {
 
     /// Read-only. `windows` is a snapshot the caller already walked, so a
     /// refresh from a poll or a retile doesn't walk AX a second time.
-    func workspaceOverviewSnapshots(windows: [HyprWindow]? = nil) -> (workspaces: [WorkspaceSnapshot], scratchpad: [WorkspaceWindowSnapshot]) {
+    func workspaceOverviewSnapshots(windows: [HyprWindow]? = nil) -> WorkspaceOverviewContent {
         let active = Set(activeWorkspaces())
         let currentWindows = Dictionary((windows ?? accessibility.getAllWindows()).map { ($0.windowID, $0) },
                                         uniquingKeysWith: { first, _ in first })
@@ -187,23 +188,36 @@ final class WorkspaceStatusPresenter {
                 windows: windows)
         }
         let scratchFrame = displayManager.screens.first.map { displayManager.cgRect(for: $0) } ?? .zero
-        let scratchIDs = WorkspaceOverviewPresentation.displayedWindowIDs(
-            assigned: scratchpad.members(of: .main),
-            current: currentWindowIDs,
-            knownOrCached: knownOrCachedWindowIDs,
-            hidden: hiddenWindowIDs,
-            reservedHidden: reservedHidden)
-        let scratchWindows = scratchIDs.map { snapshot($0, screenFrame: scratchFrame) }
-        return (workspaces, scratchWindows)
+        func scratchWindows(_ id: ScratchpadID) -> [WorkspaceWindowSnapshot] {
+            WorkspaceOverviewPresentation.displayedWindowIDs(
+                assigned: scratchpad.members(of: id),
+                current: currentWindowIDs,
+                knownOrCached: knownOrCachedWindowIDs,
+                hidden: hiddenWindowIDs,
+                reservedHidden: reservedHidden).map { snapshot($0, screenFrame: scratchFrame) }
+        }
+        // a custom scratchpad with no window has no group
+        let custom = config.scratchpads.compactMap { definition -> ScratchpadOverviewGroup? in
+            guard let id = ScratchpadID(workspace: definition.id) else { return nil }
+            let windows = scratchWindows(id)
+            return windows.isEmpty ? nil : ScratchpadOverviewGroup(id: definition.id, name: definition.name, windows: windows)
+        }
+        return WorkspaceOverviewContent(workspaces: workspaces, scratchpad: scratchWindows(.main),
+                                        customScratchpads: custom)
     }
 
     /// Read-only, no AX walk: workspace state plus app names from the owners.
     func statusSnapshot() -> StatusSnapshot {
         let assigned = workspaceManager.regularWorkspaceWindowIDs()
         let members = scratchpad.members(of: .main)
+        let custom = config.scratchpads.compactMap { definition -> StatusSnapshot.Input.Custom? in
+            guard let id = ScratchpadID(workspace: definition.id) else { return nil }
+            return .init(id: definition.id, name: definition.name, members: scratchpad.members(of: id))
+        }
         let hidden = stateCache.hiddenWindowIDs
         var apps: [CGWindowID: StatusSnapshot.Input.App] = [:]
-        for id in assigned.values.reduce(members, { $0.union($1) }).subtracting(hidden) {
+        let everyone = custom.reduce(assigned.values.reduce(members, { $0.union($1) })) { $0.union($1.members) }
+        for id in everyone.subtracting(hidden) {
             let window = stateCache.cachedWindows[id]
             let app = (stateCache.windowOwners[id] ?? window?.ownerPID)
                 .flatMap { NSRunningApplication(processIdentifier: $0) }
@@ -218,7 +232,9 @@ final class WorkspaceStatusPresenter {
             }),
             assigned: assigned,
             scratchpad: members,
-            scratchpadVisible: scratchpad.isVisible,
+            scratchpadVisible: scratchpad.activeID == .main,
+            customScratchpads: custom,
+            visibleCustomScratchpad: scratchpad.activeID.flatMap { $0.ownsWholeApps ? $0.workspace : nil },
             hidden: hidden,
             floating: stateCache.floatingWindowIDs,
             focusedWindowID: focusController.lastFocusedID,
@@ -258,6 +274,8 @@ final class WorkspaceStatusPresenter {
             floating: stateCache.floatingWindowIDs,
             trees: trees,
             scratchpad: scratchpad.members(of: .main),
+            customScratchpads: config.scratchpads.map(\.id),
+            visibleScratchpad: scratchpad.activeID?.workspace,
             knownCount: stateCache.knownWindowIDs.count,
             minima: tilingEngine.knownMinimumSizes,
             fixedSizes: tilingEngine.knownFixedSizeApps,

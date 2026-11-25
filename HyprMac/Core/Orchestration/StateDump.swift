@@ -9,8 +9,9 @@ import Foundation
 ///
 /// Order is fixed: one line per enabled screen, then each workspace
 /// 1...10 that has at least one assignment (ascending), then the
-/// scratchpad, then learned minima, then recovery state, then cache
-/// totals. Workspaces with no assignment are omitted entirely.
+/// scratchpad, then each custom scratchpad (ascending id), then learned
+/// minima, then recovery state, then cache totals. Workspaces with no
+/// assignment are omitted entirely.
 ///
 /// Window titles never enter these lines — ids only.
 struct StateDumpFormatter {
@@ -34,6 +35,11 @@ struct StateDumpFormatter {
     /// Workspace → leaf window ids of its tree on its home screen.
     let trees: [Int: [CGWindowID]]
     let scratchpad: Set<CGWindowID>
+    /// Custom scratchpads that exist. Each gets a line, as does any other
+    /// custom id a window is still assigned to.
+    var customScratchpads: [Int] = []
+    /// The scratchpad whose layer is up, nil while none is.
+    var visibleScratchpad: Int? = nil
     let knownCount: Int
     /// Window → remembered min size and the evidence behind it, from
     /// `MinSizeMemory`. The source is printed because a seeded hint and a
@@ -70,6 +76,17 @@ struct StateDumpFormatter {
         }
 
         out.append("scratchpad=\(Self.list(scratchpad.sorted()))")
+        var custom: [Int: [CGWindowID]] = Dictionary(uniqueKeysWithValues: customScratchpads.map { ($0, []) })
+        for (id, workspace) in assignments where workspace >= ScratchpadID.firstCustom {
+            custom[workspace, default: []].append(id)
+        }
+        for id in custom.keys.sorted() {
+            let assigned = custom[id]!.sorted()
+            out.append("scratchpad\(id)=\(Self.list(assigned))"
+                + " visible=\(visibleScratchpad == id)"
+                + " hidden=\(Self.list(assigned.filter(hidden.contains)))"
+                + " floating=\(Self.list(assigned.filter(floating.contains)))")
+        }
         out.append("minima=" + "[" + minima.keys.sorted().map {
             let entry = minima[$0]!
             return "\($0):" + Self.size(entry.size) + "(\(entry.provenance.rawValue))"

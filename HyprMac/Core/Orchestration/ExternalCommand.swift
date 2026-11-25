@@ -40,9 +40,10 @@ enum ExternalCommand: Equatable {
     /// wire keys. These are the Swift case names, not the wire keys, so
     /// `switchWorkspace` is not the legacy `switchDesktop`.
     ///
-    /// Left out on purpose: `runCommand`, `launchApp` and `saveLayout`. A web
-    /// page can open a hyprmac:// link once the browser asks, so no link may
-    /// run a program or overwrite saved state.
+    /// Left out on purpose: `runCommand`, `launchApp`, `saveLayout` and
+    /// `toggleCustomScratchpad` (it launches its apps). A web page can open a
+    /// hyprmac:// link once the browser asks, so no link may run a program or
+    /// overwrite saved state.
     static let actionNames: [String] = [
         "focusDirection", "swapDirection", "resizeDirection", "moveWindowToMonitor",
         "switchWorkspace", "moveToWorkspace", "moveToWorkspaceAndFollow",

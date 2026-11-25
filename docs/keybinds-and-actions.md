@@ -29,6 +29,7 @@ enum Action: Equatable {
     case resizeDirection(Direction)
     case toggleScratchpad
     case moveToScratchpad
+    case toggleCustomScratchpad(Int)
     case toggleTiling
     case runCommand(label: String, command: String)
     case saveLayout
@@ -233,6 +234,71 @@ Downgrade: an older build sharing `config.json` over iCloud ignores
 `windowRules` and writes the file without it on its next save, so the
 pins are lost on every machine. Keep machines that share a config on a
 build with window rules. No `ConfigMigration` step is involved.
+
+## Custom scratchpads (config)
+
+A custom scratchpad is three facts, each in the list that already owns
+that kind of fact (`Models/ScratchpadDefinition.swift`):
+
+```
+"scratchpads": [ { "id": 101, "name": "Terminal" } ],
+"windowRules": [ { "bundleID": "com.apple.Terminal", "workspace": 101 } ],
+"keybinds":    [ { "keyCode": 17, "modifiers": 1,
+                   "action": { "toggleCustomScratchpad": { "_0": 101 } } } ]
+```
+
+- **IDs** start at 101 (`ScratchpadID.firstCustom`). The ID is also the
+  pseudo-workspace number its rules name. A new one is one past every ID
+  a definition, rule or key uses.
+- **Apps** are window rules naming the ID. An app has one rule, so one
+  home. `UserConfig.setHome` is the one edit for it.
+- **The key** is a `toggleCustomScratchpad(id)` keybind, so every key
+  reader sees it. Two binds on one scratchpad both work; the first is its
+  key. A scratchpad with no key is valid.
+- **Decode** is per element. Dropped: a malformed entry, an ID below 101
+  and a second entry for one ID. An empty name reads as "Scratchpad". A
+  `toggleCustomScratchpad` naming an ID below 101 drops that bind.
+- **Reconcile on every load** (`ScratchpadConfig.reconcile`). Every ID a
+  rule or key names gets a definition. A missing one comes back as
+  "Scratchpad N" (N = ID − 100).
+- **Delete** removes the definition, its rules and its keys in one save.
+- **At runtime** an app's windows live in its scratchpad: open ones park
+  there at launch and on Retile All, and a new one (a Dock launch too)
+  brings the layer up. One layer is up at a time; showing another swaps.
+  When an app moves to another scratchpad its windows go there, parked.
+  When an app leaves for no scratchpad, or the scratchpad is deleted, its
+  windows are released onto the workspace under the cursor. An update
+  relaunch keeps them in the handoff's optional `customScratchpads`.
+- **The key** (`ScratchpadKeyPlan`): with the layer up it puts it away.
+  Otherwise each app is left with one window on screen. A window of its
+  apps elsewhere (a workspace, a hidden one, another scratchpad) comes back
+  first, then the layer shows. An app with no usable window is revived: not
+  running or windowless is opened (a running app gets "reopen"), Cmd-H is
+  unhidden, a minimized window is un-minimized. With nothing to show yet,
+  a HUD says "Opening <App>…", any other layer goes away, and the layer
+  comes up with the first window, waiting 5 s for a returning one. A
+  scratchpad with no apps beeps with a HUD. The key ignores autorepeat and
+  waits out a display transition. An activation by one of the up
+  scratchpad's apps never dismisses it, so a launch does not close the
+  layer. It has no `hyprmac://` link.
+- **Hypr+Shift+S** (`ScratchpadSend`) stays a toggle. A window on a
+  workspace goes to its app's custom scratchpad, banner "→ <Name>", else to
+  main as before (an app pinned to a workspace too). A member on screen in
+  a scratchpad its app does not live in goes home, parked; one at home is
+  ejected.
+- **Resets.** Reset all and the Workspaces reset remove every custom
+  scratchpad and its keys. Reset keybinds keeps each scratchpad key on a
+  chord no default uses.
+
+`scratchpads` is written only when there is one, so a config without any
+is written as before. No `ConfigMigration` step: `windowRules` keeps its
+shape.
+
+Downgrade: 0.17.0 to 0.29.0 keep the rules (a rule naming 101 pins
+nothing there), but drop `scratchpads` and the `toggleCustomScratchpad`
+binds and write the file without them on their next save. The names and
+keys are then lost on every machine. Reconcile brings each scratchpad back
+as "Scratchpad N" with its apps and no key. Before 0.17.0 the rules go too.
 
 ## Float and tile rules
 
@@ -796,6 +862,7 @@ Synced over iCloud when sync is on.
 | `excludedBundleIDs` | array of bundle IDs | — | `com.apple.FaceTime`, `com.apple.systempreferences` | Tiling → Float and tile rules (Always float an app) |
 | `floatingRules` | array of rules | see "Float and tile rules" | none | Tiling → Float and tile rules, the menu bar, Hypr+I |
 | `windowRules` | array of rules | see "Window rules" | none | Workspaces → Pin apps |
+| `scratchpads` | array of `{id, name}` | see "Custom scratchpads (config)" | none | none yet |
 | `workspaceNames` | object, `"1"`…`"10"` → name | non-empty names | none | Workspaces → Names |
 | `restoreLayoutOnLaunch` | boolean | — | `false` | General → Startup |
 | `overlayAppearance` | string | `system`, `light`, `dark` | `system` | Appearance → Overlays → Overlay look |
