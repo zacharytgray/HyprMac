@@ -32,6 +32,14 @@ struct StatusSnapshot: Codable, Equatable {
         let windows: [Window]
     }
 
+    /// A custom scratchpad. `scratchpad` and `scratchpadVisible` mean main.
+    struct CustomScratchpad: Codable, Equatable {
+        let id: Int
+        let name: String
+        let visible: Bool
+        let windows: [Window]
+    }
+
     var version = 1
     let focusedWorkspace: Int?
     let focusedMonitor: String?
@@ -39,6 +47,8 @@ struct StatusSnapshot: Codable, Equatable {
     let workspaces: [Workspace]
     let scratchpad: [Window]
     let scratchpadVisible: Bool
+    /// absent with no custom scratchpad, so such a file reads as before
+    var scratchpads: [CustomScratchpad]? = nil
 
     /// The model a snapshot is built from, read by `WorkspaceStatusPresenter` on main.
     struct Input {
@@ -53,6 +63,11 @@ struct StatusSnapshot: Codable, Equatable {
         var assigned: [Int: Set<CGWindowID>]
         var scratchpad: Set<CGWindowID>
         var scratchpadVisible: Bool
+        struct Custom { let id: Int; let name: String; let members: Set<CGWindowID> }
+        /// custom scratchpads in display order
+        var customScratchpads: [Custom] = []
+        /// the custom scratchpad whose layer is up, if any
+        var visibleCustomScratchpad: Int? = nil
         /// closed-but-app-alive, minimized and hidden windows
         var hidden: Set<CGWindowID>
         var floating: Set<CGWindowID>
@@ -75,7 +90,10 @@ struct StatusSnapshot: Codable, Equatable {
         let focusWorkspace = input.assigned.first {
             visible.contains($0.key) && live($0.value).contains(focusID)
         }?.key
-        let focusInScratchpad = input.scratchpadVisible && live(input.scratchpad).contains(focusID)
+        // the focused window counts in whichever layer is up
+        let upCustom = input.customScratchpads.first { $0.id == input.visibleCustomScratchpad }
+        let focusInScratchpad = (input.scratchpadVisible && live(input.scratchpad).contains(focusID))
+            || (upCustom.map { live($0.members).contains(focusID) } ?? false)
         // a hold on a workspace without the focused window leaves no window focused
         let heldElsewhere = input.switchedTo.map { visible.contains($0) && $0 != focusWorkspace } ?? false
         let focusedWindow: CGWindowID? = !heldElsewhere && (focusWorkspace != nil || focusInScratchpad) ? focusID : nil
@@ -115,7 +133,11 @@ struct StatusSnapshot: Codable, Equatable {
             },
             workspaces: workspaces,
             scratchpad: live(input.scratchpad).map { window($0, detailed: false) },
-            scratchpadVisible: input.scratchpadVisible)
+            scratchpadVisible: input.scratchpadVisible,
+            scratchpads: input.customScratchpads.isEmpty ? nil : input.customScratchpads.map {
+                CustomScratchpad(id: $0.id, name: $0.name, visible: $0.id == input.visibleCustomScratchpad,
+                                 windows: live($0.members).map { window($0, detailed: false) })
+            })
     }
 
     /// Which screen has focus, as an index into `visibleWorkspaces` (one

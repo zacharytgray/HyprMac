@@ -2326,7 +2326,8 @@ class WindowManager {
         switch decision.outcome {
         case .toggleOverview:
             let overview = statusPresenter.workspaceOverviewSnapshots()
-            workspaceOverview.toggle(snapshots: overview.workspaces, scratchpad: overview.scratchpad)
+            workspaceOverview.toggle(snapshots: overview.workspaces, scratchpad: overview.scratchpad,
+                                     customScratchpads: overview.customScratchpads)
         case .dropMidDisplayTransition:
             // workspace flows park/unpark and then focus+warp. mid-display-
             // transition the tile pass is deferred, so the target workspace
