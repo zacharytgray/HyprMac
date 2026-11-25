@@ -692,6 +692,40 @@ chord. The Hypr+K overlay and Settings → Keys fold each complete family
 into one row (`KeybindOverlayGrouping.workspaceRun`); a family with a
 customized key is listed bind by bind.
 
+## Shortcut conflicts
+
+Every chord recorder (the Keys tab editor and the app launcher sheet) asks
+`KeyConflict.check` before Save. A taken chord can't be saved, and the caption
+says what holds it: "Taken by Hypr+3: Switch to Workspace 3", "Taken by macOS:
+Show Spotlight search", or "Taken by a macOS shortcut" when the holder has no
+name we trust. The checks run in this order:
+
+1. A key on its own needs Hypr, Control, Option or Command. Bare F-keys pass.
+2. Another HyprMac bind on the same chord.
+3. A macOS shortcut that is on. A Hypr chord can't clash unless the Hypr key is
+   a real modifier (left Command and so on); then it stands in for that
+   modifier.
+
+Only a new chord, or one the user changed, is checked. Keeping the edited
+bind's chord never blocks, and saved binds are never rewritten.
+
+`Core/Input/SystemShortcuts.swift` reads macOS shortcuts with
+`CopySymbolicHotKeys`, keeping entries that are on and have a key. It reads
+again when a sheet opens and when HyprMac becomes active. The API gives no
+names, so a chord is named from `com.apple.symbolichotkeys` (shortcuts the user
+moved or turned off) and the `named` table of default chords. Each id in that
+table was checked on macOS 15.8.3 by turning it off and on and watching its
+API entry flip; names are the ones System Settings shows. Shortcuts that need
+the Globe key get no default chord: a recorder can't produce Globe, and on
+arrows WindowServer stores Globe+Control+arrow the same as Control+arrow. A
+fixed list adds the app menu chords (Quit, Close Window, Copy, Lock Screen,
+Force Quit and so on).
+
+If `CopySymbolicHotKeys` fails, the read returns nil, the failure is logged
+(`input`, notice), the sheet shows a muted line, and only HyprMac binds are
+checked. Another app's global hotkeys (Raycast, Alfred) and the front app's own
+menu shortcuts can't be read; macOS has no API for either.
+
 ## Run a command
 
 `runCommand(label:command:)` binds a chord to a program of the

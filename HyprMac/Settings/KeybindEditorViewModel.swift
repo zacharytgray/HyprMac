@@ -70,11 +70,15 @@ final class KeybindEditorViewModel: ObservableObject {
 
     var canSave: Bool { recordedKeyCode != 0 && commandValidationError == nil }
 
-    /// another bind already on the recorded chord. saving would put two binds
-    /// on one chord, which the keys list cannot tell apart.
-    func conflict(in binds: [Keybind], editing original: Keybind?) -> Keybind? {
+    /// what already holds the recorded chord, a HyprMac bind or a macOS
+    /// shortcut. see KeyConflict.check
+    func conflict(in binds: [Keybind], editing original: Keybind?,
+                  system: [SystemShortcut]?, hyprKey: HyprKey) -> KeyConflict? {
         guard recordedKeyCode != 0 else { return nil }
-        return binds.conflict(with: buildKeybind(), editing: original)
+        let bind = buildKeybind()
+        return KeyConflict.check(keyCode: bind.keyCode, modifiers: bind.modifiers,
+                                 editing: original, binds: binds,
+                                 system: system, hyprKey: hyprKey)
     }
 
     func load(_ bind: Keybind?) {

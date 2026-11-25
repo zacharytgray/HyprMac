@@ -39,6 +39,17 @@ extension Keybind {
         Self.modifierLabels(modifiers) + [keyCodeName]
     }
 
+    /// the chord in words, like "Hypr+Shift+S" or "Ctrl+Opt+Space"
+    var chordText: String {
+        var parts: [String] = []
+        if modifiers.contains(.hypr) { parts.append("Hypr") }
+        if modifiers.contains(.control) { parts.append("Ctrl") }
+        if modifiers.contains(.option) { parts.append("Opt") }
+        if modifiers.contains(.shift) { parts.append("Shift") }
+        if modifiers.contains(.command) { parts.append("Cmd") }
+        return (parts + [keyCodeName]).joined(separator: "+")
+    }
+
     var actionIcon: String {
         switch action {
         case .focusDirection(let d):
