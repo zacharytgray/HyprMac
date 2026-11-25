@@ -444,6 +444,31 @@ final class FloatingRuleDiscoveryTests: XCTestCase {
         XCTAssertNil(svc.secondsUntilARetryIsDue, "the re-check ends once a rule matched")
     }
 
+    // a window sent to the scratchpad before its title arrived keeps the
+    // scratchpad's choice
+    func testALateTitleLeavesAScratchpadMemberAlone() {
+        lateTitleLeavesItAlone(movedTo: ScratchpadController.workspace)
+    }
+
+    private func lateTitleLeavesItAlone(movedTo workspace: Int, file: StaticString = #filePath, line: UInt = #line) {
+        let rule = FloatingRule(bundleID: teams, action: .float, match: .titleContains("Meeting"))
+        var title: String? = ""
+        let (svc, cache, workspaces) = makeService(titles: { _ in title }, bundleID: teams)
+        var clock = Date(timeIntervalSinceReferenceDate: 1000)
+        svc.now = { clock }
+        let w = makeWindow(id: 5, pid: 100)
+        _ = poll(svc, [w], rules: [rule])
+        workspaces.assignWindow(5, toWorkspace: 1)
+        XCTAssertNotNil(svc.secondsUntilARetryIsDue, file: file, line: line)
+        workspaces.moveWindow(5, toWorkspace: workspace)
+        title = "Meeting with Sam"
+        clock += svc.secondsUntilARetryIsDue ?? 100
+        let changes = poll(svc, [w], rules: [rule])
+        XCTAssertTrue(changes.ruleFloated.isEmpty, file: file, line: line)
+        XCTAssertFalse(cache.floatingWindowIDs.contains(5), file: file, line: line)
+        XCTAssertNil(svc.secondsUntilARetryIsDue, "the re-check ends", file: file, line: line)
+    }
+
     func testALateTitleHandsAFloaterToATileRule() {
         let rule = FloatingRule(bundleID: teams, action: .tile, match: .titleContains("Meeting"))
         let (_, cache, _, setTitle, next) = lateTitleFixture(rule: rule, startTitle: nil, excluded: [teams])

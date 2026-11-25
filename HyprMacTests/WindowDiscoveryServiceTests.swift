@@ -1119,6 +1119,46 @@ final class WindowDiscoveryServiceTests: XCTestCase {
         XCTAssertTrue(after.screenDrift.isEmpty)
     }
 
+    // a member closed while the layer is down and reopened with the same id
+    // is not a recycled-id reopen onto a hidden workspace: the drift would
+    // move it out of the scratchpad and onto the workspace it reopened over
+    func testAScratchpadMemberReopenedWithItsIdStaysInTheScratchpad() {
+        scratchpadReopenStaysPut(workspace: ScratchpadController.workspace)
+    }
+
+    private func scratchpadReopenStaysPut(workspace: Int, file: StaticString = #filePath, line: UInt = #line) {
+        let screen = DiscoveryDriftScreen()
+        let display = DisplayManager(screenSource: { [screen] })
+        let workspaces = WorkspaceManager(displayManager: display)
+        workspaces.initializeMonitors()
+        _ = workspaces.switchWorkspace(4, cursorScreen: screen)
+        let access = StubAccessibility()
+        let cache = WindowStateCache()
+        let svc = WindowDiscoveryService(stateCache: cache, accessibility: access,
+                                         displayManager: display, workspaceManager: workspaces,
+                                         bundleIDForPID: { _ in nil }, isWindowSizeSettable: { _ in true })
+        let frame = CGRect(x: 100, y: 100, width: 800, height: 600)
+        let tiled = DiscoveryFramedWindow(id: 25, frame: frame)
+        let floating = DiscoveryFramedWindow(id: 26, frame: frame)
+        cache.knownWindowIDs = [25, 26]
+        cache.floatingWindowIDs = [26]
+        for id: CGWindowID in [25, 26] { cache.windowOwners[id] = 8500 }
+        workspaces.assignWindow(25, toWorkspace: workspace)
+        workspaces.assignWindow(26, toWorkspace: workspace)
+
+        access.stateAnswer = .absent
+        _ = compute(svc, snapshot: [], runningPIDs: [8500])
+        XCTAssertEqual(cache.hiddenWindowIDs, [25, 26], file: file, line: line)
+
+        let back = compute(svc, snapshot: [tiled, floating], runningPIDs: [8500])
+
+        XCTAssertEqual(Set(back.returned.map(\.windowID)), [25, 26], file: file, line: line)
+        XCTAssertTrue(back.screenDrift.isEmpty, "\(back.screenDrift)", file: file, line: line)
+        XCTAssertTrue(back.reopenedOntoHiddenWorkspace.isEmpty, file: file, line: line)
+        XCTAssertEqual(workspaces.workspaceFor(25), workspace, file: file, line: line)
+        XCTAssertEqual(workspaces.workspaceFor(26), workspace, file: file, line: line)
+    }
+
     // ordinary drift skips a floater: one dragged onto the other display
     // keeps its workspace, where a tiled one moves with it
     func testAFloaterThatNeverLeftDoesNotDrift() {

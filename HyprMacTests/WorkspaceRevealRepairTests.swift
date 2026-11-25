@@ -724,6 +724,24 @@ final class WorkspaceRevealRepairTests: XCTestCase {
         XCTAssertEqual(order, ["park:7406", "retile"])
     }
 
+    // the layer places its own floaters; the repair is for workspaces
+    func testTheRepairLeavesAScratchpadFloaterAloneWhileTheLayerIsUp() {
+        repairLeavesItParked(on: ScratchpadController.workspace, id: 7305)
+    }
+
+    private func repairLeavesItParked(on workspace: Int, id: CGWindowID,
+                                      file: StaticString = #filePath, line: UInt = #line) {
+        let floater = parkedFloater(id: id, on: workspace)
+        workspaceManager.scratchpadVisible = true
+        defer { workspaceManager.scratchpadVisible = false }
+        XCTAssertTrue(workspaceManager.isWorkspaceVisible(workspace), file: file, line: line)
+
+        orchestrator.repairUnrevealedFloaters([floater])
+
+        XCTAssertEqual(workspaceManager.savedFloatingFrame(for: floater.windowID), saved, file: file, line: line)
+        XCTAssertTrue(marked.isEmpty, file: file, line: line)
+    }
+
     func testTheRepairLeavesAFloaterOnAHiddenWorkspaceParked() {
         let floater = parkedFloater(id: 7304, on: hidden)
 
