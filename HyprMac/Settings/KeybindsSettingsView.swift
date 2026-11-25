@@ -441,6 +441,13 @@ struct KeybindEditorSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var vm = KeybindEditorViewModel()
+    /// macOS shortcuts that are on. nil when they couldn't be read
+    @State private var system: [SystemShortcut]? = []
+
+    private var conflict: KeyConflict? {
+        vm.conflict(in: otherBinds, editing: existingBind,
+                    system: system, hyprKey: UserConfig.shared.hyprKey)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: HyprSpacing.lg) {
@@ -460,11 +467,7 @@ struct KeybindEditorSheet: View {
                     useControl: $vm.useControl, useOption: $vm.useOption,
                     useCommand: $vm.useCommand
                 )
-                if let taken = vm.conflict(in: otherBinds, editing: existingBind) {
-                    Text("Already bound to \(taken.actionDescription)")
-                        .font(.caption2)
-                        .foregroundStyle(.red)
-                }
+                KeyConflictCaption(conflict: conflict, systemUnreadable: system == nil)
             }
 
             // action picker
@@ -495,6 +498,10 @@ struct KeybindEditorSheet: View {
                     .pickerStyle(.segmented)
                 case .launchApp:
                     BundleIDPicker(bundleID: $vm.bundleIDParam)
+                case .toggleCustomScratchpad:
+                    Picker("Scratchpad", selection: $vm.scratchpadParam) {
+                        ForEach(UserConfig.shared.scratchpads) { Text($0.name).tag($0.id) }
+                    }
                 case .runCommand:
                     CommandPicker(label: $vm.commandLabelParam,
                                   command: $vm.commandParam,
@@ -513,12 +520,13 @@ struct KeybindEditorSheet: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(!vm.canSave || vm.conflict(in: otherBinds, editing: existingBind) != nil)
+                .disabled(!vm.canSave || conflict != nil)
                 .buttonStyle(.borderedProminent)
             }
         }
         .padding(HyprSpacing.xl)
         .frame(width: 480)
+        .readingSystemShortcuts(into: $system)
         .onAppear {
             vm.load(existingBind)
             if existingBind == nil, let initialAction {

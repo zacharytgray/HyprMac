@@ -24,7 +24,7 @@ final class KeybindEditingTests: XCTestCase {
         vm.load(cycle)
         vm.useShift = false
 
-        XCTAssertEqual(vm.conflict(in: Keybind.defaults, editing: cycle), toggle)
+        XCTAssertEqual(vm.conflict(in: Keybind.defaults, editing: cycle, system: [], hyprKey: .capsLock), .hyprMac(toggle))
     }
 
     @MainActor
@@ -33,7 +33,7 @@ final class KeybindEditingTests: XCTestCase {
         vm.load(cycle)
         vm.selectedAction = .toggleTiling
 
-        XCTAssertNil(vm.conflict(in: Keybind.defaults, editing: cycle))
+        XCTAssertNil(vm.conflict(in: Keybind.defaults, editing: cycle, system: [], hyprKey: .capsLock))
     }
 
     @MainActor
@@ -42,7 +42,7 @@ final class KeybindEditingTests: XCTestCase {
         vm.recordedKeyCode = UInt16(kVK_ANSI_T)
         vm.selectedAction = .closeWindow
 
-        XCTAssertEqual(vm.conflict(in: Keybind.defaults, editing: nil), toggle)
+        XCTAssertEqual(vm.conflict(in: Keybind.defaults, editing: nil, system: [], hyprKey: .capsLock), .hyprMac(toggle))
     }
 
     func testAnEditReplacesTheEditedBindNotTheFirstOneOnItsChord() {

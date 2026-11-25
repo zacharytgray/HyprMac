@@ -988,15 +988,28 @@ extension UserConfig {
         didApplyRuntimeChange.send()
     }
 
+    /// What holds this chord for the scratchpad's key, or nil when it is
+    /// free. Keeping the current key is never a conflict. `system` is the
+    /// macOS shortcut list, nil when it couldn't be read. See KeyConflict.
+    func scratchpadKeyConflict(_ id: Int, keyCode: UInt16, modifiers: ModifierFlags,
+                               system: [SystemShortcut]?) -> KeyConflict? {
+        KeyConflict.check(keyCode: keyCode, modifiers: modifiers, editing: scratchpadKey(id),
+                          binds: keybinds, system: system, hyprKey: hyprKey)
+    }
+
     /// Moves the scratchpad's key to this chord: its first bind changes, or
-    /// a new bind is added. False when the scratchpad doesn't exist or
-    /// another bind holds the chord. Other binds are never rewritten.
+    /// a new bind is added. False when the scratchpad doesn't exist or the
+    /// chord is taken, by HyprMac or by a macOS shortcut in `system`. Other
+    /// binds are never rewritten.
     @discardableResult
-    func setScratchpadKey(_ id: Int, keyCode: UInt16, modifiers: ModifierFlags) -> Bool {
+    func setScratchpadKey(_ id: Int, keyCode: UInt16, modifiers: ModifierFlags,
+                          system: [SystemShortcut]?) -> Bool {
         guard scratchpads.contains(where: { $0.id == id }) else { return false }
         let bind = Keybind(keyCode: keyCode, modifiers: modifiers, action: .toggleCustomScratchpad(id))
         let current = scratchpadKey(id)
-        guard keybinds.conflict(with: bind, editing: current) == nil else { return false }
+        guard scratchpadKeyConflict(id, keyCode: keyCode, modifiers: modifiers, system: system) == nil else {
+            return false
+        }
         if let current {
             guard current != bind else { return true }
             keybinds = keybinds.replacingBind(current, with: bind)
@@ -1017,6 +1030,12 @@ extension UserConfig {
     /// doesn't exist. Removing an app from a custom scratchpad is `nil` here.
     @discardableResult
     func setHome(_ home: AppHome?, forBundleID bundleID: String) -> Bool {
+        setHomes([bundleID], to: home)
+    }
+
+    /// `setHome` for several apps in one write, so the runtime sees one change.
+    @discardableResult
+    func setHomes(_ bundleIDs: [String], to home: AppHome?) -> Bool {
         let workspace: Int?
         switch home {
         case .workspace(let number)?:
@@ -1031,19 +1050,21 @@ extension UserConfig {
             workspace = nil
         }
         var rules = windowRules
-        if let workspace {
-            if let index = rules.firstIndex(where: { $0.bundleID == bundleID }) {
-                rules[index].workspace = workspace
-            } else {
-                rules.append(WindowRule(bundleID: bundleID, workspace: workspace))
+        for bundleID in bundleIDs {
+            if let workspace {
+                if let index = rules.firstIndex(where: { $0.bundleID == bundleID }) {
+                    rules[index].workspace = workspace
+                } else {
+                    rules.append(WindowRule(bundleID: bundleID, workspace: workspace))
+                }
             }
-        }
-        // one rule per app. a hand edit can hold two, and the first wins
-        var seen = false
-        rules.removeAll { rule in
-            guard rule.bundleID == bundleID else { return false }
-            defer { seen = true }
-            return workspace == nil || seen
+            // one rule per app. a hand edit can hold two, and the first wins
+            var seen = false
+            rules.removeAll { rule in
+                guard rule.bundleID == bundleID else { return false }
+                defer { seen = true }
+                return workspace == nil || seen
+            }
         }
         if rules != windowRules { windowRules = rules }
         return true

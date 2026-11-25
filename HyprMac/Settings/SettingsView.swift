@@ -220,7 +220,7 @@ enum SettingsSection: String, CaseIterable, Hashable {
         case .general:    return "Tiling on or paused, startup, the menu bar and Dock, and updates."
         case .keys:       return "The Hypr key and every shortcut."
         case .tiling:     return "Space between tiles, and which apps float or tile."
-        case .workspaces: return "Workspace names, app pins and the scratchpad."
+        case .workspaces: return "Workspace names, app pins and scratchpads."
         case .monitors:   return "Tiling, splits, edge room and workspaces for each display."
         case .mouse:      return "Focus follows mouse, hover speed, the cursor on switches and Hypr+drag."
         case .appearance: return "Focus indicator, dimming, colors and overlays."
@@ -267,7 +267,10 @@ enum SettingsSearchIndex {
         // workspaces
         .init(title: "Workspace names", keywords: "rename label workspace", section: .workspaces),
         .init(title: "Pin apps", keywords: "assign app workspace rule open on", section: .workspaces),
-        .init(title: "Tile windows in the scratchpad", keywords: "scratchpad tile sent floating layer", section: .workspaces),
+        .init(title: "Scratchpads", keywords: "scratchpad layer custom apps main", section: .workspaces),
+        .init(title: "New scratchpad", keywords: "scratchpad create add custom layer", section: .workspaces),
+        .init(title: "Scratchpad key", keywords: "scratchpad shortcut chord hotkey summon toggle", section: .workspaces),
+        .init(title: "Tile windows in scratchpads", keywords: "scratchpad tile sent floating layer", section: .workspaces),
         .init(title: "Scratchpad margin", keywords: "scratchpad layer padding inset", section: .workspaces),
         // monitors
         .init(title: "Tile windows on this display", keywords: "monitor display disable tiling screen", section: .monitors),
