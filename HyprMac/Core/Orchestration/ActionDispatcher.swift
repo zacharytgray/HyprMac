@@ -43,20 +43,17 @@ final class ActionDispatcher {
         windowIDs.filter { !(workspaceFor($0).map(ScratchpadID.isScratchpad) ?? false) }
     }
 
-    /// Workspace a window rule pins this window's app to, nil when none
-    /// does. A Quick Look preview is never pinned: it belongs to whichever
-    /// app opened it, so a pinned Finder would otherwise drag every preview.
-    static func pinnedWorkspace(bundleID: String?, isQuickLookPanel: Bool,
-                                rules: [WindowRule]) -> Int? {
+    /// The home a window rule gives this window's app, nil when none does.
+    /// A Quick Look preview is never pinned: it belongs to whichever app
+    /// opened it, so a pinned Finder would otherwise drag every preview.
+    ///
+    /// Only main exists for now, so a rule naming another scratchpad pins
+    /// nothing, as it did before scratchpad IDs.
+    static func home(bundleID: String?, isQuickLookPanel: Bool, rules: [WindowRule]) -> AppHome? {
         guard !isQuickLookPanel else { return nil }
-        return WindowRule.pinnedWorkspace(forBundleID: bundleID, in: rules)
-    }
-
-    /// Whether a window rule pins this window's app to the scratchpad. A Quick
-    /// Look preview never is, for the same reason as above.
-    static func isPinnedToScratchpad(bundleID: String?, isQuickLookPanel: Bool,
-                                     rules: [WindowRule]) -> Bool {
-        !isQuickLookPanel && WindowRule.isPinnedToScratchpad(bundleID: bundleID, in: rules)
+        let home = WindowRule.home(forBundleID: bundleID, in: rules)
+        if case .scratchpad(let id) = home, !id.isMain { return nil }
+        return home
     }
 
     /// A pinned new window and where it went.
@@ -197,8 +194,8 @@ final class ActionDispatcher {
     var refocusScratchpad: () -> Void = {}
     // a new window the scratchpad takes (a member app's Cmd-N)
     var admitToScratchpad: (HyprWindow) -> Bool = { _ in false }
-    // a new window of an app pinned to the scratchpad
-    var adoptPinnedToScratchpad: (HyprWindow) -> Void = { _ in }
+    // a new window of an app pinned to a scratchpad, and which one
+    var adoptPinnedToScratchpad: (HyprWindow, ScratchpadID) -> Void = { _, _ in }
     // members closed, minimized or came back
     var scratchpadDiscovery: (Set<CGWindowID>, [HyprWindow]) -> Void = { _, _ in }
     // a member's native tab switched: hidden id, shown id
@@ -450,7 +447,7 @@ final class ActionDispatcher {
     private func pinnedReopenedWindows(_ changes: WindowChanges) -> [HyprWindow] {
         changes.returned.filter { window in
             changes.reopenedOntoHiddenWorkspace.contains(window.windowID)
-                && (pinnedWorkspace(for: window) != nil || isPinnedToScratchpad(window))
+                && home(for: window) != nil
         }
     }
 
@@ -472,15 +469,16 @@ final class ActionDispatcher {
         // a member app's new window joins the scratchpad while it's up. the
         // admission below skips ws-0 windows
         for w in changes.newWindows where !changes.newOnDisabledMonitor.contains(w.windowID) {
-            if isPinnedToScratchpad(w) {
-                adoptPinnedToScratchpad(w)
+            if let scratchpad = homeScratchpad(for: w) {
+                adoptPinnedToScratchpad(w, scratchpad)
             } else {
                 _ = admitToScratchpad(w)
             }
         }
-        for w in pinnedReopens where isPinnedToScratchpad(w) {
+        for w in pinnedReopens {
+            guard let scratchpad = homeScratchpad(for: w) else { continue }
             hyprLog(.notice, .orchestration, "window rule: \(w.bundleID ?? "?") (\(w.windowID)) reopened, pinned to the scratchpad")
-            adoptPinnedToScratchpad(w)
+            adoptPinnedToScratchpad(w, scratchpad)
         }
 
         // workspace assignment for new windows that didn't auto-float onto a
@@ -492,7 +490,7 @@ final class ActionDispatcher {
         let reopenedIDs = Set(pinnedReopens.map(\.windowID)).union(cursorReopens.map(\.windowID))
         let landing = assignNewWindows(
             changes.newWindows.filter { !changes.newOnDisabledMonitor.contains($0.windowID) }
-                + pinnedReopens.filter { !isPinnedToScratchpad($0) } + cursorReopens,
+                + pinnedReopens.filter { homeScratchpad(for: $0) == nil } + cursorReopens,
             reopenedIDs: reopenedIDs,
             onScreen: cursorMoves.mapValues { _ in cursorScreen },
             fullyForgottenIDs: changes.fullyForgottenIDs
@@ -524,7 +522,7 @@ final class ActionDispatcher {
                 screens[window.windowID] = screen
             }
         }
-        let isPinned = { (w: HyprWindow) in self.pinnedWorkspace(for: w) != nil || self.isPinnedToScratchpad(w) }
+        let isPinned = { (w: HyprWindow) in self.home(for: w) != nil }
         let tileable = { (w: HyprWindow) in
             !self.stateCache.floatingWindowIDs.contains(w.windowID) && !w.isQuickLookPanel && !isPinned(w)
         }
@@ -736,19 +734,24 @@ final class ActionDispatcher {
 
     // MARK: - apply-loop helpers
 
-    /// Workspace the window rules pin this window's app to, nil when none do.
-    func pinnedWorkspace(for window: HyprWindow) -> Int? {
+    /// The home the window rules give this window's app, nil when none do.
+    func home(for window: HyprWindow) -> AppHome? {
         let bundleID = window.bundleID
             ?? NSRunningApplication(processIdentifier: window.ownerPID)?.bundleIdentifier
-        return Self.pinnedWorkspace(bundleID: bundleID, isQuickLookPanel: window.isQuickLookPanel,
-                                    rules: config.windowRules)
+        return Self.home(bundleID: bundleID, isQuickLookPanel: window.isQuickLookPanel,
+                         rules: config.windowRules)
     }
 
-    func isPinnedToScratchpad(_ window: HyprWindow) -> Bool {
-        let bundleID = window.bundleID
-            ?? NSRunningApplication(processIdentifier: window.ownerPID)?.bundleIdentifier
-        return Self.isPinnedToScratchpad(bundleID: bundleID, isQuickLookPanel: window.isQuickLookPanel,
-                                         rules: config.windowRules)
+    /// Workspace the window rules pin this window's app to, nil when none do.
+    func pinnedWorkspace(for window: HyprWindow) -> Int? {
+        guard case .workspace(let workspace) = home(for: window) else { return nil }
+        return workspace
+    }
+
+    /// Scratchpad the window rules pin this window's app to, nil when none do.
+    func homeScratchpad(for window: HyprWindow) -> ScratchpadID? {
+        guard case .scratchpad(let scratchpad) = home(for: window) else { return nil }
+        return scratchpad
     }
 
     /// Assign a newly-discovered window to a workspace: its app's window

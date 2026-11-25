@@ -18,15 +18,6 @@ final class ScratchpadIDUsageTests: XCTestCase {
     }
 
     private static let allowed: Set<Site> = [
-        Site("Core/Orchestration/DockAffordance.swift", #".filter { !visibleWorkspaces.contains($0) && $0 != scratchpadWorkspace }"#, 1),
-        Site("Core/Orchestration/DockAffordance.swift", #"if hidden.contains(scratchpadWorkspace), !scratchpadVisible { return .showScratchpad }"#, 1),
-        Site("Core/Orchestration/DockAffordance.swift", #"if let target = hidden.filter({ $0 != scratchpadWorkspace }).min() { return .switchWorkspace(target) }"#, 1),
-        Site("Core/Orchestration/DockAffordance.swift", #"scratchpadWorkspace: Int,"#, 2),
-        Site("Core/Orchestration/DockAffordance.swift", #"scratchpadWorkspace: Int, scratchpadVisible: Bool) -> Bool {"#, 1),
-        Site("Core/Orchestration/DockAffordance.swift", #"scratchpadWorkspace: scratchpadWorkspace,"#, 2),
-        Site("Core/Orchestration/DockAffordance.swift", #"visibleWorkspaces.contains($0) || ($0 == scratchpadWorkspace && scratchpadVisible)"#, 1),
-        Site("Core/WindowManager.swift", #"scratchpadWorkspace: ScratchpadID.main.workspace,"#, 2),
-        Site("Settings/WorkspacesSettingsView.swift", #"[(WindowRule.scratchpad, "Scratchpad"), nil]"#, 1),
     ]
 
     private static let patterns = [

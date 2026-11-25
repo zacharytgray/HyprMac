@@ -730,9 +730,9 @@ class WindowManager {
             self?.scratchpad.refocusMember(reason: "ensureInvariant-scratchpad")
         }
         actionDispatcher.admitToScratchpad = { [weak self] w in self?.scratchpad.admitNewWindow(w) ?? false }
-        actionDispatcher.adoptPinnedToScratchpad = { [weak self] w in
+        actionDispatcher.adoptPinnedToScratchpad = { [weak self] w, target in
             guard let self else { return }
-            self.scratchpad.adoptPinned(w, into: .main, summon: !self.displayTransitionPending)
+            self.scratchpad.adoptPinned(w, into: target, summon: !self.displayTransitionPending)
         }
         actionDispatcher.scratchpadDiscovery = { [weak self] gone, returned in
             self?.scratchpad.noteDiscovery(goneIDs: gone, returned: returned)
@@ -3858,14 +3858,13 @@ class WindowManager {
                 let appWorkspaces = appWindows.compactMap { (wid, _) in workspaceManager.workspaceFor(wid) }
                 switch DockAffordance.decide(appWorkspaces: appWorkspaces,
                                              visibleWorkspaces: visibleWorkspaces,
-                                             scratchpadWorkspace: ScratchpadID.main.workspace,
-                                             scratchpadVisible: scratchpad.isVisible) {
+                                             visibleScratchpad: scratchpad.activeID) {
                 case .none:
                     break
-                case .showScratchpad:
-                    let member = appWindows.keys.first { scratchpad.contains($0) }
+                case .showScratchpad(let target):
+                    let member = appWindows.keys.first { scratchpad.scratchpad(of: $0) == target }
                     hyprLog(.notice, .lifecycle, "dock-affordance: \(app.bundleIdentifier ?? "?") lives in scratchpad — auto-showing layer")
-                    scratchpad.show(.main, focusing: member)
+                    scratchpad.show(target, focusing: member)
                     return
                 case .switchWorkspace(let targetWS):
                     let bid = app.bundleIdentifier ?? "?"
@@ -3924,8 +3923,7 @@ class WindowManager {
             returnedWorkspaces: returned.compactMap(wsOf),
             appWorkspaces: trackedWindows(ofApp: front).keys.compactMap(wsOf),
             visibleWorkspaces: Set(workspaceManager.monitorWorkspace.values),
-            scratchpadWorkspace: ScratchpadID.main.workspace,
-            scratchpadVisible: scratchpad.isVisible
+            visibleScratchpad: scratchpad.activeID
         ), let id = returned.filter({ wsOf($0) == target }).min() else { return nil }
         return (id, target)
     }

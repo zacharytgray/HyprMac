@@ -143,7 +143,7 @@ struct WorkspacesSettingsView: View {
     }
 
     private var workspaceOptions: [(value: Int, label: String)?] {
-        [(WindowRule.scratchpad, "Scratchpad"), nil]
+        [(ScratchpadID.main.workspace, "Scratchpad"), nil]
             + Constants.workspaceRange.map { ($0, UserConfig.workspaceDisplayName($0, names: config.workspaceNames)) }
     }
 

@@ -230,7 +230,7 @@ final class FocusResolutionTests: XCTestCase {
 final class DockAffordanceTests: XCTestCase {
     private func decide(_ app: [Int], visible: Set<Int> = [1], scratchpadVisible: Bool = false) -> DockAffordance {
         DockAffordance.decide(appWorkspaces: app, visibleWorkspaces: visible,
-                              scratchpadWorkspace: 0, scratchpadVisible: scratchpadVisible)
+                              visibleScratchpad: scratchpadVisible ? .main : nil)
     }
 
     func testAVisibleWindowDoesNothing() {
@@ -242,8 +242,20 @@ final class DockAffordanceTests: XCTestCase {
     }
 
     func testAnAppInTheHiddenScratchpadSummonsTheLayer() {
-        XCTAssertEqual(decide([0]), .showScratchpad)
-        XCTAssertEqual(decide([0, 3]), .showScratchpad)
+        XCTAssertEqual(decide([0]), .showScratchpad(.main))
+        XCTAssertEqual(decide([0, 3]), .showScratchpad(.main))
+    }
+
+    // a custom scratchpad is shown, never switched to as a workspace
+    func testAnAppInAHiddenCustomScratchpadSummonsThatLayer() {
+        let custom = ScratchpadID(workspace: 101)!
+        XCTAssertEqual(decide([101]), .showScratchpad(custom))
+        XCTAssertEqual(decide([101, 3]), .showScratchpad(custom))
+        XCTAssertEqual(decide([102, 0]), .showScratchpad(.main), "the lowest hidden one")
+        XCTAssertEqual(DockAffordance.decide(appWorkspaces: [101, 3], visibleWorkspaces: [1],
+                                             visibleScratchpad: custom), .none)
+        XCTAssertEqual(DockAffordance.decide(appWorkspaces: [0, 3], visibleWorkspaces: [1],
+                                             visibleScratchpad: custom), .showScratchpad(.main))
     }
 
     func testAHiddenAppSwitchesToItsLowestWorkspace() {
@@ -258,8 +270,13 @@ final class DockAffordanceTests: XCTestCase {
     private func returnTarget(_ returned: [Int], app: [Int], visible: Set<Int> = [1],
                               scratchpadVisible: Bool = false) -> Int? {
         DockAffordance.returnTarget(returnedWorkspaces: returned, appWorkspaces: app,
-                                    visibleWorkspaces: visible, scratchpadWorkspace: 0,
-                                    scratchpadVisible: scratchpadVisible)
+                                    visibleWorkspaces: visible,
+                                    visibleScratchpad: scratchpadVisible ? .main : nil)
+    }
+
+    func testAReturnIntoACustomScratchpadIsLeftToIt() {
+        XCTAssertNil(returnTarget([101], app: [101]))
+        XCTAssertEqual(returnTarget([101, 9], app: [101, 9]), 9)
     }
 
     func testAMinimizedWindowReturningOnAHiddenWorkspaceGoesThere() {

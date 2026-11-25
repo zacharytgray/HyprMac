@@ -178,10 +178,11 @@ final class WindowPlacement {
     /// window on a disabled monitor stays there.
     private func placeScratchpadPins(_ allWindows: [HyprWindow]) {
         guard !config.windowRules.isEmpty else { return }
-        for window in allWindows where actionDispatcher.isPinnedToScratchpad(window) {
-            guard !stateCache.hiddenWindowIDs.contains(window.windowID),
+        for window in allWindows {
+            guard let target = actionDispatcher.homeScratchpad(for: window),
+                  !stateCache.hiddenWindowIDs.contains(window.windowID),
                   displayManager.screen(for: window).map(workspaceManager.isMonitorDisabled) != true else { continue }
-            scratchpad.adoptPinned(window, into: .main, summon: false)
+            scratchpad.adoptPinned(window, into: target, summon: false)
         }
     }
 

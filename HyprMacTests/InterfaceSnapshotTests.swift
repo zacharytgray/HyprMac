@@ -76,7 +76,7 @@ final class InterfaceSnapshotTests: XCTestCase {
         let pinsWere = UserConfig.shared.windowRules
         UserConfig.shared.workspaceNames = ["1": "web", "2": "code", "9": "music"]
         UserConfig.shared.windowRules = [WindowRule(bundleID: "com.apple.Safari", workspace: 1),
-                                         WindowRule(bundleID: "com.apple.Music", workspace: WindowRule.scratchpad)]
+                                         WindowRule(bundleID: "com.apple.Music", workspace: ScratchpadID.main.workspace)]
         for dark in [true, false] {
             try render("redesign-workspaces-filled-\(dark ? "dark" : "light")",
                        tab(WorkspacesSettingsView()), dark: dark)
