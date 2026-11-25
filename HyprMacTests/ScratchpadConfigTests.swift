@@ -1,3 +1,4 @@
+import Carbon
 import XCTest
 @testable import HyprMac
 
@@ -184,7 +185,7 @@ final class ScratchpadConfigTests: XCTestCase {
         let config = load()
         let terminal = config.addScratchpad(named: "Terminal")
         XCTAssertTrue(config.setHome(.scratchpad(ScratchpadID(workspace: terminal.id)!), forBundleID: "com.apple.Terminal"))
-        XCTAssertTrue(config.setScratchpadKey(terminal.id, keyCode: freeKey.0, modifiers: freeKey.1))
+        XCTAssertTrue(config.setScratchpadKey(terminal.id, keyCode: freeKey.0, modifiers: freeKey.1, system: []))
 
         // what an older build writes back: no scratchpads key, no custom key
         var object = try savedJSON()
@@ -232,7 +233,7 @@ final class ScratchpadConfigTests: XCTestCase {
         config.setHome(.scratchpad(terminalID), forBundleID: "com.googlecode.iterm2")
         config.setHome(.scratchpad(ScratchpadID(workspace: notes.id)!), forBundleID: "com.apple.Notes")
         config.setHome(.workspace(3), forBundleID: "com.apple.Safari")
-        config.setScratchpadKey(terminal.id, keyCode: freeKey.0, modifiers: freeKey.1)
+        config.setScratchpadKey(terminal.id, keyCode: freeKey.0, modifiers: freeKey.1, system: [])
         // a second bind on the same scratchpad goes too
         config.keybinds.append(Keybind(keyCode: 16, modifiers: [.hypr, .control, .option],
                                        action: .toggleCustomScratchpad(terminal.id)))
@@ -253,25 +254,48 @@ final class ScratchpadConfigTests: XCTestCase {
     func testSetKeyAddsMovesAndRefusesATakenChord() throws {
         let config = load()
         let id = config.addScratchpad().id
-        XCTAssertTrue(config.setScratchpadKey(id, keyCode: freeKey.0, modifiers: freeKey.1))
+        XCTAssertTrue(config.setScratchpadKey(id, keyCode: freeKey.0, modifiers: freeKey.1, system: []))
         XCTAssertEqual(load().scratchpadKey(id),
                        Keybind(keyCode: freeKey.0, modifiers: freeKey.1, action: .toggleCustomScratchpad(id)))
 
         // moving it changes that bind, and adds no second one
-        XCTAssertTrue(config.setScratchpadKey(id, keyCode: 16, modifiers: freeKey.1))
+        XCTAssertTrue(config.setScratchpadKey(id, keyCode: 16, modifiers: freeKey.1, system: []))
         XCTAssertEqual(config.keybinds.filter { $0.action == .toggleCustomScratchpad(id) },
                        [Keybind(keyCode: 16, modifiers: freeKey.1, action: .toggleCustomScratchpad(id))])
 
         // a chord another bind holds is refused, and nothing changes
         let taken = try XCTUnwrap(Keybind.defaults.first)
         let before = config.keybinds
-        XCTAssertFalse(config.setScratchpadKey(id, keyCode: taken.keyCode, modifiers: taken.modifiers))
+        XCTAssertFalse(config.setScratchpadKey(id, keyCode: taken.keyCode, modifiers: taken.modifiers, system: []))
         XCTAssertEqual(config.keybinds, before)
 
-        XCTAssertFalse(config.setScratchpadKey(150, keyCode: 15, modifiers: freeKey.1), "no such scratchpad")
+        XCTAssertFalse(config.setScratchpadKey(150, keyCode: 15, modifiers: freeKey.1, system: []), "no such scratchpad")
 
         config.removeScratchpadKey(id)
         XCTAssertNil(load().scratchpadKey(id))
+    }
+
+    // the scratchpad key goes through the same checker as every recorder:
+    // macOS shortcuts and the modifier rule block too
+    func testSetKeyRefusesAMacOSShortcutAndABareKey() {
+        let config = load()
+        let id = config.addScratchpad().id
+        let spotlight = SystemShortcut(keyCode: UInt16(kVK_Space), modifiers: .command, name: "Show Spotlight search")
+        XCTAssertEqual(config.scratchpadKeyConflict(id, keyCode: UInt16(kVK_Space), modifiers: .command,
+                                                    system: [spotlight])?.message,
+                       "Taken by macOS: Show Spotlight search")
+        XCTAssertFalse(config.setScratchpadKey(id, keyCode: UInt16(kVK_Space), modifiers: .command, system: [spotlight]))
+        XCTAssertNil(config.scratchpadKey(id))
+
+        XCTAssertEqual(config.scratchpadKeyConflict(id, keyCode: UInt16(kVK_ANSI_T), modifiers: .shift, system: []),
+                       .needsModifier)
+        XCTAssertFalse(config.setScratchpadKey(id, keyCode: UInt16(kVK_ANSI_T), modifiers: .shift, system: []))
+
+        // unreadable macOS list: only HyprMac binds block
+        XCTAssertTrue(config.setScratchpadKey(id, keyCode: UInt16(kVK_Space), modifiers: .command, system: nil))
+        // keeping its own key is never a conflict
+        XCTAssertNil(config.scratchpadKeyConflict(id, keyCode: UInt16(kVK_Space), modifiers: .command,
+                                                  system: [spotlight]))
     }
 
     func testSetHomeKeepsOneRulePerAppInPlace() throws {
@@ -309,7 +333,7 @@ final class ScratchpadConfigTests: XCTestCase {
         let config = load()
         let id = config.addScratchpad().id
         config.setHome(.scratchpad(ScratchpadID(workspace: id)!), forBundleID: "a")
-        config.setScratchpadKey(id, keyCode: freeKey.0, modifiers: freeKey.1)
+        config.setScratchpadKey(id, keyCode: freeKey.0, modifiers: freeKey.1, system: [])
         config.resetToDefaults()
         XCTAssertEqual(load().scratchpads, [])
         XCTAssertEqual(config.keybinds, Keybind.defaults)
@@ -319,7 +343,7 @@ final class ScratchpadConfigTests: XCTestCase {
         let config = load()
         let id = config.addScratchpad().id
         config.setHome(.scratchpad(ScratchpadID(workspace: id)!), forBundleID: "a")
-        config.setScratchpadKey(id, keyCode: freeKey.0, modifiers: freeKey.1)
+        config.setScratchpadKey(id, keyCode: freeKey.0, modifiers: freeKey.1, system: [])
         let launcher = Keybind(keyCode: 16, modifiers: freeKey.1, action: .launchApp(bundleID: "com.apple.Notes"))
         config.keybinds.append(launcher)
 
@@ -337,11 +361,11 @@ final class ScratchpadConfigTests: XCTestCase {
         let config = load()
         let first = config.addScratchpad().id
         let second = config.addScratchpad().id
-        config.setScratchpadKey(first, keyCode: freeKey.0, modifiers: freeKey.1)
+        config.setScratchpadKey(first, keyCode: freeKey.0, modifiers: freeKey.1, system: [])
         // a key on a chord a default uses (its default bind was removed first)
         let taken = try XCTUnwrap(Keybind.defaults.first)
         config.keybinds.removeAll { $0.id == taken.id }
-        XCTAssertTrue(config.setScratchpadKey(second, keyCode: taken.keyCode, modifiers: taken.modifiers))
+        XCTAssertTrue(config.setScratchpadKey(second, keyCode: taken.keyCode, modifiers: taken.modifiers, system: []))
         config.keybinds.append(Keybind(keyCode: 16, modifiers: freeKey.1, action: .launchApp(bundleID: "x")))
 
         config.resetKeybindsToDefaults()

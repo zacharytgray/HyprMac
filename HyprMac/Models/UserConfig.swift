@@ -981,15 +981,28 @@ extension UserConfig {
         didApplyRuntimeChange.send()
     }
 
+    /// What holds this chord for the scratchpad's key, or nil when it is
+    /// free. Keeping the current key is never a conflict. `system` is the
+    /// macOS shortcut list, nil when it couldn't be read. See KeyConflict.
+    func scratchpadKeyConflict(_ id: Int, keyCode: UInt16, modifiers: ModifierFlags,
+                               system: [SystemShortcut]?) -> KeyConflict? {
+        KeyConflict.check(keyCode: keyCode, modifiers: modifiers, editing: scratchpadKey(id),
+                          binds: keybinds, system: system, hyprKey: hyprKey)
+    }
+
     /// Moves the scratchpad's key to this chord: its first bind changes, or
-    /// a new bind is added. False when the scratchpad doesn't exist or
-    /// another bind holds the chord. Other binds are never rewritten.
+    /// a new bind is added. False when the scratchpad doesn't exist or the
+    /// chord is taken, by HyprMac or by a macOS shortcut in `system`. Other
+    /// binds are never rewritten.
     @discardableResult
-    func setScratchpadKey(_ id: Int, keyCode: UInt16, modifiers: ModifierFlags) -> Bool {
+    func setScratchpadKey(_ id: Int, keyCode: UInt16, modifiers: ModifierFlags,
+                          system: [SystemShortcut]?) -> Bool {
         guard scratchpads.contains(where: { $0.id == id }) else { return false }
         let bind = Keybind(keyCode: keyCode, modifiers: modifiers, action: .toggleCustomScratchpad(id))
         let current = scratchpadKey(id)
-        guard keybinds.conflict(with: bind, editing: current) == nil else { return false }
+        guard scratchpadKeyConflict(id, keyCode: keyCode, modifiers: modifiers, system: system) == nil else {
+            return false
+        }
         if let current {
             guard current != bind else { return true }
             keybinds = keybinds.replacingBind(current, with: bind)
