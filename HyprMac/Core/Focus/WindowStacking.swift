@@ -195,6 +195,21 @@ enum WindowStacking {
         return .none
     }
 
+    /// One of our own windows that takes the click at `point`, such as
+    /// Settings or the Colors panel. The tile under it is not what the
+    /// pointer is on. Our click-through chrome (borders, dim) is never the
+    /// mouse target, so it is never returned. The window server is asked
+    /// only when one of our windows covers the point.
+    static func ownWindow(at point: CGPoint, in windows: [StackedWindow], ownPID: pid_t,
+                          mouseTarget: ((CGPoint) -> CGWindowID)?) -> StackedWindow? {
+        guard let mouseTarget,
+              windows.contains(where: {
+                  $0.ownerPID == ownPID && $0.alpha > 0.01 && ($0.bounds?.contains(point) ?? false)
+              }) else { return nil }
+        let target = mouseTarget(point)
+        return windows.first { $0.windowID == target && $0.ownerPID == ownPID }
+    }
+
     /// The floater a press at `point` lands on, with its window-list frame:
     /// the window the hit test finds there, when that is one of
     /// `floaterIDs`. Where two floaters overlap, the front one is pressed;

@@ -240,6 +240,28 @@ final class WindowStackingTests: XCTestCase {
 
         XCTAssertEqual(occluders, [:])
     }
+
+    // Settings or the Colors panel takes the click there; our click-through
+    // chrome (borders, dim) never does, so it is never one
+    func testOurOwnWindowCountsOnlyWhereItTakesTheClick() {
+        let settings = win(70, pid: ownPID, layer: 4, CGRect(x: 500, y: 200, width: 760, height: 600))
+        let dim = win(3, pid: ownPID, layer: 3, CGRect(x: 0, y: 0, width: 2000, height: 2000))
+        let tile = win(11, CGRect(x: 0, y: 0, width: 800, height: 800))
+        let list = [settings, dim, tile]
+        let point = CGPoint(x: 600, y: 300)
+
+        XCTAssertEqual(WindowStacking.ownWindow(at: point, in: list, ownPID: ownPID,
+                                                mouseTarget: { _ in 70 }), settings)
+        XCTAssertNil(WindowStacking.ownWindow(at: point, in: list, ownPID: ownPID,
+                                              mouseTarget: { _ in 11 }))
+        XCTAssertNil(WindowStacking.ownWindow(at: point, in: [dim, tile], ownPID: ownPID,
+                                              mouseTarget: { _ in 11 }))
+        var asked = false
+        XCTAssertNil(WindowStacking.ownWindow(at: CGPoint(x: 100, y: 100), in: [settings, tile], ownPID: ownPID,
+                                              mouseTarget: { _ in asked = true; return 11 }))
+        XCTAssertFalse(asked, "no window of ours under the point, so the window server isn't asked")
+        XCTAssertNil(WindowStacking.ownWindow(at: point, in: list, ownPID: ownPID, mouseTarget: nil))
+    }
 }
 
 // the dim path math, without panels, so it runs headless
@@ -574,6 +596,53 @@ final class MouseTrackingPopupTests: XCTestCase {
 
         XCTAssertEqual(focused, [])
         XCTAssertEqual(last, 11)
+    }
+
+    // Settings over a tile, with the Colors panel beside it. hover crossing
+    // them, and the refocus after a click in them, used to focus the tile
+    // underneath: its app came to the front and the panel hid
+    func testHoverAndClicksStopAtOurOwnWindows() {
+        windows = [
+            win(71, pid: ownPID, layer: 4, CGRect(x: 1340, y: 300, width: 230, height: 400)),
+            win(70, pid: ownPID, layer: 4, CGRect(x: 580, y: 200, width: 760, height: 600)),
+            win(11, CGRect(x: 0, y: 0, width: 800, height: 1000)),
+            win(13, pid: otherPID, CGRect(x: 808, y: 0, width: 800, height: 1000)),
+        ]
+        var cursor = CGPoint(x: 1000, y: 400)
+        let tracker = makeTracker(cursor: .zero)
+        tracker.mouseLocationNS = { CGPoint(x: cursor.x, y: 1000 - cursor.y) }
+        tracker.mouseTargetAt = { [unowned self] point in
+            self.windows.first { $0.bounds?.contains(point) ?? false }?.windowID ?? 0
+        }
+
+        tracker.handleMouseMove()
+        tracker.refocusUnderCursor(afterMouseUp: true)
+        XCTAssertEqual(tracker.hitTest(at: cursor), .blocked(windows[1]))
+        cursor = CGPoint(x: 1400, y: 400)
+        tracker.handleMouseMove()
+        tracker.refocusUnderCursor(afterMouseUp: true)
+        XCTAssertEqual(focused, [])
+        XCTAssertEqual(last, 11)
+
+        // off them, hover works as before
+        cursor = CGPoint(x: 1600, y: 900)
+        tracker.handleMouseMove()
+        XCTAssertEqual(focused, [13])
+    }
+
+    // a stand-in is ours and takes clicks too, but it stands for its floater
+    func testAStandInStillHandsItsFloaterFocus() {
+        windows = [
+            win(72, pid: ownPID, layer: 3, CGRect(x: 100, y: 100, width: 300, height: 300)),
+            win(11, CGRect(x: 0, y: 0, width: 800, height: 1000)),
+        ]
+        let tracker = makeTracker(cursor: CGPoint(x: 200, y: 200))
+        tracker.mouseTargetAt = { _ in 72 }
+        tracker.standInFloaterAt = { _ in 12 }
+
+        tracker.handleMouseMove()
+
+        XCTAssertEqual(focused, [12])
     }
 
     func testRefocusUnderCursorLeavesAnOpenMenuAlone() {
