@@ -262,6 +262,12 @@ that kind of fact (`Models/ScratchpadDefinition.swift`):
   rule or key names gets a definition. A missing one comes back as
   "Scratchpad N" (N = ID − 100).
 - **Delete** removes the definition, its rules and its keys in one save.
+- **Settings** (Workspaces → Scratchpads) shows each scratchpad as a card:
+  its name, its key and its apps. The cards and Pin apps edit the same
+  rules, so a pin shows on both. Adding an app that has a home elsewhere
+  asks before moving it. The key sheet goes through the shared conflict
+  checker and won't save a taken chord. The Keys tab names a scratchpad's
+  key "Toggle <name>".
 - **At runtime** an app's windows live in its scratchpad: open ones park
   there at launch and on Retile All, and a new one (a Dock launch too)
   brings the layer up. One layer is up at a time; showing another swaps.
@@ -897,8 +903,8 @@ Synced over iCloud when sync is on.
 | `dimIntensity` | number, 0–1 | 0–0.27; higher is file only | 0.135 | Appearance → Dimming → Amount |
 | `chromeFadeDurationSec` | number (s) | 0–1 | 0.13 | Appearance → Windows → Fade duration |
 | `windowCornerRadius` | number (pt) | 0–32 | none (16 on macOS 26 and later, 10 before) | Appearance → Windows → Window corner rounding |
-| `scratchpadTileByDefault` | boolean | — | `true` | Workspaces → Scratchpad → Tile windows in the scratchpad |
-| `scratchpadRegionInset` | number, fraction | 0–0.15 | 0.06 | Workspaces → Scratchpad → Scratchpad margin |
+| `scratchpadTileByDefault` | boolean | — | `true` | Workspaces → Scratchpads → Layout → Tile windows in scratchpads |
+| `scratchpadRegionInset` | number, fraction | 0–0.15 | 0.06 | Workspaces → Scratchpads → Layout → Scratchpad margin |
 | `showMenuBarIndicator` | boolean | — | `true` | Legacy. File only; read once to pick the first menu bar style, then ignored |
 
 Corners and window borders at once (`focusBracketStyle` `rounded` with

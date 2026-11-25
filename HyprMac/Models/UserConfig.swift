@@ -1023,6 +1023,12 @@ extension UserConfig {
     /// doesn't exist. Removing an app from a custom scratchpad is `nil` here.
     @discardableResult
     func setHome(_ home: AppHome?, forBundleID bundleID: String) -> Bool {
+        setHomes([bundleID], to: home)
+    }
+
+    /// `setHome` for several apps in one write, so the runtime sees one change.
+    @discardableResult
+    func setHomes(_ bundleIDs: [String], to home: AppHome?) -> Bool {
         let workspace: Int?
         switch home {
         case .workspace(let number)?:
@@ -1037,19 +1043,21 @@ extension UserConfig {
             workspace = nil
         }
         var rules = windowRules
-        if let workspace {
-            if let index = rules.firstIndex(where: { $0.bundleID == bundleID }) {
-                rules[index].workspace = workspace
-            } else {
-                rules.append(WindowRule(bundleID: bundleID, workspace: workspace))
+        for bundleID in bundleIDs {
+            if let workspace {
+                if let index = rules.firstIndex(where: { $0.bundleID == bundleID }) {
+                    rules[index].workspace = workspace
+                } else {
+                    rules.append(WindowRule(bundleID: bundleID, workspace: workspace))
+                }
             }
-        }
-        // one rule per app. a hand edit can hold two, and the first wins
-        var seen = false
-        rules.removeAll { rule in
-            guard rule.bundleID == bundleID else { return false }
-            defer { seen = true }
-            return workspace == nil || seen
+            // one rule per app. a hand edit can hold two, and the first wins
+            var seen = false
+            rules.removeAll { rule in
+                guard rule.bundleID == bundleID else { return false }
+                defer { seen = true }
+                return workspace == nil || seen
+            }
         }
         if rules != windowRules { windowRules = rules }
         return true

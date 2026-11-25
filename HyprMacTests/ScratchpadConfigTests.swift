@@ -1,4 +1,5 @@
 import Carbon
+import Combine
 import XCTest
 @testable import HyprMac
 
@@ -380,5 +381,26 @@ final class ScratchpadConfigTests: XCTestCase {
         XCTAssertEqual(UserConfig.keybindsAfterReset(Keybind.defaults), Keybind.defaults)
         let key = Keybind(keyCode: freeKey.0, modifiers: freeKey.1, action: .toggleCustomScratchpad(101))
         XCTAssertEqual(UserConfig.keybindsAfterReset(Keybind.defaults + [key]), Keybind.defaults + [key])
+    }
+
+    // MARK: - one write for several apps
+
+    func testSetHomesMovesSeveralAppsInOneWrite() throws {
+        let config = load()
+        let id = config.addScratchpad(named: "Terminal").id
+        config.windowRules = [WindowRule(bundleID: "slack", workspace: 3), WindowRule(bundleID: "mail", workspace: 0)]
+        var writes = 0
+        let watch = config.$windowRules.dropFirst().sink { _ in writes += 1 }
+        defer { watch.cancel() }
+
+        let home = AppHome.scratchpad(try XCTUnwrap(ScratchpadID(workspace: id)))
+        XCTAssertTrue(config.setHomes(["slack", "term", "mail"], to: home))
+        XCTAssertEqual(writes, 1)
+        // an existing rule keeps its place in the list
+        XCTAssertEqual(config.windowRules, [WindowRule(bundleID: "slack", workspace: id), WindowRule(bundleID: "mail", workspace: id), WindowRule(bundleID: "term", workspace: id)])
+
+        XCTAssertTrue(config.setHomes(["slack", "mail"], to: nil))
+        XCTAssertEqual(config.windowRules, [WindowRule(bundleID: "term", workspace: id)])
+        XCTAssertFalse(config.setHomes(["x"], to: .workspace(11)))
     }
 }

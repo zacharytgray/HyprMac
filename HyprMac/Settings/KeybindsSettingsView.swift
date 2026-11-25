@@ -498,6 +498,10 @@ struct KeybindEditorSheet: View {
                     .pickerStyle(.segmented)
                 case .launchApp:
                     BundleIDPicker(bundleID: $vm.bundleIDParam)
+                case .toggleCustomScratchpad:
+                    Picker("Scratchpad", selection: $vm.scratchpadParam) {
+                        ForEach(UserConfig.shared.scratchpads) { Text($0.name).tag($0.id) }
+                    }
                 case .runCommand:
                     CommandPicker(label: $vm.commandLabelParam,
                                   command: $vm.commandParam,

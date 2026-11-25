@@ -1,21 +1,29 @@
 // "Workspaces" section of Settings: names for workspaces 1–10, app pins,
-// and the scratchpad.
+// and the scratchpads: main, each custom one, and the layout they share.
 
 import SwiftUI
 
 struct WorkspacesSettingsView: View {
     @ObservedObject var config = UserConfig.shared
+    @State private var keySheetFor: ScratchpadDefinition?
+    @State private var pendingMove: PendingMove?
+    @State private var deleting: ScratchpadDefinition?
+    @State private var nameDrafts: [Int: String] = [:]
+    @FocusState private var focusedName: Int?
 
     var body: some View {
         VStack(spacing: HyprSpacing.lg) {
             namesCard
             pinsCard
-            scratchpadCard
+            scratchpadsGroup
             SectionResetFooter(title: "Reset Workspaces to defaults",
-                               message: "Clears workspace names and app pins and puts the scratchpad back to tiling with a 6% margin. A copy of your settings is kept beside config.json.") {
+                               message: "Clears workspace names and app pins, deletes custom scratchpads and their keys, and puts scratchpads back to tiling with a 6% margin. A copy of your settings is kept beside config.json.") {
                 config.resetToDefaults(.workspaces)
             }
         }
+        // the capture is the value before the change: the field that lost focus
+        .onChange(of: focusedName) { [focusedName] _ in commitName(focusedName) }
+        .onDisappear { commitName(focusedName) }
     }
 
     // MARK: names
@@ -80,7 +88,7 @@ struct WorkspacesSettingsView: View {
 
     private var pinsCard: some View {
         SettingsCard("Pin apps",
-                     footer: "New windows from a pinned app open on its workspace or in the scratchpad, and HyprMac shows it. Retile All also moves the app's open windows there, and a scratchpad pin applies at launch too.") {
+                     footer: "New windows from a pinned app open on its workspace or in its scratchpad, and HyprMac shows it. Retile All also moves the app's open windows there, and a scratchpad pin applies at launch too. A custom scratchpad owns every window of its apps.") {
             let sorted = config.windowRules.sorted {
                 appDisplayName(for: $0.bundleID).localizedCaseInsensitiveCompare(
                     appDisplayName(for: $1.bundleID)) == .orderedAscending
@@ -120,7 +128,7 @@ struct WorkspacesSettingsView: View {
             Text("opens on")
                 .font(.hyprCaption)
                 .foregroundStyle(Color.settingsTextMuted)
-            SettingsMenuPicker(options: workspaceOptions,
+            SettingsMenuPicker(options: homeOptions,
                                selection: Binding(get: { rule.workspace },
                                                   set: { setPinnedWorkspace($0, for: rule.bundleID) }))
             Button {
@@ -142,44 +150,201 @@ struct WorkspacesSettingsView: View {
         }
     }
 
-    private var workspaceOptions: [(value: Int, label: String)?] {
-        [(ScratchpadID.main.workspace, "Scratchpad"), nil]
-            + Constants.workspaceRange.map { ($0, UserConfig.workspaceDisplayName($0, names: config.workspaceNames)) }
+    private var homeOptions: [(value: Int, label: String)?] {
+        ScratchpadSettings.homeOptions(scratchpads: config.scratchpads, workspaceNames: config.workspaceNames)
     }
 
     private func setPinnedWorkspace(_ workspace: Int, for bundleID: String) {
-        guard let index = config.windowRules.firstIndex(where: { $0.bundleID == bundleID }) else { return }
-        config.windowRules[index].workspace = workspace
+        guard let home = WindowRule(bundleID: bundleID, workspace: workspace).home else { return }
+        config.setHome(home, forBundleID: bundleID)
     }
 
     // one rule per app: picking an app that already has one leaves it as is
     private func pickPinnedApp() {
+        let ids = chooseApps(title: "Select Applications to Pin")
+        let added = WindowRule.newRules(forBundleIDs: ids, existing: config.windowRules)
+        if !added.isEmpty { config.windowRules.append(contentsOf: added) }
+    }
+
+    private func chooseApps(title: String) -> [String] {
         let panel = NSOpenPanel()
-        panel.title = "Select Applications to Pin"
+        panel.title = title
         panel.allowedContentTypes = [.application]
         panel.allowsMultipleSelection = true
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.canChooseDirectories = false
 
-        guard panel.runModal() == .OK else { return }
-        let ids = panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
-        let added = WindowRule.newRules(forBundleIDs: ids, existing: config.windowRules)
-        if !added.isEmpty { config.windowRules.append(contentsOf: added) }
+        guard panel.runModal() == .OK else { return [] }
+        return panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
     }
 
-    // MARK: scratchpad
+    // MARK: scratchpads
 
-    // magenta: the scratchpad is the floating layer
-    private var scratchpadCard: some View {
-        SettingsCard("Scratchpad",
-                     footer: "The margin keeps the dimmed edge in view; 0% uses the whole screen. Windows that can't fit the tiled layout float either way.") {
-            SettingsRow("Tile windows in the scratchpad", icon: "square.grid.2x2", tint: .hyprMagenta,
-                        subtitle: "Windows you send there tile in its layer instead of floating.") {
+    // magenta tray: the scratchpad icon everywhere else. main first, then each
+    // custom one, then "New scratchpad", then the settings they share
+    private var scratchpadsGroup: some View {
+        VStack(alignment: .leading, spacing: HyprSpacing.sm) {
+            mainScratchpadCard
+            ForEach(config.scratchpads) { scratchpad in
+                customScratchpadCard(scratchpad)
+            }
+            newScratchpadCard
+            scratchpadLayoutCard
+                .padding(.top, HyprSpacing.xs)
+        }
+        .sheet(item: $keySheetFor) { ScratchpadKeySheet(scratchpad: $0) }
+        .alert(pendingMove?.question ?? "", isPresented: movePresented, presenting: pendingMove) { move in
+            Button("Move") { config.setHomes(move.bundleIDs, to: move.target) }
+            Button("Cancel", role: .cancel) {}
+        } message: { move in
+            if let detail = move.detail { Text(detail) }
+        }
+        .confirmationDialog(deleting.map { ScratchpadSettings.deleteQuestion(name: $0.name) } ?? "",
+                            isPresented: deletePresented, presenting: deleting) { scratchpad in
+            Button("Delete", role: .destructive) { config.deleteScratchpad(scratchpad.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { scratchpad in
+            if let detail = ScratchpadSettings.deleteDetail(
+                hasApps: !ScratchpadSettings.apps(in: id(of: scratchpad), rules: config.windowRules).isEmpty,
+                hasKey: config.scratchpadKey(scratchpad.id) != nil) {
+                Text(detail)
+            }
+        }
+    }
+
+    private var mainScratchpadCard: some View {
+        SettingsCard("Scratchpads") {
+            SettingsRow("Main", icon: "tray.fill", tint: .hyprMagenta,
+                        subtitle: "Holds any window you send it, and the apps pinned to it.") {
+                EmptyView()
+            } detail: {
+                ShortcutHint("Show it with", action: .toggleScratchpad)
+                ShortcutHint("Send any window with", action: .moveToScratchpad)
+            }
+            let apps = sortedApps(in: .main)
+            if apps.isEmpty {
+                SettingsRow("No pinned apps", icon: "app.dashed", tint: .settingsTextMuted,
+                            subtitle: "Windows you send here stay until you take them out.") {
+                    EmptyView()
+                }
+            }
+            ForEach(apps, id: \.self) { bundleID in
+                appRow(bundleID, removeLabel: "Unpin from the main scratchpad")
+            }
+            SettingsRow("Add an app", icon: "plus.circle", divider: false) {
+                Button("Choose…") { addApps(to: .main, named: "the main scratchpad") }
+                    .buttonStyle(.settings)
+            }
+        }
+    }
+
+    private func customScratchpadCard(_ scratchpad: ScratchpadDefinition) -> some View {
+        let scratchpadID = id(of: scratchpad)
+        let apps = sortedApps(in: scratchpadID)
+        let key = config.scratchpadKey(scratchpad.id)
+        return SettingsCard {
+            nameRow(scratchpad)
+            SettingsRow("Key", icon: "keyboard", tint: key == nil ? .settingsTextMuted : .hyprCyan,
+                        subtitle: key == nil ? "Set a key to summon this scratchpad." : nil) {
+                HStack(spacing: HyprSpacing.sm) {
+                    if let key {
+                        KeybadgeView(bind: key, fontSize: 10.5, softKeys: true)
+                        Button("Change…") { keySheetFor = scratchpad }
+                            .buttonStyle(.settings)
+                    } else {
+                        Text("No key")
+                            .font(.hyprCaption)
+                            .foregroundStyle(Color.settingsTextFaint)
+                        Button("Record…") { keySheetFor = scratchpad }
+                            .buttonStyle(.settings)
+                    }
+                }
+            }
+            if apps.isEmpty {
+                SettingsRow("No apps yet", icon: "app.dashed", tint: .settingsTextMuted,
+                            subtitle: "Add the apps that live here. Every window of theirs opens in \(scratchpad.name).") {
+                    EmptyView()
+                }
+            }
+            ForEach(apps, id: \.self) { bundleID in
+                appRow(bundleID, removeLabel: "Remove from \(scratchpad.name)")
+            }
+            SettingsRow("Add an app", icon: "plus.circle", divider: false) {
+                Button("Choose…") { addApps(to: scratchpadID, named: scratchpad.name) }
+                    .buttonStyle(.settings)
+            }
+        }
+    }
+
+    // the name sits where a card title would, in the workspace name field
+    // style, at primary weight so the card reads as that scratchpad
+    private func nameRow(_ scratchpad: ScratchpadDefinition) -> some View {
+        HStack(spacing: HyprSpacing.md) {
+            Image(systemName: "tray")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(Color.hyprMagenta)
+                .frame(width: 18)
+            TextField("", text: nameBinding(scratchpad))
+                .textFieldStyle(.plain)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.settingsText)
+                .focused($focusedName, equals: scratchpad.id)
+                .onSubmit { commitName(scratchpad.id) }
+                .background(alignment: .leading) {
+                    if (nameDrafts[scratchpad.id] ?? scratchpad.name).isEmpty {
+                        Text("Name")
+                            .font(.hyprBody)
+                            .foregroundStyle(Color.settingsTextFaint)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .accessibilityLabel("Name for \(scratchpad.name)")
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: HyprRadius.md, style: .continuous)
+                        .fill(Color.settingsBackground)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: HyprRadius.md, style: .continuous)
+                        .strokeBorder(Color.settingsHairline, lineWidth: 0.5)
+                )
+                .frame(maxWidth: 260)
+            Spacer(minLength: HyprSpacing.md)
+            Button("Delete…") { deleting = scratchpad }
+                .buttonStyle(.settingsDestructive)
+        }
+        .padding(.horizontal, HyprSpacing.md)
+        .padding(.vertical, HyprSpacing.sm + 1)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color.settingsHairline.opacity(0.7))
+                .frame(height: 1)
+                .padding(.leading, HyprSpacing.md + 18 + HyprSpacing.md)
+        }
+    }
+
+    private var newScratchpadCard: some View {
+        SettingsCard {
+            SettingsRow("New scratchpad", icon: "plus.circle", tint: .hyprMagenta,
+                        subtitle: config.scratchpads.isEmpty
+                            ? "Give a set of apps their own layer and key. The key brings them up together and opens any that aren't running."
+                            : nil,
+                        divider: false) {
+                Button("Create") { createScratchpad() }
+                    .buttonStyle(.settings)
+            }
+        }
+    }
+
+    private var scratchpadLayoutCard: some View {
+        SettingsCard("Layout",
+                     footer: "These apply to every scratchpad. The margin keeps the dimmed edge in view; 0% uses the whole screen. Windows that can't fit the tiled layout float either way.") {
+            SettingsRow("Tile windows in scratchpads", icon: "square.grid.2x2", tint: .hyprMagenta,
+                        subtitle: "Windows in a scratchpad tile in its layer instead of floating.") {
                 Toggle("", isOn: $config.scratchpadTileByDefault)
                     .toggleStyle(HyprToggleStyle())
                     .labelsHidden()
-            } detail: {
-                ShortcutHint("Show it with", action: .toggleScratchpad)
             }
             SettingsRow("Scratchpad margin", icon: "rectangle.center.inset.filled", tint: .hyprMagenta,
                         divider: false) {
@@ -189,4 +354,108 @@ struct WorkspacesSettingsView: View {
             }
         }
     }
+
+    // MARK: scratchpad rows and actions
+
+    private func appRow(_ bundleID: String, removeLabel: String) -> some View {
+        HStack(spacing: HyprSpacing.md) {
+            appIcon(bundleID)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(appDisplayName(for: bundleID))
+                    .font(.hyprBody)
+                    .foregroundStyle(Color.settingsText)
+                Text(bundleID)
+                    .font(.hyprMonoXs)
+                    .foregroundStyle(Color.settingsTextFaint)
+            }
+            Spacer()
+            Button("Remove") { config.setHome(nil, forBundleID: bundleID) }
+                .buttonStyle(.settings)
+                .help(removeLabel)
+                .accessibilityLabel("\(removeLabel): \(appDisplayName(for: bundleID))")
+        }
+        .padding(.horizontal, HyprSpacing.md)
+        .padding(.vertical, HyprSpacing.sm)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color.settingsHairline.opacity(0.7))
+                .frame(height: 1)
+                .padding(.leading, HyprSpacing.md + 18 + HyprSpacing.md)
+        }
+    }
+
+    // 18 wide, the SettingsRow icon column, so names line up with row titles
+    private func appIcon(_ bundleID: String) -> some View {
+        Group {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                    .resizable()
+            } else {
+                Image(systemName: "app").font(.system(size: 14)).foregroundStyle(Color.settingsTextFaint)
+            }
+        }
+        .frame(width: 18, height: 18)
+    }
+
+    private func sortedApps(in scratchpad: ScratchpadID) -> [String] {
+        ScratchpadSettings.apps(in: scratchpad, rules: config.windowRules).sorted {
+            appDisplayName(for: $0).localizedCaseInsensitiveCompare(appDisplayName(for: $1)) == .orderedAscending
+        }
+    }
+
+    private func id(of scratchpad: ScratchpadDefinition) -> ScratchpadID {
+        ScratchpadID(workspace: scratchpad.id) ?? .main
+    }
+
+    // apps with no home join at once; apps homed elsewhere wait for a yes
+    private func addApps(to scratchpad: ScratchpadID, named name: String) {
+        let target = AppHome.scratchpad(scratchpad)
+        let plan = ScratchpadSettings.planAdding(chooseApps(title: "Select Applications for \(name)"),
+                                                 to: target, rules: config.windowRules)
+        config.setHomes(plan.add, to: target)
+        guard !plan.move.isEmpty else { return }
+        let apps = plan.move.map {
+            (name: appDisplayName(for: $0.bundleID),
+             home: ScratchpadSettings.homeName($0.from, scratchpads: config.scratchpads,
+                                               workspaceNames: config.workspaceNames))
+        }
+        pendingMove = PendingMove(bundleIDs: plan.move.map(\.bundleID), target: target,
+                                  question: ScratchpadSettings.moveQuestion(apps: apps, to: name),
+                                  detail: ScratchpadSettings.moveDetail(apps: apps))
+    }
+
+    private func createScratchpad() {
+        commitName(focusedName)
+        let scratchpad = config.addScratchpad()
+        // after the card exists, so the field can take focus
+        DispatchQueue.main.async { focusedName = scratchpad.id }
+    }
+
+    // the field edits a draft: saving each keystroke would trim a space the
+    // user is still typing, and fill an emptied field with "Scratchpad"
+    private func nameBinding(_ scratchpad: ScratchpadDefinition) -> Binding<String> {
+        Binding(get: { nameDrafts[scratchpad.id] ?? scratchpad.name },
+                set: { nameDrafts[scratchpad.id] = $0 })
+    }
+
+    private func commitName(_ id: Int?) {
+        guard let id, let draft = nameDrafts.removeValue(forKey: id) else { return }
+        config.renameScratchpad(id, to: draft)
+    }
+
+    private var movePresented: Binding<Bool> {
+        Binding(get: { pendingMove != nil }, set: { if !$0 { pendingMove = nil } })
+    }
+
+    private var deletePresented: Binding<Bool> {
+        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
+    }
+}
+
+/// Apps waiting on "Move them to Terminal?".
+private struct PendingMove {
+    let bundleIDs: [String]
+    let target: AppHome
+    let question: String
+    let detail: String?
 }
