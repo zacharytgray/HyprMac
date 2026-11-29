@@ -213,6 +213,8 @@ struct MenuBarView: View {
                             .font(.hyprMonoXs)
                             .foregroundStyle(row.highlighted ? Color.hyprCyan : Color.hyprTextTertiary)
                     }
+                    // a beta's version is long; the title wraps before it truncates
+                    .fixedSize()
                 }
                 .disabled(!UpdatePresentation.canActivate(notice: updateState.notice,
                                                           canCheckForUpdates: updates.canCheckForUpdates))
@@ -235,6 +237,7 @@ struct MenuBarView: View {
                 .font(.hyprMonoXs)
                 .foregroundStyle(Color.hyprTextTertiary)
         }
+        .fixedSize()
     }
 
     private var appVersion: String {
