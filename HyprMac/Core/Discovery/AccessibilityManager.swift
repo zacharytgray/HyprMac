@@ -402,6 +402,14 @@ class AccessibilityManager {
         }
     }
 
+    /// Whether a drop is the filter's answer. A role read the app did not
+    /// answer is classified `.role` too, but the filter never saw that
+    /// window: a busy app's real new window can look like this, so it
+    /// still counts as unknown and keeps its follow-up retries.
+    static func isFilterAnswer(_ reason: WindowAdmissionFilter.DropReason, roleError: AXError) -> Bool {
+        !(reason == .role && isUnanswered(roleError))
+    }
+
     /// The on-screen windows the walk holds for an app whose window list
     /// answered but some of whose listed elements did not: a role that did
     /// not read, or a window whose id and frame both failed. Such an element
@@ -591,7 +599,8 @@ class AccessibilityManager {
                                          frame: { frame }, cg: ownCG)
                     quickLookEntries.append((element: axWin, windowID: id, frame: frame))
                 case .dropped(let reason):
-                    if reason == .role, Self.isUnanswered(roleError) {
+                    let answered = Self.isFilterAnswer(reason, roleError: roleError)
+                    if !answered {
                         unansweredElements += 1
                         unansweredErrors.append(roleError.rawValue)
                     }
@@ -601,7 +610,8 @@ class AccessibilityManager {
                                              frame: { self.axFrame(for: axWin) }, cg: ownCG)
                     } else if let id = logDropOnce(axWin, pid: pid, bundle: bundle, role: role,
                                                    subrole: subrole, isModal: isModal, reason: reason,
-                                                   cgEntries: cgEntries) {
+                                                   cgEntries: cgEntries), answered {
+                        // a role read that timed out is no answer: leave it unknown
                         filtered.insert(id)
                     }
                 }

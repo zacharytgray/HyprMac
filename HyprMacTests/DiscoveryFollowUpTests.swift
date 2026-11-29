@@ -31,6 +31,19 @@ final class DiscoveryFollowUpTests: XCTestCase {
         XCTAssertEqual(unknown, [1159: [105606]])
     }
 
+    func testARoleReadThatTimedOutIsNoFilterAnswer() {
+        // a busy app: the role read hits the messaging timeout, the id answers
+        XCTAssertFalse(AccessibilityManager.isFilterAnswer(.role, roleError: .cannotComplete))
+        XCTAssertFalse(AccessibilityManager.isFilterAnswer(.role, roleError: .failure))
+        // the app answered: no role, or a role that is not a window
+        XCTAssertTrue(AccessibilityManager.isFilterAnswer(.role, roleError: .success))
+        XCTAssertTrue(AccessibilityManager.isFilterAnswer(.role, roleError: .noValue))
+        XCTAssertTrue(AccessibilityManager.isFilterAnswer(.role, roleError: .attributeUnsupported))
+        // only the role read decides: a nil subrole or modal reads as standard
+        XCTAssertTrue(AccessibilityManager.isFilterAnswer(.subrole, roleError: .success))
+        XCTAssertTrue(AccessibilityManager.isFilterAnswer(.modal, roleError: .success))
+    }
+
     func testACreateForAFilteredPopupCostsTheBlindRetryOnly() {
         var f = DiscoveryFollowUp()
         let unknown = DiscoveryFollowUp.unknownOnScreen([win(105605)], known: [], hidden: [],
