@@ -219,6 +219,7 @@ live for the entire app lifetime. The process-wide singletons are
 | `SingleInstance` | Lets one copy run per user, release or Debug. A second copy quits in `HyprMacApp.init` (see "Single instance"). |
 | `UpdateController` | Owns the Sparkle updater and is its delegate (see "Updates"). Not in the debug variant. |
 | `UpdateState` | The pending-update notice the menu bar shows, plus `IdleInstallPolicy` and `UpdateWindows`. No Sparkle, so every variant builds it. |
+| `ExperimentalFeature`, `ExperimentalSettings` | The switches in Settings → Advanced → Experimental. `ExperimentalFeature.all` is the one list the card, its search entries and the checks read; the card hides while it's empty. A check calls `ExperimentalSettings.shared.isOn(_:)`. See "Experimental switches" in `docs/release.md`. |
 | `RelaunchHandoffStore` | Owns `relaunch-handoff.json`: where every window was when an update quit HyprMac. Read once at the next launch. |
 | `FrameReadbackPoller` | Runs candidate, adjusted and restoration passes over `FrameSizingAttempt` and classifies the readback into conflicts and min-size evidence. |
 

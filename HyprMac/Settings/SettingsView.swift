@@ -277,7 +277,16 @@ struct SettingsSearchEntry: Identifiable {
 }
 
 enum SettingsSearchIndex {
-    static let entries: [SettingsSearchEntry] = [
+    static let entries: [SettingsSearchEntry] = fixedEntries + experimentalEntries(ExperimentalFeature.all)
+
+    /// The Experimental card and its switches, only while it has any.
+    static func experimentalEntries(_ features: [ExperimentalFeature]) -> [SettingsSearchEntry] {
+        guard !features.isEmpty else { return [] }
+        return [.init(title: "Experimental", keywords: "experimental beta new feature flag preview try", section: .advanced)]
+            + features.map { .init(title: $0.title, keywords: "experimental " + $0.summary.lowercased(), section: .advanced) }
+    }
+
+    private static let fixedEntries: [SettingsSearchEntry] = [
         // general
         .init(title: "Tiling on or paused", keywords: "pause resume enable disable active status", section: .general),
         .init(title: "Accessibility access", keywords: "permission privacy grant", section: .general),
