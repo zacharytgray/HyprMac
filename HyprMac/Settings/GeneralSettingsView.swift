@@ -144,7 +144,7 @@ struct GeneralSettingsView: View {
 
     private var menuBarGlyphSubtitle: String {
         switch menuBarGlyphStyle {
-        case .squares: return "■ shown, □ has windows, · empty."
+        case .squares: return "■ shown, □ has windows, · empty. ● and ○ hold floating windows."
         case .numbers: return "Only workspaces in use, by number. The shown one is filled."
         }
     }

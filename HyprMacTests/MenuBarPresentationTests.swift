@@ -36,13 +36,25 @@ final class MenuBarPresentationTests: XCTestCase {
             active: [2, 5], occupied: [], floating: [5]), "· ■ · · ●")
     }
 
-    // numbers list only workspaces in use, the shown one circled
-    func testWorkspaceNumbersSkipEmptyWorkspacesAndCircleTheShownOne() {
+    // the voiceover text lists only workspaces in use, in plain words
+    func testWorkspaceNumbersReadAsPlainWords() {
         XCTAssertEqual(MenuBarPresentation.workspaceNumbers(
-            active: [4], occupied: [1, 2, 3, 4, 6]), "1 2 3 ❹ 6")
+            active: [4], occupied: [1, 2, 3, 4, 6]), "Workspaces 1, 2, 3, 4, 6, showing 4")
         XCTAssertEqual(MenuBarPresentation.workspaceNumbers(
-            active: [2, 10], occupied: [7]), "❷ 7 ❿")
+            active: [2, 10], occupied: [7]), "Workspaces 2, 7, 10, showing 2 and 10")
+        XCTAssertEqual(MenuBarPresentation.workspaceNumbers(active: [3], occupied: []),
+                       "Workspace 3, showing 3")
         XCTAssertEqual(MenuBarPresentation.workspaceNumbers(active: [], occupied: []), "")
+    }
+
+    func testNumbersAccessibilityLabelAddsTheScratchpad() {
+        let strip = "Workspaces 1, 4, showing 4"
+        XCTAssertEqual(MenuBarPresentation.numbersAccessibilityLabel(numbersText: strip, scratchpadCount: 0),
+                       strip)
+        XCTAssertEqual(MenuBarPresentation.numbersAccessibilityLabel(numbersText: strip, scratchpadCount: 1),
+                       "Workspaces 1, 4, showing 4. 1 window in the scratchpad")
+        XCTAssertEqual(MenuBarPresentation.numbersAccessibilityLabel(numbersText: "", scratchpadCount: 2),
+                       "2 windows in the scratchpad")
     }
 
     func testWorkspaceNumberEntriesListOnlyWorkspacesInUse() {
@@ -62,9 +74,17 @@ final class MenuBarPresentationTests: XCTestCase {
         XCTAssertNil(MenuBarPresentation.numbersImage([]))
     }
 
-    func testWorkspaceNumbersBracketAShownWorkspacePastTen() {
-        XCTAssertEqual(MenuBarPresentation.workspaceNumbers(
-            active: [11], occupied: [1]), "1 [11]")
+    // a menu bar label keeps one image, so the tray and its count are drawn in
+    func testNumbersImageDrawsTheScratchpadTrayAndCount() throws {
+        let entries = MenuBarPresentation.workspaceNumberEntries(active: [4], occupied: [1])
+        let plain = try XCTUnwrap(MenuBarPresentation.numbersImage(entries))
+        let tray = try XCTUnwrap(MenuBarPresentation.numbersImage(entries, scratchpadCount: 1))
+        let counted = try XCTUnwrap(MenuBarPresentation.numbersImage(entries, scratchpadCount: 2))
+        XCTAssertGreaterThan(tray.size.width, plain.size.width)
+        XCTAssertGreaterThan(counted.size.width, tray.size.width)
+        XCTAssertTrue(counted.isTemplate)
+        // a scratchpad alone still draws
+        XCTAssertNotNil(MenuBarPresentation.numbersImage([], scratchpadCount: 1, scratchpadVisible: true))
     }
 
     func testTooltipNamesEachMonitorAndCurrentWorkspace() {

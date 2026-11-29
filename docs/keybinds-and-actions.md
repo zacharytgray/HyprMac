@@ -965,6 +965,7 @@ live there too.
 | --- | --- | --- | --- | --- |
 | `showDockIcon` | boolean | — | `false` | General → Menu bar and Dock → Show in Dock |
 | `menuBarStyle` | string | `full`, `compact`, `hidden` | `full` | General → Menu bar and Dock → Menu bar item |
+| `menuBarGlyphStyle` | string | `squares`, `numbers` | `squares` | General → Menu bar and Dock → Workspace glyphs (Full style only) |
 | `HyprMacVerboseLogging` | boolean | — | `false` | Advanced → Files and logging → Detailed logging. Never reset |
 | `HyprMacUpdatesManagedExternally` | boolean | — | `false` | `defaults` only; read at launch. `true` turns off the in-app updater for a copy something else updates (see README) |
 
