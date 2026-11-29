@@ -3446,6 +3446,17 @@ class TilingEngine {
         let reach: CGRect? = sides.count == 1 ? nil : sides
             .map { restorationRect(for: layoutRect(for: $0.key, screen: $0.screen)) }
             .reduce(CGRect.null) { $0.union($1) }
+        // a window arriving from the other screen ends that tree's maximize,
+        // as a newcomer does, so it isn't left at tile size under the full
+        // frame. a refusal that restores the trees brings the maximize back
+        var endedMaximize: [TilingKey: CGWindowID] = [:]
+        if sides.count > 1 {
+            for side in sides {
+                guard let id = maximized.removeValue(forKey: side.key) else { continue }
+                endedMaximize[side.key] = id
+                hyprLog(.notice, .tiling, "maximize ended: \(id) ws\(side.key.workspace) — swap across screens")
+            }
+        }
         let generation = beginLayoutGeneration()
         var accepted: LayoutApplicationOutcome?
         for (index, side) in sides.enumerated() {
@@ -3470,6 +3481,7 @@ class TilingEngine {
                 guard layoutGeneration == generation else { return outcome }
                 hyprLog(.debug, .lifecycle, "swap frame application failed — restoring tree")
                 for (side, snapshot) in zip(sides, snapshots) { side.tree.restore(snapshot) }
+                for (key, id) in endedMaximize { maximized[key] = id }
                 // an earlier screen already took the incoming window; lay
                 // both out again so each window goes back to its own tree
                 if index > 0 {
