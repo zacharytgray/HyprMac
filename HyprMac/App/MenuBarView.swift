@@ -502,12 +502,12 @@ enum MenuBarPresentation {
     static let numbersBadgeHeight: CGFloat = 15
     static let numbersGap: CGFloat = 4
 
-    // the tray matches the SF Symbol a menu bar label draws; its count is
-    // the smaller text Squares puts after it
+    // the tray matches the SF Symbol a menu bar label draws. its count is a
+    // small raised figure, so "tray 2 1 4" doesn't read as workspace 2
     static let numbersTrayConfig = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
-    static let numbersTrayCountFont = NSFont.systemFont(ofSize: 11, weight: .medium)
-    static let numbersTrayGap: CGFloat = 2
-    static let numbersStripGap: CGFloat = 6
+    static let numbersTrayCountFont = NSFont.systemFont(ofSize: 9, weight: .semibold)
+    static let numbersTrayGap: CGFloat = 1
+    static let numbersStripGap: CGFloat = 8
 
     /// The Numbers strip drawn as one template image in SF Mono: a menu bar
     /// label draws text in the menu bar's own font and ignores a set one.
@@ -550,7 +550,7 @@ enum MenuBarPresentation {
                 if let count {
                     let size = count.size()
                     count.draw(at: NSPoint(x: ceil(tray.size.width) + numbersTrayGap,
-                                           y: (height - size.height) / 2))
+                                           y: height - size.height))
                 }
                 x = trayWidth + gap
             }
