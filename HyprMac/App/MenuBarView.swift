@@ -207,9 +207,12 @@ struct MenuBarView: View {
                 MenuBarRow(row.title, icon: row.icon, accent: row.highlighted) {
                     updates.activate()
                 } trailing: {
-                    Text(row.version)
-                        .font(.hyprMonoXs)
-                        .foregroundStyle(row.highlighted ? Color.hyprCyan : Color.hyprTextTertiary)
+                    HStack(spacing: 5) {
+                        if !row.highlighted && UpdateChannel.isBeta(appVersion) { BetaBadge() }
+                        Text(row.version)
+                            .font(.hyprMonoXs)
+                            .foregroundStyle(row.highlighted ? Color.hyprCyan : Color.hyprTextTertiary)
+                    }
                 }
                 .disabled(!UpdatePresentation.canActivate(notice: updateState.notice,
                                                           canCheckForUpdates: updates.canCheckForUpdates))
@@ -226,9 +229,12 @@ struct MenuBarView: View {
     }
 
     private var versionLabel: some View {
-        Text("v\(appVersion)")
-            .font(.hyprMonoXs)
-            .foregroundStyle(Color.hyprTextTertiary)
+        HStack(spacing: 5) {
+            if UpdateChannel.isBeta(appVersion) { BetaBadge() }
+            Text("v\(appVersion)")
+                .font(.hyprMonoXs)
+                .foregroundStyle(Color.hyprTextTertiary)
+        }
     }
 
     private var appVersion: String {

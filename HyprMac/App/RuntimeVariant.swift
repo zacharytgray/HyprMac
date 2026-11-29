@@ -75,13 +75,16 @@ enum RuntimeVariant {
             && standard.string(forKey: "lastSeenVersion") == nil
     }
 
+    /// What's New shows once per base version: 0.30.0's betas and its
+    /// final share one entry.
     static func shouldShowWelcome(alreadyOnboarded: Bool,
                                   lastVersion: String?,
                                   currentVersion: String?,
                                   debugApp: Bool = isDebugApp) -> WelcomeMode? {
         if !alreadyOnboarded { return .onboarding }
         if debugApp { return nil }
-        if lastVersion == nil || lastVersion != currentVersion { return .whatsNew }
+        guard let lastVersion, let currentVersion else { return .whatsNew }
+        if UpdateChannel.baseVersion(lastVersion) != UpdateChannel.baseVersion(currentVersion) { return .whatsNew }
         return nil
     }
 }

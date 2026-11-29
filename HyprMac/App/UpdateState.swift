@@ -24,6 +24,112 @@ final class UpdateState: ObservableObject {
     @Published var notice: UpdateNotice?
 }
 
+// MARK: - beta channel
+
+/// The "Get beta updates" switch and what a version string says about
+/// betas. A per-Mac preference beside Sparkle's own settings, not a config
+/// key. Beta items in the appcast carry `<sparkle:channel>beta</sparkle:channel>`,
+/// and Sparkle offers them only while `allowedChannels` holds "beta".
+///
+/// A beta reads "0.30.0-beta.1". Its build number is worked out from the
+/// version (`buildNumber(for:)`, the same sum as `scripts/release.sh`), so
+/// a final always outranks its betas and a stable hotfix never outranks
+/// the next beta.
+///
+/// Threading: main-thread only.
+final class UpdateChannel: ObservableObject {
+    static let shared = UpdateChannel()
+
+    static let betaUpdatesKey = "HyprMacBetaUpdates"
+    static let betaChannel = "beta"
+    /// GitHub's latest release skips prereleases, so this is always stable
+    static let stableDownloadURL = URL(string: "https://github.com/zacharytgray/HyprMac/releases/latest/download/HyprMac.dmg")!
+
+    private let defaults: UserDefaults
+    let runningVersion: String
+    /// set by `UpdateController`, which resets Sparkle's cycle so the next
+    /// check uses the new channels
+    var onChange: (() -> Void)?
+
+    init(defaults: UserDefaults = .standard,
+         runningVersion: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") {
+        self.defaults = defaults
+        self.runningVersion = runningVersion
+    }
+
+    var isBetaBuild: Bool { Self.isBeta(runningVersion) }
+
+    /// What the user chose, else on for a beta build and off for a final.
+    var getsBetaUpdates: Bool {
+        get { defaults.object(forKey: Self.betaUpdatesKey) as? Bool ?? isBetaBuild }
+        set {
+            objectWillChange.send()
+            defaults.set(newValue, forKey: Self.betaUpdatesKey)
+            hyprLog(.notice, .lifecycle, "update: beta updates \(newValue ? "on" : "off")")
+            onChange?()
+        }
+    }
+
+    /// Sparkle always adds the default channel, where stable items sit.
+    var allowedChannels: Set<String> {
+        getsBetaUpdates ? [Self.betaChannel] : []
+    }
+
+    /// Someone running a beta chose betas by installing one, from the beta
+    /// cask or a prerelease. Writing it down keeps them on the beta channel
+    /// after the final arrives. A choice already made stays.
+    func adoptBetaBuild() {
+        guard isBetaBuild, defaults.object(forKey: Self.betaUpdatesKey) == nil else { return }
+        defaults.set(true, forKey: Self.betaUpdatesKey)
+    }
+
+    /// Sparkle never goes back a version. Turn betas off, so the copy
+    /// downloaded here doesn't move on to the next beta, and fetch the
+    /// latest stable DMG in the browser.
+    func downloadStable(open: (URL) -> Void = { NSWorkspace.shared.open($0) }) {
+        getsBetaUpdates = false
+        open(Self.stableDownloadURL)
+    }
+
+    // MARK: versions
+
+    /// "0.30.0-beta.1" and nothing looser.
+    static func isBeta(_ version: String) -> Bool {
+        parse(version)?.beta != nil
+    }
+
+    /// "0.30.0" for every beta of 0.30.0 and for the final. What's New
+    /// shows once per base version.
+    static func baseVersion(_ version: String) -> String {
+        guard let range = version.range(of: "-beta.") else { return version }
+        return String(version[..<range.lowerBound])
+    }
+
+    /// major·1,000,000 + minor·10,000 + patch·100 + stage, where stage is
+    /// the beta number (1–98) or 99 for a final. nil for anything else.
+    static func buildNumber(for version: String) -> Int? {
+        guard let v = parse(version) else { return nil }
+        return v.major * 1_000_000 + v.minor * 10_000 + v.patch * 100 + (v.beta ?? 99)
+    }
+
+    private static func parse(_ version: String) -> (major: Int, minor: Int, patch: Int, beta: Int?)? {
+        // digits only, no leading zeros, as release.sh accepts
+        func number(_ text: Substring) -> Int? {
+            guard !text.isEmpty, text.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  let value = Int(text), String(value) == text else { return nil }
+            return value
+        }
+        let halves = version.components(separatedBy: "-beta.")
+        guard halves.count <= 2 else { return nil }
+        let parts = halves[0].split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, let major = number(parts[0]), let minor = number(parts[1]),
+              let patch = number(parts[2]), minor < 100, patch < 100 else { return nil }
+        guard halves.count == 2 else { return (major, minor, patch, nil) }
+        guard let beta = number(Substring(halves[1])), (1...98).contains(beta) else { return nil }
+        return (major, minor, patch, beta)
+    }
+}
+
 // MARK: - update rows
 
 /// Text and state for the update rows in the menu and the Settings
@@ -40,9 +146,11 @@ enum UpdatePresentation {
         let enabled: Bool
     }
 
-    /// the version under the logo, with the build when it adds something
+    /// the version under the logo, with the build when it adds something.
+    /// a build worked out from the version adds nothing
     static func versionLabel(version: String, build: String?) -> String {
-        guard let build, !build.isEmpty, build != version else { return "v\(version)" }
+        guard let build, !build.isEmpty, build != version,
+              build != UpdateChannel.buildNumber(for: version).map(String.init) else { return "v\(version)" }
         return "v\(version) (\(build))"
     }
 
