@@ -63,17 +63,30 @@ final class ExperimentalFeatureTests: XCTestCase {
         XCTAssertEqual(flag.tag, "New in 0.30")
     }
 
-    // with no flags the card hides and search doesn't point at it
+    // no flags: the card hides and search doesn't point at it
     func testAnEmptyRegistryHidesTheCard() {
         XCTAssertTrue(SettingsSearchIndex.experimentalEntries([]).isEmpty)
     }
 
-    func testTheRegistryHasSwapAcrossMonitors() {
-        XCTAssertEqual(ExperimentalFeature.all.map(\.id), ["swapAcrossMonitors"])
+    // the registered flags show on the card and in search
+    func testTheRegistryFeedsTheCardAndSearch() {
+        XCTAssertTrue(ExperimentalFeature.all.contains(.returnToLeftWindow))
+        XCTAssertTrue(ExperimentalFeature.all.contains(.swapAcrossMonitors))
         XCTAssertEqual(ExperimentalSettings.shared.features, ExperimentalFeature.all)
-        XCTAssertEqual(ExperimentalFeature.swapAcrossMonitors.defaultsKey, "HyprMacExperimental.swapAcrossMonitors")
         XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.title == "Experimental" })
+        XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.title == "Return to the window you left" })
         XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.title == "Swap across monitors" })
+    }
+
+    // the id is part of the stored key: never rename it once shipped
+    func testReturnToLeftWindowKeepsItsKey() {
+        XCTAssertEqual(ExperimentalFeature.returnToLeftWindow.defaultsKey,
+                       "HyprMacExperimental.returnToLeftWindow")
+    }
+
+    func testSwapAcrossMonitorsKeepsItsKeyAndIcon() {
+        XCTAssertEqual(ExperimentalFeature.swapAcrossMonitors.defaultsKey,
+                       "HyprMacExperimental.swapAcrossMonitors")
         XCTAssertNotNil(NSImage(systemSymbolName: ExperimentalFeature.swapAcrossMonitors.icon,
                                 accessibilityDescription: nil))
     }
