@@ -1601,8 +1601,10 @@ new-window watch pid=1159 (windowCreated): nothing admitted after 3 retries, 231
 windows, `unknown on screen` the ones discovery does not know (40 pt or
 larger), and `unreadable` those the walk could not read. `CG` above `AX`
 with the window in `unknown` means AX did not list or answer for it. A
-window that stays in `unknown` after the retries and also has an `AX filter
-dropped` line was rejected on purpose. The last line ends `ax retry still
+window the walk's filter dropped is left out of `unknown`, unless its role
+read did not answer. A window a watch gave up on is no evidence for the
+next watch while it stays on screen, so a later create from the same app
+gets its blind retry and then `nothing unknown on screen`. The last line ends `ax retry still
 due for [4628]` instead of `left to the reconcile` when the walk's own quick
 looks at an unbound or unreadable window are not done yet. A create whose window a focus poll
 already admitted ends with a `.debug` `nothing unknown on screen` line

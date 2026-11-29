@@ -268,7 +268,11 @@ These types decompose what would otherwise be a monolithic
   or main-window event that showed an unseen window) until a poll admits a
   window of that app. A poll that misses asks for another at 0.3, 0.6 and
   1.2 s. The first retry after a create is blind; later ones need an
-  on-screen layer-0 window of the app that discovery does not know. A
+  on-screen layer-0 window of the app that discovery does not know. Two
+  kinds of window are not that evidence: one the last walk read and its
+  filter dropped (`AccessibilityManager.filteredWindowIDs`; a role read the
+  app did not answer is no filter answer and stays unknown), and one an
+  earlier watch gave up on, while it stays on screen. A
   focus or main-window event on an already known window polls only when the
   app has such a window that no poll has walked past yet, so a window
   discovery rejects costs one poll, not one per focus change.

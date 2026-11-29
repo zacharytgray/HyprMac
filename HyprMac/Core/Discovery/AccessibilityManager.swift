@@ -68,6 +68,11 @@ class AccessibilityManager {
     /// hold discovery took in an earlier poll: a window in it is readable
     /// and on screen, whatever that poll said.
     private(set) var readWindowIDs: Set<CGWindowID> = []
+    /// Windows the last `getAllWindows` walk read and the filter kept out:
+    /// a tooltip, a dropdown, a browser's hover card. AX listed them and
+    /// the filter answered, so they are not windows discovery has yet to
+    /// see, and no follow-up poll waits for them.
+    private(set) var filteredWindowIDs: Set<CGWindowID> = []
 
     /// Messaging timeout for the discovery walk. The process-wide default is
     /// one second, which is what one stalled app costs the main thread per
@@ -197,13 +202,14 @@ class AccessibilityManager {
     /// description, identifier, title and CG layer for context. Each pass
     /// pays one `_AXUIElementGetWindow` call per dropped window for the key;
     /// the rest is read only the first time.
+    /// Returns the window's id when it has one, logged or not.
     private func logDropOnce(_ element: AXUIElement, pid: pid_t, bundle: String,
                              role: String?, subrole: String?, isModal: Bool,
                              reason: WindowAdmissionFilter.DropReason,
-                             cgEntries: [CGWindowInfo]) {
+                             cgEntries: [CGWindowInfo]) -> CGWindowID? {
         let wid = windowID(for: element)
         let key = wid.map { "\($0)" } ?? "\(pid):\(role ?? "nil"):\(subrole ?? "nil")"
-        guard loggedDrops.insert(key).inserted else { return }
+        guard loggedDrops.insert(key).inserted else { return wid }
         let title = stringAttribute(element, kAXTitleAttribute).map { String($0.prefix(80)) } ?? ""
         let roleDescription = stringAttribute(element, kAXRoleDescriptionAttribute) ?? "nil"
         let identifier = stringAttribute(element, kAXIdentifierAttribute) ?? "nil"
@@ -216,6 +222,7 @@ class AccessibilityManager {
                 + "bundle=\(bundle) reason=\(reason.rawValue) role=\(role ?? "nil") "
                 + "subrole=\(subroleText ?? "nil") roleDesc=\(roleDescription) ident=\(identifier) "
                 + "modal=\(modal) title='\(title)' frame=\(Self.text(axFrame(for: element))) cg=\(cgText)")
+        return wid
     }
 
     /// Log a Quick Look panel's verdict when it changes: on the first pass
@@ -395,6 +402,14 @@ class AccessibilityManager {
         }
     }
 
+    /// Whether a drop is the filter's answer. A role read the app did not
+    /// answer is classified `.role` too, but the filter never saw that
+    /// window: a busy app's real new window can look like this, so it
+    /// still counts as unknown and keeps its follow-up retries.
+    static func isFilterAnswer(_ reason: WindowAdmissionFilter.DropReason, roleError: AXError) -> Bool {
+        !(reason == .role && isUnanswered(roleError))
+    }
+
     /// The on-screen windows the walk holds for an app whose window list
     /// answered but some of whose listed elements did not: a role that did
     /// not read, or a window whose id and frame both failed. Such an element
@@ -413,6 +428,7 @@ class AccessibilityManager {
         var windows: [HyprWindow] = []
         var usedIDs: Set<CGWindowID> = []
         var unreadable: Set<CGWindowID> = []
+        var filtered: Set<CGWindowID> = []
         var unbound: Set<CGWindowID> = []
         var skipped: [String] = []
         var overBudget: [pid_t] = []
@@ -583,7 +599,8 @@ class AccessibilityManager {
                                          frame: { frame }, cg: ownCG)
                     quickLookEntries.append((element: axWin, windowID: id, frame: frame))
                 case .dropped(let reason):
-                    if reason == .role, Self.isUnanswered(roleError) {
+                    let answered = Self.isFilterAnswer(reason, roleError: roleError)
+                    if !answered {
                         unansweredElements += 1
                         unansweredErrors.append(roleError.rawValue)
                     }
@@ -591,9 +608,11 @@ class AccessibilityManager {
                         quickLookSeen.insert(id)
                         noteQuickLookVerdict(verdict, windowID: id, pid: pid, bundle: bundle,
                                              frame: { self.axFrame(for: axWin) }, cg: ownCG)
-                    } else {
-                        logDropOnce(axWin, pid: pid, bundle: bundle, role: role, subrole: subrole,
-                                    isModal: isModal, reason: reason, cgEntries: cgEntries)
+                    } else if let id = logDropOnce(axWin, pid: pid, bundle: bundle, role: role,
+                                                   subrole: subrole, isModal: isModal, reason: reason,
+                                                   cgEntries: cgEntries), answered {
+                        // a role read that timed out is no answer: leave it unknown
+                        filtered.insert(id)
                     }
                 }
             }
@@ -685,6 +704,7 @@ class AccessibilityManager {
         }
         pacing.finishWalk(skipped: overBudget, running: runningPIDs)
         unreadableWindowIDs = unreadable
+        filteredWindowIDs = filtered
         readWindowIDs = Set(windows.map(\.windowID))
         unboundWindowIDs = unbound
         lastWalkDuration = now().timeIntervalSince(walkStarted)
