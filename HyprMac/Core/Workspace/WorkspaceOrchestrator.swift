@@ -118,6 +118,8 @@ final class WorkspaceOrchestrator {
     // the dedicated-workspace move tiles the window on the user's word
     var noteManualTile: (CGWindowID) -> Void = { _ in }
     var isScratchpadWindow: (CGWindowID) -> Bool = { _ in false }
+    /// The corner brackets shown while Hypr is held. Set by WindowManager.
+    weak var focusBrackets: FocusBrackets?
 
     init(workspaceManager: WorkspaceManager,
          tilingEngine: TilingEngine,
@@ -463,6 +465,15 @@ final class WorkspaceOrchestrator {
         }
 
         noteDepartedFocus(hiding: result.toHide)
+        // the Hypr-held brackets on an outgoing window go now, with no fade.
+        // the retile and park below hold the main thread, so they would sit
+        // on the old corners over the incoming windows until the switch's
+        // focus draws them on the new pick
+        if let brackets = focusBrackets, let tracked = brackets.trackedWindowID,
+           result.toHide.contains(tracked) {
+            brackets.hide(fade: false)
+            CATransaction.flush()
+        }
 
         // the outgoing dim goes at once, so it never fades over the incoming
         // windows; theirs fades in once the switch's focus lands

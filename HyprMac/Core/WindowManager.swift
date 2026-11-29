@@ -306,6 +306,7 @@ class WindowManager {
             suppressions: suppressions,
             revalidation: minimaRevalidation
         )
+        self.workspaceOrchestrator.focusBrackets = focusBrackets
         self.workspaceOrchestrator.screenUnderCursor = { [weak self] in self?.displayManager.screenUnderCursor() ?? NSScreen.main! }
         self.workspaceOrchestrator.keepsCursorOnSwitch = { [weak self] in
             self?.config.keepCursorOnWorkspaceSwitch ?? false

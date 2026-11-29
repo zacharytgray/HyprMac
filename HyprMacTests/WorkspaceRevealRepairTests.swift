@@ -199,6 +199,53 @@ final class WorkspaceRevealRepairTests: XCTestCase {
         XCTAssertEqual(floater.storedFrame.origin, workspaceManager.hidePosition(), "parked")
     }
 
+    // Hypr held through Hypr+N: the brackets on the outgoing tile go before
+    // the retile, at once. the retile and park hold the main thread, so
+    // they sat on the old corners over the incoming windows (~240 ms on the
+    // hub, 2026-11-29) until the switch's focus drew them on the new pick
+    func testASwitchTakesTheBracketsOffTheOutgoingTileBeforeTheRetile() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["HYPRMAC_HEADLESS_TESTS"] == "1",
+                      "hostless run excludes tests that create AppKit panels")
+        let outgoing = shownWindow(id: 7350, on: visible, floating: false)
+        let incoming = shownWindow(id: 7351, on: hidden, floating: false)
+        orchestrator.allWindows = { [outgoing, incoming] }
+        let brackets = FocusBrackets()
+        brackets.primaryScreenHeight = screen.frame.height
+        orchestrator.focusBrackets = brackets
+        brackets.show(around: saved, windowID: outgoing.windowID)
+        var atRetile: Bool?
+        var atFocus: (visible: Bool, pick: CGWindowID)?
+        orchestrator.tileAllVisibleSpaces = { _ in atRetile = brackets.isVisible }
+        orchestrator.updateFocusBorder = { atFocus = (brackets.isVisible, $0.windowID) }
+
+        orchestrator.switchWorkspace(hidden)
+
+        XCTAssertEqual(atRetile, false, "gone before the retile")
+        XCTAssertEqual(atFocus?.visible, false, "nothing left on the old corners")
+        XCTAssertEqual(atFocus?.pick, incoming.windowID, "the focus step draws them on the new pick")
+    }
+
+    // brackets on a window that is not leaving (another monitor's
+    // workspace) stay where they are
+    func testASwitchLeavesBracketsOnAWindowThatIsNotLeaving() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["HYPRMAC_HEADLESS_TESTS"] == "1",
+                      "hostless run excludes tests that create AppKit panels")
+        let outgoing = shownWindow(id: 7352, on: visible, floating: false)
+        let incoming = shownWindow(id: 7353, on: hidden, floating: false)
+        orchestrator.allWindows = { [outgoing, incoming] }
+        let brackets = FocusBrackets()
+        brackets.primaryScreenHeight = screen.frame.height
+        orchestrator.focusBrackets = brackets
+        let elsewhere: CGWindowID = 7354
+        brackets.show(around: saved, windowID: elsewhere)
+        var atRetile: CGWindowID?
+        orchestrator.tileAllVisibleSpaces = { _ in atRetile = brackets.trackedWindowID }
+
+        orchestrator.switchWorkspace(hidden)
+
+        XCTAssertEqual(atRetile, elsewhere)
+    }
+
     /// a window on `workspace`, on screen, floating or tiled
     private func shownWindow(id: CGWindowID, on workspace: Int, floating: Bool) -> RevealWindow {
         let window = RevealWindow(id: id, frame: saved)
