@@ -1077,8 +1077,9 @@ final class ActionDispatcher {
             DirectionalGeometry.frame(for: $0.windowID, intended: intended, actual: $0.frame)
         }
         guard let target = accessibility.windowInDirection(direction, from: focused, among: windows, frameFor: frameFor) else {
-            // the scratchpad layer is one screen's tree: its edge stays a wall
-            if layer == nil {
+            // the scratchpad layer is one screen's tree: its edge stays a wall.
+            // with the switch off, every edge is a wall, as before 0.30
+            if layer == nil, ExperimentalSettings.shared.isOn(.swapAcrossMonitors) {
                 swapAcrossMonitorEdge(direction, focused: focused, workspace: workspace, screen: screen,
                                       frameFor: frameFor)
             }
@@ -1115,6 +1116,8 @@ final class ActionDispatcher {
     /// the other's slot and workspace. Nothing happens when there is no
     /// monitor that way or its visible workspace has no tiled window: the
     /// edge acts as it did before, and Hypr+Ctrl+arrow moves into an empty one.
+    /// Behind the Swap across monitors switch. The engine ends a Hypr+F
+    /// maximize on the screen the window arrives on.
     private func swapAcrossMonitorEdge(_ direction: Direction, focused: HyprWindow,
                                        workspace: Int, screen: NSScreen,
                                        frameFor: (HyprWindow) -> CGRect?) {
@@ -1123,8 +1126,12 @@ final class ActionDispatcher {
             from: screen.frame, direction: direction, among: enabled.map(\.frame)) else { return }
         let otherScreen = enabled[index]
         let otherWorkspace = workspaceManager.workspaceForScreen(otherScreen)
+        // only that screen's tree: a window not admitted yet would fail the
+        // fit check and shake the focused window, when nothing should happen
+        let members = Set(tilingEngine.windowIDs(inTreeForWorkspace: otherWorkspace, screen: otherScreen))
         let windows = accessibility.getAllWindows().filter { w in
-            !stateCache.floatingWindowIDs.contains(w.windowID)
+            members.contains(w.windowID)
+                && !stateCache.floatingWindowIDs.contains(w.windowID)
                 && workspaceManager.isWindowVisible(w.windowID)
                 && displayManager.screen(for: w) == otherScreen
         }

@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 import Combine
 @testable import HyprMac
@@ -62,12 +63,28 @@ final class ExperimentalFeatureTests: XCTestCase {
         XCTAssertEqual(flag.tag, "New in 0.30")
     }
 
-    // no flags yet: the card hides and search doesn't point at it
-    func testRegistryStartsEmpty() throws {
-        XCTAssertTrue(ExperimentalFeature.all.isEmpty)
-        XCTAssertTrue(ExperimentalSettings.shared.features.isEmpty)
+    // with no flags the card hides and search doesn't point at it
+    func testAnEmptyRegistryHidesTheCard() {
         XCTAssertTrue(SettingsSearchIndex.experimentalEntries([]).isEmpty)
-        XCTAssertFalse(SettingsSearchIndex.entries.contains { $0.title == "Experimental" })
+    }
+
+    func testTheRegistryHasSwapAcrossMonitors() {
+        XCTAssertEqual(ExperimentalFeature.all.map(\.id), ["swapAcrossMonitors"])
+        XCTAssertEqual(ExperimentalSettings.shared.features, ExperimentalFeature.all)
+        XCTAssertEqual(ExperimentalFeature.swapAcrossMonitors.defaultsKey, "HyprMacExperimental.swapAcrossMonitors")
+        XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.title == "Experimental" })
+        XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.title == "Swap across monitors" })
+        XCTAssertNotNil(NSImage(systemSymbolName: ExperimentalFeature.swapAcrossMonitors.icon,
+                                accessibilityDescription: nil))
+    }
+
+    // on in the beta that brings it, off in the 0.30 stable: the edge stays a wall
+    func testSwapAcrossMonitorsFollowsTheBuild() throws {
+        let feature = ExperimentalFeature.swapAcrossMonitors
+        let (beta, defaults) = try settings("0.30.0-beta.1", features: [feature])
+        XCTAssertTrue(beta.isOn(feature))
+        let stable = ExperimentalSettings(features: [feature], defaults: defaults, runningVersion: "0.30.0")
+        XCTAssertFalse(stable.isOn(feature))
     }
 
     func testEveryRegisteredFlagIsWellFormed() {

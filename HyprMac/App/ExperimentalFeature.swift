@@ -21,9 +21,15 @@ struct ExperimentalFeature: Identifiable, Equatable {
     /// "New in 0.30" on the card row
     var tag: String { "New in " + introducedIn }
 
-    /// Every switch. The card and the checks both read this list. Empty
-    /// until the first gated change merges (#116, #118).
-    static let all: [ExperimentalFeature] = []
+    /// Every switch. The card and the checks both read this list.
+    static let all: [ExperimentalFeature] = [.swapAcrossMonitors]
+
+    /// Hypr+Shift+arrow at a screen's edge swaps with the next monitor's
+    /// nearest tile (#118). Off, the edge stays a wall.
+    static let swapAcrossMonitors = ExperimentalFeature(
+        id: "swapAcrossMonitors", title: "Swap across monitors",
+        summary: "At a screen's edge, Hypr+Shift+arrow swaps the window with the nearest one on the next monitor.",
+        icon: "rectangle.2.swap", introducedIn: "0.30")
 }
 
 /// The switches' stored state. A per-Mac preference in UserDefaults, not a

@@ -162,7 +162,12 @@ their shape. The fit check judges both screens, both are laid out in one
 generation, and a refusal on either restores both trees and puts both
 windows back, with the shake rule above. With no monitor that way, no tiled
 window on its visible workspace, or the scratchpad layer up, the key does
-nothing, as before.
+nothing, as before. The target is picked only from that screen's tree, so a
+window not admitted yet is never picked. Each arriving window ends a Hypr+F
+maximize on its new screen, as a newcomer does; a refusal that restores the
+trees brings the maximize back. It sits behind the "Swap across monitors"
+switch in Settings → Advanced → Experimental (`swapAcrossMonitors`). Off, every
+screen edge is a wall, as before.
 
 ## Ratio memory
 
@@ -1612,8 +1617,8 @@ ending the maximize puts every window back in its slot with its ratios intact.
   A tile closing under it keeps it too.
 - **Ending it.** Pressing the chord again. Focus reaching a tile under it
   (`endMaximizeIfFocusLeft`). A drag or resize of it, checked on mouse up with the
-  drift tolerances. A newcomer in the tree, the window leaving the tree, or the
-  window being left alone in it. Any action in `ActionPolicy.endsMaximize`, which
+  drift tolerances. A newcomer in the tree, a window swapped in from another
+  screen, the window leaving the tree, or the window being left alone in it. Any action in `ActionPolicy.endsMaximize`, which
   ends it first and then runs on the restored layout. A pause, a stop or a display change.
 - **Other readers.** Tiles under it leave `tiledPositions`, so hover and click
   hit-tests only find the maximized window. Their intended rects stay, and
