@@ -287,7 +287,12 @@ These types decompose what would otherwise be a monolithic
   `attachToRunningApps` / `attach(pid:)`; window-level ones attach lazily
   via `ensureWindowSubscriptions(for:)` after each discovery pass. Each
   refused registration is retried on its own on later polls, up to five
-  tries, and running out logs at notice. Same
+  tries, and running out logs at notice. The app element gets the walk's
+  0.25 s messaging timeout, so an app still launching costs a quarter
+  second per pass, not five full timeouts. A pass stops at the first add
+  the app leaves unanswered; the names it did not ask keep their tries, and
+  polls leave that app alone for a second. Retries ask in
+  `appNotifications` order, window-created first (#119). Same
   architecture as yabai / AeroSpace.
 - **`WindowDiscoveryService`** runs the diff between the previous and
   current AX snapshot. Owns the lifecycle/classification cache
