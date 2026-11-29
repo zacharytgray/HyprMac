@@ -31,8 +31,17 @@ struct ExperimentalFeature: Identifiable, Equatable {
         icon: "arrow.uturn.backward",
         introducedIn: "0.30")
 
+    /// Hypr+Shift+arrow at a screen's edge swaps with the next monitor's
+    /// nearest tile. Off, the edge stays a wall. #118
+    static let swapAcrossMonitors = ExperimentalFeature(
+        id: "swapAcrossMonitors",
+        title: "Swap across monitors",
+        summary: "At a screen's edge, Hypr+Shift+arrow swaps the window with the nearest one on the next monitor.",
+        icon: "rectangle.2.swap",
+        introducedIn: "0.30")
+
     /// Every switch. The card and the checks both read this list.
-    static let all: [ExperimentalFeature] = [returnToLeftWindow]
+    static let all: [ExperimentalFeature] = [returnToLeftWindow, swapAcrossMonitors]
 }
 
 /// The switches' stored state. A per-Mac preference in UserDefaults, not a
