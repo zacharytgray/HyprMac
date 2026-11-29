@@ -3,15 +3,40 @@ import XCTest
 import Carbon
 
 final class WelcomeContentTests: XCTestCase {
-    func testWhatsNewDescribesOnlyThe0290Changes() {
-        let features = WhatsNewFeatures.current
+    func testWhatsNewDescribesOnlyThe0291Changes() {
+        let features = WhatsNewFeatures.features(updatesManagedExternally: false)
 
-        XCTAssertEqual(features.map(\.title), ["Floating Windows Stay in Front", "Resize From the Gap", "Cleaner Dim on Switch", "Pop-Ups Stay Open", "Floaters Come Back in Front", "Full Screen Stays Put", "Outlines Leave With Their Windows", "Caps Lock on Every Keyboard"])
-        XCTAssertEqual(features.compactMap(\.credit), ["dex157", "dex157", "kenmencher"])
-        // only the top row has a button: Turn On for floaters in front
+        XCTAssertEqual(features.map(\.title), ["A Beta Channel"])
+        XCTAssertEqual(features.compactMap(\.credit), [])
+        // one button: Turn On for beta updates
         XCTAssertEqual(features.compactMap { $0.action?.title }, ["Turn On"])
-        XCTAssertTrue(features[0].description.contains("Screen Recording"))
+        XCTAssertTrue(features[0].description.contains("stable"))
+        // Nix and other managers never get the switch
+        let managed = WhatsNewFeatures.features(updatesManagedExternally: true)
+        XCTAssertEqual(managed.map(\.title), ["A Beta Channel"])
+        XCTAssertNil(managed[0].action)
+        XCTAssertTrue(managed[0].description.contains("hyprmac@beta"))
+        XCTAssertTrue(managed[0].description.contains("hyprmac-beta"))
         XCTAssertEqual(WelcomeContent.productURL.absoluteString, "https://hyprmac.app/")
+    }
+
+    // Turn On flips Get beta updates, which resets the updater's cycle
+    func testTurnOnGetsBetaUpdates() throws {
+        let suite = "WelcomeContentTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let channel = UpdateChannel(defaults: defaults, runningVersion: "0.29.1")
+        var resets = 0
+        channel.onChange = { resets += 1 }
+        let action = WhatsNewFeatures.getBetaUpdates(channel: channel)
+        XCTAssertFalse(action.isDone())
+        action.perform()
+        XCTAssertTrue(channel.getsBetaUpdates)
+        XCTAssertEqual(channel.allowedChannels, ["beta"])
+        XCTAssertEqual(resets, 1)
+        XCTAssertTrue(action.isDone())
+        XCTAssertEqual(action.doneTitle, "On")
+        XCTAssertNotNil(action.doneDetail)
     }
 
     // Turn On flips the switch, which asks macOS for Screen Recording, and
