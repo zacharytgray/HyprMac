@@ -72,6 +72,13 @@ A beta starts from a clean `next` checkout at exactly `origin/next`. Either
 way there must be no local or remote `v<version>` tag and no GitHub Release
 for that version.
 
+Before a beta builds or pushes anything, `beta_preflight` checks what its
+last step needs. `origin/next` must exist and match the checkout. `origin/main`
+must have `docs/appcast.xml`, a channel-aware `Casks/hyprmac.rb` (with
+`conflicts_with cask: "hyprmac@beta"`) and the beta channel code. The tap must
+clone and accept a dry-run push. It lists every gap and stops. So the stable
+release with the beta switch has to be on `main` before the first beta.
+
 ```sh
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 export DEVELOPMENT_TEAM=WYY8494SWG

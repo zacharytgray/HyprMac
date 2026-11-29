@@ -17,7 +17,51 @@ base_version_of() {
     echo "${1%%-beta.*}"
 }
 
-# test-release-pipeline.sh sources this file for the two helpers above
+# a beta tags next, then writes its feed item and beta cask on main and
+# pushes the tap. check all of that before anything is built or pushed:
+# beta_preflight <main ref> <next ref> <head commit> <tap url>
+beta_preflight() {
+    local main_ref=$1 next_ref=$2 head=$3 tap_url=$4 cask tap problem
+    local problems=()
+    if ! git rev-parse -q --verify "$next_ref^{commit}" >/dev/null; then
+        problems+=("$next_ref doesn't exist. Push next first.")
+    elif [[ "$(git rev-parse "$next_ref^{commit}")" != "$head" ]]; then
+        problems+=("this checkout is not at $next_ref. Push or pull next so they match.")
+    fi
+    if ! git rev-parse -q --verify "$main_ref^{commit}" >/dev/null; then
+        problems+=("$main_ref doesn't exist.")
+    else
+        if ! git cat-file -e "$main_ref:docs/appcast.xml" 2>/dev/null; then
+            problems+=("$main_ref has no docs/appcast.xml for the beta's feed item.")
+        fi
+        if ! cask=$(git show "$main_ref:Casks/hyprmac.rb" 2>/dev/null); then
+            problems+=("$main_ref has no Casks/hyprmac.rb to make the beta cask from.")
+        elif ! grep -q '^cask "hyprmac" do$' <<<"$cask" \
+            || ! grep -qF 'conflicts_with cask: "hyprmac@beta"' <<<"$cask" \
+            || ! grep -qF 'releases/download/v#{version}/HyprMac.dmg"' <<<"$cask"; then
+            problems+=("$main_ref's Casks/hyprmac.rb isn't channel-aware (no conflicts_with cask: \"hyprmac@beta\"). Release the stable with the beta switch from main first.")
+        fi
+        if ! git show "$main_ref:HyprMac/App/UpdateState.swift" 2>/dev/null | grep -qF 'static let betaChannel = "beta"' \
+            || ! git show "$main_ref:HyprMac/App/UpdateController.swift" 2>/dev/null | grep -qF 'func allowedChannels(for updater: SPUUpdater)'; then
+            problems+=("$main_ref doesn't have the beta channel code. Release the stable with the beta switch from main first.")
+        fi
+    fi
+    # a dry-run push asks the tap for push access without changing it
+    tap=$(mktemp -d "${TMPDIR:-/tmp}/homebrew-hyprmac-check.XXXXXX")
+    if ! git clone -q --depth 1 "$tap_url" "$tap/tap" >/dev/null 2>&1; then
+        problems+=("the Homebrew tap $tap_url can't be cloned.")
+    elif ! git -C "$tap/tap" push -q --dry-run origin HEAD:main >/dev/null 2>&1; then
+        problems+=("the Homebrew tap $tap_url won't take a push from here.")
+    fi
+    rm -rf "$tap"
+    if [[ ${#problems[@]} -gt 0 ]]; then
+        echo "ERROR: this beta can't be released yet:" >&2
+        for problem in "${problems[@]}"; do echo "  - $problem" >&2; done
+        return 1
+    fi
+}
+
+# test-release-pipeline.sh sources this file for the helpers above
 [[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -45,6 +89,7 @@ BUILD_DIR="$PROJECT_DIR/build"
 DIST_DIR="$PROJECT_DIR/dist"
 APP_PATH="$BUILD_DIR/Build/Products/Release/$APP_NAME.app"
 REPO="zacharytgray/HyprMac"
+TAP_URL="https://github.com/zacharytgray/homebrew-hyprmac.git"
 SPARKLE_BIN="$BUILD_DIR/SourcePackages/artifacts/sparkle/Sparkle/bin"
 SPARKLE_FRAMEWORK="$BUILD_DIR/SourcePackages/artifacts/sparkle/Sparkle/Sparkle.xcframework"
 NEW_VERSION="${POSITIONAL[0]}"
@@ -97,6 +142,9 @@ if [[ -n "$(git status --porcelain)" || "$(git branch --show-current)" != "$BRAN
     exit 1
 fi
 git fetch --prune origin
+if [[ "$CHANNEL" == beta ]]; then
+    beta_preflight origin/main origin/next "$SOURCE_COMMIT" "$TAP_URL" || exit 1
+fi
 if [[ "$SOURCE_COMMIT" != "$(git rev-parse "origin/$BRANCH")" ]]; then
     echo "ERROR: origin/$BRANCH moved or this checkout is not at origin/$BRANCH." >&2
     exit 1
@@ -341,7 +389,7 @@ gh release create "v$NEW_VERSION" "$STABLE_DMG_PATH" --repo "$REPO" "${RELEASE_F
 
 echo "[8/8] Updating the feed on main and the Homebrew tap"
 TEMP_TAP=$(mktemp -d "${TMPDIR:-/tmp}/homebrew-hyprmac.XXXXXX")
-git clone --depth 1 "https://github.com/zacharytgray/homebrew-hyprmac.git" "$TEMP_TAP"
+git clone --depth 1 "$TAP_URL" "$TEMP_TAP"
 if [[ "$CHANNEL" == stable ]]; then
     cp Casks/hyprmac.rb "$TEMP_TAP/Casks/hyprmac.rb"
     git -C "$TEMP_TAP" add Casks/hyprmac.rb
