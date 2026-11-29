@@ -478,10 +478,15 @@ comes back.
 
 The switch focuses, in order: the window the caller asked for
 (`preferredWindowID`), the floater that had focus when that workspace was
-last left (`departedFocusedFloater`), the maximized tile, the first tile, then
-any window. The floater comes back in front, the way the user left it. A tile
-focused when the workspace was left clears that entry, so the floaters tuck
-behind it as usual. A floater whose reveal kept its saved frame (its app could
+last left (`departedFocusedFloater`), the maximized tile, the tile that had
+focus when it was left (`departedFocusedTile`), the first tile, then any
+window. The floater comes back in front, the way the user left it. A tile
+focused when the workspace was left clears the floater's entry, so the
+floaters tuck behind it as usual. The departed tile counts only with the
+Experimental switch "Return to the window you left" on
+(`ExperimentalFeature.returnToLeftWindow`); off, the first tile wins, as
+before. The same switch makes a press for a workspace already showing keep
+the window that has focus there, ahead of the first tile. A floater whose reveal kept its saved frame (its app could
 not say whether it is in full screen) is still parked, so the switch skips it
 and takes the usual pick. `stop()` puts such a floater back on its saved frame
 (`WorkspaceManager.pendingRevealFloaters`), the same as a window on a hidden

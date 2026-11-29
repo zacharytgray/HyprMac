@@ -62,12 +62,23 @@ final class ExperimentalFeatureTests: XCTestCase {
         XCTAssertEqual(flag.tag, "New in 0.30")
     }
 
-    // no flags yet: the card hides and search doesn't point at it
-    func testRegistryStartsEmpty() throws {
-        XCTAssertTrue(ExperimentalFeature.all.isEmpty)
-        XCTAssertTrue(ExperimentalSettings.shared.features.isEmpty)
+    // no flags: the card hides and search doesn't point at it
+    func testAnEmptyRegistryHidesTheCard() {
         XCTAssertTrue(SettingsSearchIndex.experimentalEntries([]).isEmpty)
-        XCTAssertFalse(SettingsSearchIndex.entries.contains { $0.title == "Experimental" })
+    }
+
+    // the registered flags show on the card and in search
+    func testTheRegistryFeedsTheCardAndSearch() {
+        XCTAssertTrue(ExperimentalFeature.all.contains(.returnToLeftWindow))
+        XCTAssertEqual(ExperimentalSettings.shared.features, ExperimentalFeature.all)
+        XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.title == "Experimental" })
+        XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.title == "Return to the window you left" })
+    }
+
+    // the id is part of the stored key: never rename it once shipped
+    func testReturnToLeftWindowKeepsItsKey() {
+        XCTAssertEqual(ExperimentalFeature.returnToLeftWindow.defaultsKey,
+                       "HyprMacExperimental.returnToLeftWindow")
     }
 
     func testEveryRegisteredFlagIsWellFormed() {

@@ -65,6 +65,9 @@ final class WorkspaceRevealRepairTests: XCTestCase {
             dimmingOverlay: DimmingOverlay(), suppressions: suppressions,
             revalidation: MinimaRevalidation())
         orchestrator.screenUnderCursor = { [unowned self] in self.screen }
+        // "Return to the window you left" off, as in the first stable; the
+        // tests for it turn it on
+        orchestrator.returnsToLeftWindow = { false }
         orchestrator.onRevealMissed = { [unowned self] in self.revealMissed += 1 }
         orchestrator.onFloatersRevealed = { [unowned self] in self.marked.append($0.map(\.windowID)) }
         orchestrator.scheduleRevealRetry = { [unowned self] _, retry in self.retries.append(retry) }
@@ -277,6 +280,7 @@ final class WorkspaceRevealRepairTests: XCTestCase {
     // the user left this workspace with the second tile focused. coming
     // back focuses that tile again, not the first one in the walk
     func testComingBackFocusesTheTileThatHadFocusWhenTheWorkspaceWasLeft() {
+        orchestrator.returnsToLeftWindow = { true }
         let first = shownWindow(id: 7340, on: visible, floating: false)
         let second = shownWindow(id: 7341, on: visible, floating: false)
         orchestrator.allWindows = { [first, second] }
@@ -289,9 +293,24 @@ final class WorkspaceRevealRepairTests: XCTestCase {
         XCTAssertTrue(orchestrator.departedFocusedTile.isEmpty, "used once")
     }
 
+    // switch off: the return takes the first tile, as before
+    func testWithTheSwitchOffComingBackFocusesTheFirstTile() {
+        let first = shownWindow(id: 7344, on: visible, floating: false)
+        let second = shownWindow(id: 7345, on: visible, floating: false)
+        orchestrator.allWindows = { [first, second] }
+        focus.recordFocus(second.windowID, reason: "test")
+
+        orchestrator.switchWorkspace(hidden)
+        orchestrator.switchWorkspace(visible)
+
+        XCTAssertEqual(focus.lastFocusedID, first.windowID)
+        XCTAssertTrue(orchestrator.departedFocusedTile.isEmpty, "used once, so turning the switch on later can't pick a stale tile")
+    }
+
     // pressing the key for the workspace already showing keeps focus on
     // the window that has it, not the first tile
     func testSwitchingToTheWorkspaceAlreadyShowingKeepsTheFocusedTile() {
+        orchestrator.returnsToLeftWindow = { true }
         let first = shownWindow(id: 7342, on: visible, floating: false)
         let second = shownWindow(id: 7343, on: visible, floating: false)
         orchestrator.allWindows = { [first, second] }
@@ -301,6 +320,19 @@ final class WorkspaceRevealRepairTests: XCTestCase {
 
         XCTAssertEqual(focus.lastFocusedID, second.windowID)
     }
+
+    // switch off: the press focuses the first tile, as before
+    func testWithTheSwitchOffSwitchingToTheWorkspaceAlreadyShowingFocusesTheFirstTile() {
+        let first = shownWindow(id: 7346, on: visible, floating: false)
+        let second = shownWindow(id: 7347, on: visible, floating: false)
+        orchestrator.allWindows = { [first, second] }
+        focus.recordFocus(second.windowID, reason: "test")
+
+        orchestrator.switchWorkspace(visible)
+
+        XCTAssertEqual(focus.lastFocusedID, first.windowID)
+    }
+
 
     // the floater's reveal kept its saved frame (its app could not say
     // whether it is in full screen), so it is still parked: the return must

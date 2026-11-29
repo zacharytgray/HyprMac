@@ -21,9 +21,18 @@ struct ExperimentalFeature: Identifiable, Equatable {
     /// "New in 0.30" on the card row
     var tag: String { "New in " + introducedIn }
 
-    /// Every switch. The card and the checks both read this list. Empty
-    /// until the first gated change merges (#116, #118).
-    static let all: [ExperimentalFeature] = []
+    /// Coming back to a workspace focuses the tile you left there, and
+    /// pressing the key for the workspace you're on keeps focus where it is.
+    /// Off, a switch focuses the first tile. #116
+    static let returnToLeftWindow = ExperimentalFeature(
+        id: "returnToLeftWindow",
+        title: "Return to the window you left",
+        summary: "Coming back to a workspace focuses the window you left there, not the first one.",
+        icon: "arrow.uturn.backward",
+        introducedIn: "0.30")
+
+    /// Every switch. The card and the checks both read this list.
+    static let all: [ExperimentalFeature] = [returnToLeftWindow]
 }
 
 /// The switches' stored state. A per-Mac preference in UserDefaults, not a
