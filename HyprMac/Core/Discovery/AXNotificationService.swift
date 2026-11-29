@@ -126,11 +126,20 @@ struct AppSubscriptionRetry {
         return tries == Self.maxAttempts
     }
 
-    /// the names still owed a try, in a stable order
-    var due: [String] { attempts.filter { $0.value < Self.maxAttempts }.keys.sorted() }
+    /// the names still owed a try, in `appNotifications` order. a pass stops
+    /// at the first add the app leaves unanswered, so window-created, the one
+    /// that matters most, goes first
+    var due: [String] { Self.inAddOrder(attempts.filter { $0.value < Self.maxAttempts }.keys) }
 
     /// names that ran out of tries
-    var gaveUp: [String] { attempts.filter { $0.value >= Self.maxAttempts }.keys.sorted() }
+    var gaveUp: [String] { Self.inAddOrder(attempts.filter { $0.value >= Self.maxAttempts }.keys) }
+
+    /// `appNotifications` order, then any other name by name
+    static func inAddOrder(_ names: some Sequence<String>) -> [String] {
+        let order = AXNotificationService.appNotifications
+        func rank(_ name: String) -> Int { order.firstIndex(of: name) ?? order.count }
+        return names.sorted { (rank($0), $0) < (rank($1), $1) }
+    }
 }
 
 /// Owns one `AXObserver` per regular running app and routes their AX

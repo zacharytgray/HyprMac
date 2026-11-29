@@ -194,25 +194,46 @@ final class AXNotificationServiceTests: XCTestCase {
         let results = retry.pass(names, now: 10) { asked.append($0); return .cannotComplete }
         XCTAssertEqual(asked, [names[0]])
         XCTAssertEqual(results.map(\.name), [names[0]])
-        XCTAssertEqual(retry.due, names.sorted())
+        XCTAssertEqual(retry.due, [names[2], names[0], names[1]])
 
         // it answers: the pass asks for all three and nothing is owed
         asked = []
         _ = retry.pass(retry.due, now: 12) { asked.append($0); return .success }
-        XCTAssertEqual(asked, names.sorted())
+        XCTAssertEqual(asked, [names[2], names[0], names[1]])
         XCTAssertTrue(retry.due.isEmpty)
     }
 
     func testNamesNotAskedKeepTheirTries() {
+        let all = AXNotificationService.appNotifications
         var retry = AppSubscriptionRetry()
         var last = false
         for pass in 0..<AppSubscriptionRetry.maxAttempts {
-            last = retry.pass(pass == 0 ? names : retry.due, now: Double(pass) * 2) { _ in .cannotComplete }
+            last = retry.pass(pass == 0 ? all : retry.due, now: Double(pass) * 2) { _ in .cannotComplete }
                 .first?.lastTry ?? false
         }
         XCTAssertTrue(last)
-        XCTAssertEqual(retry.gaveUp, [names[0]])
-        XCTAssertEqual(retry.due, [names[1], names[2]].sorted())
+        XCTAssertEqual(retry.gaveUp, [all[0]])
+        XCTAssertEqual(retry.due, Array(all.dropFirst()))
+        XCTAssertEqual(all.dropFirst().map { retry.attempts[$0] }, Array(repeating: 0, count: all.count - 1))
+    }
+
+    /// the retry asked in name order, so window-created came third and
+    /// waited on focused-window and main-window to answer or give up
+    func testARetryAsksWindowCreatedFirst() {
+        let all = AXNotificationService.appNotifications
+        let created = kAXWindowCreatedNotification as String
+        var retry = AppSubscriptionRetry()
+        _ = retry.pass(all, now: 0) { _ in .cannotComplete }
+        XCTAssertEqual(retry.due, all)
+
+        // focused and main still time out, window-created answers
+        var asked: [String] = []
+        _ = retry.pass(retry.due, now: 2) { name in
+            asked.append(name)
+            return name == created ? .success : .cannotComplete
+        }
+        XCTAssertEqual(asked, [created, kAXFocusedWindowChangedNotification as String])
+        XCTAssertEqual(retry.due, Array(all.dropFirst()))
     }
 
     func testAnAppThatLeftAnAddUnansweredIsLeftAloneForThePause() {

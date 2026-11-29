@@ -1911,7 +1911,11 @@ The observer side retries each registration on its own. Every poll asks
 again for an app-level add an app refused, and for an observer that could
 not be created, up to five tries. A window counts as subscribed only once
 its destroy, miniaturize and deminiaturize adds all took; a failure is
-retried on later polls, up to five in a row. Running out logs once:
+retried on later polls, up to five in a row. An app-level add the app
+leaves unanswered (`-25204`) ends that pass: the names after it are not
+asked, keep their tries and wait a second, and the next pass starts with
+`AXWindowCreated`. So an attach line can end with all five still owed and
+the next poll takes them together. Running out logs once:
 
 ```
 AX observer for com.example.App pid=812 has no AXWindowCreated subscription after 5 tries (err -25204) — its new windows wait for a focus event or the reconcile poll
