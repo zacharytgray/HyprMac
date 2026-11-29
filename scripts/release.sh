@@ -1,9 +1,44 @@
 #!/bin/bash
-# full release pipeline: bump, test, sign, notarize, publish, appcast, and cask
+# full release pipeline: bump, test, sign, notarize, publish, appcast, and cask.
+# a stable release runs from main. a --beta release runs from next, and its
+# appcast item and beta cask still land on main, which the feed and nix read
 set -Eeuo pipefail
+
+# the build number comes from the version, so it sorts across both branches:
+# major*1,000,000 + minor*10,000 + patch*100 + stage, where stage is the beta
+# number (1-98) or 99 for a final. 0.29.1 is 290199, 0.30.0-beta.1 is 300001
+build_number_for() {
+    [[ "$1" =~ ^(0|[1-9][0-9]*)\.([0-9]|[1-9][0-9])\.([0-9]|[1-9][0-9])(-beta\.([1-9]|[1-8][0-9]|9[0-8]))?$ ]] || return 1
+    echo $(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 10000 + BASH_REMATCH[3] * 100 + ${BASH_REMATCH[5]:-99} ))
+}
+
+# 0.30.0 for 0.30.0-beta.2. betas share their final's What's New
+base_version_of() {
+    echo "${1%%-beta.*}"
+}
+
+# test-release-pipeline.sh sources this file for the two helpers above
+[[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_DIR"
+
+USAGE="Usage: ./scripts/release.sh [--beta | --hotfix] <version> [release-notes-file]"
+CHANNEL=stable
+HOTFIX=0
+POSITIONAL=()
+for arg in "$@"; do
+    case "$arg" in
+        --beta) CHANNEL=beta ;;
+        --hotfix) HOTFIX=1 ;;
+        -*) echo "$USAGE" >&2; exit 2 ;;
+        *) POSITIONAL+=("$arg") ;;
+    esac
+done
+if [[ ${#POSITIONAL[@]} -lt 1 || ${#POSITIONAL[@]} -gt 2 ]]; then
+    echo "$USAGE" >&2
+    exit 2
+fi
 
 APP_NAME="HyprMac"
 BUILD_DIR="$PROJECT_DIR/build"
@@ -12,8 +47,9 @@ APP_PATH="$BUILD_DIR/Build/Products/Release/$APP_NAME.app"
 REPO="zacharytgray/HyprMac"
 SPARKLE_BIN="$BUILD_DIR/SourcePackages/artifacts/sparkle/Sparkle/bin"
 SPARKLE_FRAMEWORK="$BUILD_DIR/SourcePackages/artifacts/sparkle/Sparkle/Sparkle.xcframework"
-NEW_VERSION="${1:?Usage: ./scripts/release.sh <version> [release-notes-file]}"
-RELEASE_NOTES_FILE="${2:-}"
+NEW_VERSION="${POSITIONAL[0]}"
+RELEASE_NOTES_FILE="${POSITIONAL[1]:-}"
+BASE_VERSION=$(base_version_of "$NEW_VERSION")
 DMG_NAME="$APP_NAME-$NEW_VERSION.dmg"
 DMG_PATH="$DIST_DIR/$DMG_NAME"
 # the release uploads only this stable-named copy, so /releases/latest/download
@@ -23,8 +59,31 @@ APPCAST_DIR="$BUILD_DIR/appcast-staging"
 STABLE_DMG_NAME="$APP_NAME.dmg"
 STABLE_DMG_PATH="$APPCAST_DIR/$STABLE_DMG_NAME"
 STABLE_DMG_URL="https://github.com/$REPO/releases/download/v$NEW_VERSION/$STABLE_DMG_NAME"
+# a stable release reaches everyone over 3.5 days: sparkle's 7 groups, 12 h apart
+PHASED_ROLLOUT_INTERVAL=43200
 SOURCE_COMMIT="$(git rev-parse HEAD)"
 
+if ! NEW_BUILD=$(build_number_for "$NEW_VERSION"); then
+    echo "ERROR: version must look like 0.30.1, or 0.30.0-beta.1 with --beta (beta 1-98): $NEW_VERSION" >&2
+    exit 1
+fi
+if [[ "$CHANNEL" == beta ]]; then
+    BRANCH=next
+    if [[ "$NEW_VERSION" != *-beta.* ]]; then
+        echo "ERROR: a --beta release needs a beta version such as $NEW_VERSION-beta.1." >&2
+        exit 1
+    fi
+    if [[ "$HOTFIX" == 1 ]]; then
+        echo "ERROR: --hotfix is for stable releases; betas have no phased rollout." >&2
+        exit 1
+    fi
+else
+    BRANCH=main
+    if [[ "$NEW_VERSION" == *-beta.* ]]; then
+        echo "ERROR: $NEW_VERSION is a beta. Release it with --beta from next." >&2
+        exit 1
+    fi
+fi
 if [[ -z "${DEVELOPMENT_TEAM:-}" ]]; then
     echo "ERROR: DEVELOPMENT_TEAM not set." >&2
     exit 1
@@ -33,13 +92,13 @@ if [[ -n "$RELEASE_NOTES_FILE" && ! -s "$RELEASE_NOTES_FILE" ]]; then
     echo "ERROR: release notes file is missing or empty: $RELEASE_NOTES_FILE" >&2
     exit 1
 fi
-if [[ -n "$(git status --porcelain)" || "$(git branch --show-current)" != main ]]; then
-    echo "ERROR: release must start from a clean main checkout." >&2
+if [[ -n "$(git status --porcelain)" || "$(git branch --show-current)" != "$BRANCH" ]]; then
+    echo "ERROR: release must start from a clean $BRANCH checkout." >&2
     exit 1
 fi
 git fetch --prune origin
-if [[ "$SOURCE_COMMIT" != "$(git rev-parse origin/main)" ]]; then
-    echo "ERROR: origin/main moved or this checkout is not at origin/main." >&2
+if [[ "$SOURCE_COMMIT" != "$(git rev-parse "origin/$BRANCH")" ]]; then
+    echo "ERROR: origin/$BRANCH moved or this checkout is not at origin/$BRANCH." >&2
     exit 1
 fi
 if git rev-parse -q --verify "refs/tags/v$NEW_VERSION" >/dev/null \
@@ -51,18 +110,22 @@ if gh release view "v$NEW_VERSION" --repo "$REPO" >/dev/null 2>&1; then
     echo "ERROR: GitHub release v$NEW_VERSION already exists." >&2
     exit 1
 fi
-WHATS_NEW_TEST="testWhatsNewDescribesOnlyThe${NEW_VERSION//./}Changes"
+# a test name can't hold a dash, and betas share their final's What's New
+WHATS_NEW_TEST="testWhatsNewDescribesOnlyThe${BASE_VERSION//./}Changes"
 if ! grep -q "func $WHATS_NEW_TEST" HyprMacTests/WelcomeContentTests.swift; then
-    echo "ERROR: $WHATS_NEW_TEST not found. Update What's New for v$NEW_VERSION first." >&2
+    echo "ERROR: $WHATS_NEW_TEST not found. Update What's New for v$BASE_VERSION first." >&2
     exit 1
 fi
 
-echo "=== HyprMac Release v$NEW_VERSION ==="
+echo "=== HyprMac Release v$NEW_VERSION ($CHANNEL, from $BRANCH) ==="
 
-echo "[1/8] Bumping version to $NEW_VERSION"
-sed -i '' "s/MARKETING_VERSION: \".*\"/MARKETING_VERSION: \"$NEW_VERSION\"/" project.yml
+echo "[1/8] Bumping version to $NEW_VERSION, build $NEW_BUILD"
 OLD_BUILD=$(grep 'CURRENT_PROJECT_VERSION' project.yml | head -1 | sed 's/.*"\(.*\)".*/\1/')
-NEW_BUILD=$((OLD_BUILD + 1))
+if [[ ! "$OLD_BUILD" =~ ^[0-9]+$ ]] || (( NEW_BUILD <= OLD_BUILD )); then
+    echo "ERROR: build $NEW_BUILD for $NEW_VERSION is not above the current build $OLD_BUILD." >&2
+    exit 1
+fi
+sed -i '' "s/MARKETING_VERSION: \".*\"/MARKETING_VERSION: \"$NEW_VERSION\"/" project.yml
 sed -i '' "s/CURRENT_PROJECT_VERSION: \"$OLD_BUILD\"/CURRENT_PROJECT_VERSION: \"$NEW_BUILD\"/" project.yml
 
 echo "[2/8] Regenerating Xcode project"
@@ -184,61 +247,142 @@ if [[ ! -x "$SPARKLE_BIN/generate_appcast" ]]; then
     echo "ERROR: Sparkle generate_appcast missing at $SPARKLE_BIN" >&2
     exit 1
 fi
-cp "$PROJECT_DIR/docs/appcast.xml" "$APPCAST_DIR/appcast.xml"
+# the feed lives on main for both channels. a beta adds its item to main's copy
+git fetch --prune origin
+APPCAST_BASE=$(git rev-parse origin/main)
+git show "$APPCAST_BASE:docs/appcast.xml" >"$APPCAST_DIR/appcast.xml"
+cp "$APPCAST_DIR/appcast.xml" "$BUILD_DIR/appcast-before.xml"
+APPCAST_FLAGS=(--maximum-deltas 0)
+if [[ "$CHANNEL" == beta ]]; then
+    APPCAST_FLAGS+=(--channel beta)
+elif [[ "$HOTFIX" == 0 ]]; then
+    APPCAST_FLAGS+=(--phased-rollout-interval "$PHASED_ROLLOUT_INTERVAL")
+fi
 # no deltas: the release uploads only the dmg
-"$SPARKLE_BIN/generate_appcast" "$APPCAST_DIR" --maximum-deltas 0 \
+"$SPARKLE_BIN/generate_appcast" "$APPCAST_DIR" "${APPCAST_FLAGS[@]}" \
     --download-url-prefix "https://github.com/$REPO/releases/download/v$NEW_VERSION/"
 test -s "$APPCAST_DIR/appcast.xml"
-cp "$APPCAST_DIR/appcast.xml" "$PROJECT_DIR/docs/appcast.xml"
-grep -q "<sparkle:shortVersionString>$NEW_VERSION</sparkle:shortVersionString>" docs/appcast.xml
-grep -q "<sparkle:version>$NEW_BUILD</sparkle:version>" docs/appcast.xml
-grep -qF "enclosure url=\"$STABLE_DMG_URL\"" docs/appcast.xml
-if grep -q '\.delta"' docs/appcast.xml; then
+APPCAST="$APPCAST_DIR/appcast.xml"
+grep -q "<sparkle:shortVersionString>$NEW_VERSION</sparkle:shortVersionString>" "$APPCAST"
+grep -q "<sparkle:version>$NEW_BUILD</sparkle:version>" "$APPCAST"
+grep -qF "enclosure url=\"$STABLE_DMG_URL\"" "$APPCAST"
+if grep -q '\.delta"' "$APPCAST"; then
     echo "ERROR: appcast lists delta updates, which are not uploaded." >&2
     exit 1
 fi
-grep -q 'sparkle:edSignature="[^"]\+"' docs/appcast.xml
+grep -q 'sparkle:edSignature="[^"]\+"' "$APPCAST"
+# the new item sits on the right channel, and the other channel's items survive
+python3 -I - "$BUILD_DIR/appcast-before.xml" "$APPCAST" "$NEW_BUILD" "$CHANNEL" "$HOTFIX" "$PHASED_ROLLOUT_INTERVAL" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+before, after, build, channel, hotfix, interval = sys.argv[1:]
+S = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+def items(path):
+    found = {}
+    for item in ET.parse(path).getroot().iter("item"):
+        found[item.findtext(S + "version")] = (item.findtext(S + "channel") or "stable", item.findtext(S + "phasedRolloutInterval"))
+    return found
+old, new = items(before), items(after)
+if build not in new:
+    sys.exit(f"ERROR: appcast has no item for build {build}")
+got_channel, got_interval = new[build]
+want_interval = None if channel == "beta" or hotfix == "1" else interval
+if got_channel != channel or got_interval != want_interval:
+    sys.exit(f"ERROR: build {build} is on {got_channel} with rollout {got_interval}; wanted {channel} with {want_interval}")
+other = "stable" if channel == "beta" else "beta"
+lost = sorted(b for b, (c, _) in old.items() if c == other and b not in new)
+if lost:
+    sys.exit(f"ERROR: the new appcast dropped {other} builds {', '.join(lost)}")
+print(f"       appcast: {sum(c == 'stable' for c, _ in new.values())} stable and {sum(c == 'beta' for c, _ in new.values())} beta items")
+PY
 
 DMG_SHA=$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')
-sed -i '' "s/version \".*\"/version \"$NEW_VERSION\"/" Casks/hyprmac.rb
-sed -i '' "s/sha256 \".*\"/sha256 \"$DMG_SHA\"/" Casks/hyprmac.rb
-grep -q "version \"$NEW_VERSION\"" Casks/hyprmac.rb
-grep -q "sha256 \"$DMG_SHA\"" Casks/hyprmac.rb
-grep -qF 'releases/download/v#{version}/HyprMac.dmg"' Casks/hyprmac.rb
+if [[ "$CHANNEL" == stable ]]; then
+    cp "$APPCAST" "$PROJECT_DIR/docs/appcast.xml"
+    sed -i '' "s/version \".*\"/version \"$NEW_VERSION\"/" Casks/hyprmac.rb
+    sed -i '' "s/sha256 \".*\"/sha256 \"$DMG_SHA\"/" Casks/hyprmac.rb
+    grep -q "version \"$NEW_VERSION\"" Casks/hyprmac.rb
+    grep -q "sha256 \"$DMG_SHA\"" Casks/hyprmac.rb
+    grep -qF 'releases/download/v#{version}/HyprMac.dmg"' Casks/hyprmac.rb
+fi
 
-echo "[6/8] Committing, pushing main, and publishing final tag"
+echo "[6/8] Committing, pushing $BRANCH, and publishing final tag"
 git fetch --prune origin
-if [[ "$SOURCE_COMMIT" != "$(git rev-parse origin/main)" ]]; then
-    echo "ERROR: origin/main moved during the release; refusing to publish." >&2
+if [[ "$SOURCE_COMMIT" != "$(git rev-parse "origin/$BRANCH")" ]]; then
+    echo "ERROR: origin/$BRANCH moved during the release; refusing to publish." >&2
     exit 1
 fi
-git add project.yml HyprMac.xcodeproj/project.pbxproj Casks/hyprmac.rb docs/appcast.xml \
-    scripts/release.sh scripts/test-release-pipeline.sh docs/release.md
+if [[ "$CHANNEL" == stable ]]; then
+    git add project.yml HyprMac.xcodeproj/project.pbxproj Casks/hyprmac.rb docs/appcast.xml \
+        scripts/release.sh scripts/test-release-pipeline.sh docs/release.md
+else
+    # next carries only the version. the feed and the beta cask go to main in step 8
+    git add project.yml HyprMac.xcodeproj/project.pbxproj
+fi
 git commit -m "Released HyprMac v$NEW_VERSION"
 RELEASE_COMMIT=$(git rev-parse HEAD)
-git push origin "$RELEASE_COMMIT:refs/heads/main"
+git push origin "$RELEASE_COMMIT:refs/heads/$BRANCH"
 git tag -a "v$NEW_VERSION" -m "HyprMac v$NEW_VERSION" "$RELEASE_COMMIT"
 git push origin "refs/tags/v$NEW_VERSION"
 test "$(git rev-list -n 1 "v$NEW_VERSION")" = "$RELEASE_COMMIT"
 
 echo "[7/8] Creating GitHub Release v$NEW_VERSION"
-if [[ -n "$RELEASE_NOTES_FILE" ]]; then
-    gh release create "v$NEW_VERSION" "$STABLE_DMG_PATH" --repo "$REPO" \
-        --title "HyprMac v$NEW_VERSION" --notes-file "$RELEASE_NOTES_FILE" --verify-tag
-else
-    gh release create "v$NEW_VERSION" "$STABLE_DMG_PATH" --repo "$REPO" \
-        --title "HyprMac v$NEW_VERSION" --generate-notes --verify-tag
+# a prerelease is never GitHub's latest, so /releases/latest/download stays stable
+RELEASE_FLAGS=(--title "HyprMac v$NEW_VERSION" --verify-tag)
+if [[ "$CHANNEL" == beta ]]; then
+    RELEASE_FLAGS+=(--prerelease)
 fi
+if [[ -n "$RELEASE_NOTES_FILE" ]]; then
+    RELEASE_FLAGS+=(--notes-file "$RELEASE_NOTES_FILE")
+else
+    RELEASE_FLAGS+=(--generate-notes)
+fi
+gh release create "v$NEW_VERSION" "$STABLE_DMG_PATH" --repo "$REPO" "${RELEASE_FLAGS[@]}"
 
-echo "[8/8] Updating Homebrew tap"
+echo "[8/8] Updating the feed on main and the Homebrew tap"
 TEMP_TAP=$(mktemp -d "${TMPDIR:-/tmp}/homebrew-hyprmac.XXXXXX")
 git clone --depth 1 "https://github.com/zacharytgray/homebrew-hyprmac.git" "$TEMP_TAP"
-cp Casks/hyprmac.rb "$TEMP_TAP/Casks/hyprmac.rb"
-git -C "$TEMP_TAP" add Casks/hyprmac.rb
-git -C "$TEMP_TAP" commit -m "Updated HyprMac to v$NEW_VERSION"
+if [[ "$CHANNEL" == stable ]]; then
+    cp Casks/hyprmac.rb "$TEMP_TAP/Casks/hyprmac.rb"
+    git -C "$TEMP_TAP" add Casks/hyprmac.rb
+    git -C "$TEMP_TAP" commit -m "Updated HyprMac to v$NEW_VERSION"
+else
+    # the appcast item and the beta cask go to main through a temporary
+    # worktree, after the release exists, so the feed never points at a
+    # missing dmg
+    MAIN_WORKTREE=$(mktemp -d "${TMPDIR:-/tmp}/hyprmac-main.XXXXXX")
+    git fetch --prune origin
+    if ! git diff --quiet "$APPCAST_BASE" origin/main -- docs/appcast.xml Casks; then
+        echo "ERROR: main's appcast or casks changed during the release. The beta is tagged and" >&2
+        echo "       published; merge $APPCAST into main's docs/appcast.xml by hand." >&2
+        exit 1
+    fi
+    git worktree add --detach "$MAIN_WORKTREE" origin/main
+    cp "$APPCAST" "$MAIN_WORKTREE/docs/appcast.xml"
+    BETA_CASK="$MAIN_WORKTREE/Casks/hyprmac@beta.rb"
+    grep -q 'conflicts_with cask: "hyprmac@beta"' "$MAIN_WORKTREE/Casks/hyprmac.rb"
+    sed -e 's/^cask "hyprmac" do$/cask "hyprmac@beta" do/' \
+        -e "s/version \".*\"/version \"$NEW_VERSION\"/" \
+        -e "s/sha256 \".*\"/sha256 \"$DMG_SHA\"/" \
+        -e 's/conflicts_with cask: "hyprmac@beta"/conflicts_with cask: "hyprmac"/' \
+        "$MAIN_WORKTREE/Casks/hyprmac.rb" >"$BETA_CASK"
+    grep -q '^cask "hyprmac@beta" do$' "$BETA_CASK"
+    grep -q "version \"$NEW_VERSION\"" "$BETA_CASK"
+    grep -q "sha256 \"$DMG_SHA\"" "$BETA_CASK"
+    grep -q 'conflicts_with cask: "hyprmac"$' "$BETA_CASK"
+    grep -qF 'releases/download/v#{version}/HyprMac.dmg"' "$BETA_CASK"
+    git -C "$MAIN_WORKTREE" add docs/appcast.xml Casks/hyprmac@beta.rb
+    git -C "$MAIN_WORKTREE" commit -m "Published HyprMac v$NEW_VERSION to the beta channel"
+    git -C "$MAIN_WORKTREE" push origin HEAD:refs/heads/main
+    # the stable cask goes too, so the tap has conflicts_with both ways
+    cp "$MAIN_WORKTREE/Casks/hyprmac.rb" "$BETA_CASK" "$TEMP_TAP/Casks/"
+    git worktree remove "$MAIN_WORKTREE"
+    git -C "$TEMP_TAP" add Casks/hyprmac.rb Casks/hyprmac@beta.rb
+    git -C "$TEMP_TAP" commit -m "Updated HyprMac Beta to v$NEW_VERSION"
+fi
 git -C "$TEMP_TAP" push origin HEAD:main
 rm -rf "$TEMP_TAP"
 
-echo "=== Release v$NEW_VERSION complete ==="
+echo "=== Release v$NEW_VERSION ($CHANNEL) complete ==="
 echo "DMG SHA-256: $DMG_SHA"
 echo "Release: https://github.com/$REPO/releases/tag/v$NEW_VERSION"

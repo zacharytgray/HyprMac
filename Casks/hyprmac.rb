@@ -8,6 +8,7 @@ cask "hyprmac" do
   homepage "https://hyprmac.app"
 
   auto_updates true
+  conflicts_with cask: "hyprmac@beta"
   depends_on macos: :ventura
 
   app "HyprMac.app"

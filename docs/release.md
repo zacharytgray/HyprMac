@@ -8,6 +8,46 @@ failed test, signature, notarization, or Gatekeeper check.
 Releases run on the Mac mini hub, the same machine as all other repository
 work.
 
+## Channels
+
+HyprMac has two update channels in one feed, `docs/appcast.xml` on `main`:
+
+- **Stable**, the default. Released from `main`. Its appcast items have no
+  channel, and each one rolls out over about 3.5 days.
+- **Beta**, opt-in through Settings → General → Updates → "Get beta updates".
+  Released from `next` with `--beta`. Its items carry
+  `<sparkle:channel>beta</sparkle:channel>`, and only an app whose
+  `allowedChannels(for:)` returns `["beta"]` sees them. Its GitHub release is a
+  prerelease, so `/releases/latest/download/HyprMac.dmg` always gives stable.
+
+A beta version reads `0.30.0-beta.1` everywhere, the app included. Its final
+is `0.30.0`. What's New shows once per base version, so all of 0.30.0's betas
+and its final share one entry and one test name.
+
+The build number (`CFBundleVersion`, what Sparkle compares) is worked out from
+the version, never counted:
+
+```
+major·1,000,000 + minor·10,000 + patch·100 + stage
+stage = the beta number (1–98), or 99 for a final
+```
+
+| Version | Build |
+| --- | --- |
+| 0.29.1 | 290199 |
+| 0.30.0-beta.1 | 300001 |
+| 0.30.0-beta.2 | 300002 |
+| 0.30.0 | 300099 |
+| 0.30.1 | 300199 |
+| 0.31.0-beta.1 | 310001 |
+
+So a final outranks all its betas, and a stable hotfix never outranks the
+next beta. `UpdateChannel.buildNumber(for:)` in the app does the same sum.
+
+Fixes for stable go on `main` as a patch release, then get merged into `next`
+the same day. Version bumps for betas stay on `next`: the Nix check compares
+`main`'s cask with `main`'s `project.yml`.
+
 ## Before you release: What's New
 
 Update `WhatsNewFeatures.current` in `HyprMac/Welcome/WelcomeContent.swift`
@@ -20,20 +60,30 @@ that's off by default can get a button on its row with `action:` (a
 detail under the row once it's done), since upgraders never see onboarding.
 Update
 `WelcomeContentTests.testWhatsNewDescribesOnlyThe<version>Changes` to match,
-with the dots removed from the version (`0201` for 0.20.1). The script refuses
-to start if that test is missing, and the test gate fails if it does not match. Commit and push this before starting the
+with the dots removed from the base version (`0201` for 0.20.1, `0300` for
+0.30.0-beta.2, since a test name can't hold a dash). The script refuses to
+start if that test is missing, and the test gate fails if it does not match. Commit and push this before starting the
 script, which refuses a dirty checkout.
 
 ## Usage
 
-Start from a clean `main` checkout at exactly `origin/main`, with no local or
-remote `v<version>` tag and no GitHub Release for that version.
+A stable release starts from a clean `main` checkout at exactly `origin/main`.
+A beta starts from a clean `next` checkout at exactly `origin/next`. Either
+way there must be no local or remote `v<version>` tag and no GitHub Release
+for that version.
 
 ```sh
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 export DEVELOPMENT_TEAM=WYY8494SWG
-./scripts/release.sh <version> [release-notes-file]
+./scripts/release.sh <version> [release-notes-file]           # stable, from main
+./scripts/release.sh --hotfix <version> [release-notes-file]  # stable, no phased rollout
+./scripts/release.sh --beta <x.y.z-beta.N> [release-notes-file] # beta, from next
 ```
+
+`--hotfix` skips the phased rollout, so every stable user is offered the fix
+at their next daily check. Use it for a fix to real breakage in the stable
+that just shipped. `--beta` refuses a version without `-beta.N`, and stable
+refuses one with it.
 
 If supplied, the release-notes file must exist and be nonempty. Set
 `KEYCHAIN_PASSWORD` when the login keychain needs unlocking. Otherwise the
@@ -71,8 +121,9 @@ the release commit.
 
 ### 1. Bump the version
 
-The script sets `MARKETING_VERSION` in `project.yml` and increments
-`CURRENT_PROJECT_VERSION`.
+The script sets `MARKETING_VERSION` in `project.yml` and sets
+`CURRENT_PROJECT_VERSION` to the build number worked out from the version
+(see Channels). It stops if that number isn't above the current one.
 
 ### 2. Generate the project and resolve Sparkle
 
@@ -104,28 +155,40 @@ a local record only.
 ### 5. Generate and validate update metadata
 
 Sparkle's `generate_appcast` runs on `build/appcast-staging/`, which holds only
-`HyprMac.dmg` and a copy of `docs/appcast.xml`. It adds a signed entry whose
+`HyprMac.dmg` and a copy of `docs/appcast.xml` from `origin/main`, for both
+channels. It adds a signed entry whose
 download URL is `releases/download/v<version>/HyprMac.dmg`. It leaves older
 entries alone because their archives are not in that folder. Do not point it at
 `dist/`: with older DMGs beside the new one, it rewrites every old entry's URL
 to the new tag, and those files do not exist there. It runs with
-`--maximum-deltas 0` because the release uploads no delta files. The pipeline
-verifies the short version, build number, stable download URL, and EdDSA
-signature, and fails if the appcast lists any `.delta` file. It also updates
+`--maximum-deltas 0` because the release uploads no delta files. A stable
+release adds `--phased-rollout-interval 43200`: Sparkle splits users into seven
+groups and offers the update to one more group every 12 hours. Only scheduled
+checks wait; "Check for Updates" gets it at once. `--hotfix` leaves the
+interval out. A beta adds `--channel beta` instead.
+
+`generate_appcast` keeps three items per channel and drops older ones. The
+pipeline verifies the short version, build number, stable download URL, and
+EdDSA signature, and fails if the appcast lists any `.delta` file. It then
+checks that the new item sits on the right channel with the right rollout, and
+that every item of the other channel survived. A stable release also updates
 the in-repository Homebrew cask with the DMG SHA-256 and verifies the new
 version, hash, and `v#{version}/HyprMac.dmg` URL.
 
-### 6. Commit, push `main`, and publish the final tag
+### 6. Commit, push the branch, and publish the final tag
 
 After fetching `origin` again and confirming it has not moved, the script
-creates the `Released HyprMac v<version>` commit, pushes that exact commit to `main`,
-creates the annotated tag on that final commit, and pushes the tag. The tag
-therefore contains the final project version, appcast, and cask metadata.
+creates the `Released HyprMac v<version>` commit, pushes that exact commit to
+`main` (stable) or `next` (beta), creates the annotated tag on that final
+commit, and pushes the tag. A stable tag contains the final project version,
+appcast, and cask metadata. A beta tag contains only the version: the feed
+and the beta cask go to `main` in step 8.
 
 ### 7. Create the GitHub Release
 
 The script creates the release from the already-pushed tag with `--verify-tag`
-and uses either the supplied notes file or generated notes. It uploads one
+and uses either the supplied notes file or generated notes. A beta is created
+with `--prerelease`, which keeps it out of GitHub's "latest". It uploads one
 asset, `HyprMac.dmg`. The Sparkle appcast and the Homebrew cask point at it
 under `releases/download/v<version>/`, and
 `https://github.com/zacharytgray/HyprMac/releases/latest/download/HyprMac.dmg`
@@ -133,11 +196,25 @@ stays a permanent download link. Releases up to v0.23.0 also carry
 `HyprMac-<version>.dmg`, the same bytes. Leave those assets alone; the
 v0.23.0 appcast entry and older casks still point at them.
 
-### 8. Update the Homebrew tap
+### 8. Update the feed on `main` and the Homebrew tap
 
-It clones `zacharytgray/homebrew-hyprmac` into a temporary directory, copies
-the validated cask, commits `Updated HyprMac to v<version>`, and pushes that
-commit to the tap's `main` branch.
+A stable release clones `zacharytgray/homebrew-hyprmac` into a temporary
+directory, copies the validated cask, commits `Updated HyprMac to v<version>`,
+and pushes that commit to the tap's `main` branch.
+
+A beta first checks out `origin/main` in a temporary worktree. It stops if
+`main`'s appcast or casks changed since step 5. It copies the new appcast,
+writes `Casks/hyprmac@beta.rb` from `main`'s `Casks/hyprmac.rb` (new name,
+version and hash, `conflicts_with cask: "hyprmac"`), commits `Published HyprMac
+v<version> to the beta channel`, and pushes it to `main`. This runs after the
+GitHub release exists, so the feed never points at a missing DMG. It then
+copies both casks to the tap, so `conflicts_with` holds both ways there, and
+commits `Updated HyprMac Beta to v<version>`.
+
+The official `Homebrew/homebrew-cask` `hyprmac` cask is bumped by Homebrew's
+bot from the appcast. Its `livecheck` must skip items with a channel, or the
+bot would ship a beta to every Homebrew user. That filter has to be merged
+there before the first beta.
 
 ## Failure and recovery
 
@@ -157,6 +234,10 @@ state first.
   notarized DMG. Do not upload the versioned file.
 - **After the GitHub Release but before the tap push:** verify the published
   DMG hash, then update the tap with the already-validated cask.
+- **A beta stopped in step 8 because `main`'s feed changed:** the beta is
+  tagged and released but not in the feed. Merge the new item from
+  `build/appcast-staging/appcast.xml` into `main`'s `docs/appcast.xml` by hand,
+  write the beta cask, push, then update the tap.
 
 Published tags and releases are immutable release history. Do not delete or
 replace them to make a rerun pass. If published artifacts are wrong, fix the
