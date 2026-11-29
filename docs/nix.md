@@ -103,6 +103,21 @@ first turns on `launchd.enable`.
 After a switch that updates HyprMac, quit it and open it again. With `copyApps`
 the agent isn't restarted, so the old version keeps running.
 
+## Beta
+
+`packages.<system>.hyprmac-beta` installs the latest beta. It reads its version and SHA-256 from
+`Casks/hyprmac@beta.rb` on `main`, which the release script writes with each beta. Until the
+first beta ships, that file doesn't exist and the flake has no `hyprmac-beta`. Use it as the
+Home Manager module's `package`:
+
+```nix
+programs.hyprmac.package = inputs.hyprmac.packages.${pkgs.stdenv.hostPlatform.system}.hyprmac-beta;
+```
+
+A Nix install never shows the in-app "Get beta updates" switch; picking the package is the
+switch. `hyprmac-beta` stays on the last beta until the next one ships, even after a newer
+stable. Switch back to `hyprmac` when you want stable again.
+
 ## Read-only behavior
 
 An empty `settings` or `monitorSettings` leaves that file alone, so Settings

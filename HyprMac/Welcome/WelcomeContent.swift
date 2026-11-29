@@ -91,6 +91,26 @@ extension WhatsNewFeatures {
     }
 }
 
+extension WhatsNewFeatures {
+    /// Turns on Get beta updates. The updater resets its cycle and may
+    /// find a beta right away. Off again in Settings → General → Updates.
+    static func getBetaUpdates(channel: UpdateChannel = .shared) -> WhatsNewAction {
+        WhatsNewAction(
+            title: "Turn On",
+            doneTitle: "On",
+            isDone: { channel.getsBetaUpdates },
+            perform: {
+                hyprLog(.notice, .lifecycle, "what's new: beta updates turned on")
+                channel.getsBetaUpdates = true
+            },
+            doneDetail: {
+                AnyView(Text("Turn them off in Settings → General → Updates.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color.hyprTextPrimary.opacity(0.5)))
+            })
+    }
+}
+
 enum WelcomeContent {
     static let productURL = URL(string: "https://hyprmac.app/")!
 

@@ -61,7 +61,8 @@ Tests do not prove window behavior; say so if you did not check it live.
   update flow against a fake feed.
 - `docs/laptop-debug-deployment.md`: `build-debug.sh` and the MacBook redeploy recipe.
 - `docs/debugging.md`: log subsystems, `/usr/bin/log`, file log, debug recipes.
-- `docs/release.md`: What's New step, `scripts/release.sh`, failure recovery.
+- `docs/release.md`: stable and beta channels, build numbers, What's New step,
+  `scripts/release.sh`, failure recovery.
 - `docs/architecture.md`: component map, ownership, threading, module layout.
 - `docs/tiling-algorithm.md`: dwindle, smart insert, layout passes, drag classification.
 - `docs/keybinds-and-actions.md`: Action wire format, frozen keys, decoder tolerance.

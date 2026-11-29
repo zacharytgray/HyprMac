@@ -21,6 +21,12 @@
 
       mkPackage = pkgs: pkgs.callPackage ./nix/package.nix { };
 
+      # the release script writes this cask with the first beta. until then the
+      # flake has no hyprmac-beta package and still evaluates
+      betaCask = ./Casks + "/hyprmac@beta.rb";
+      hasBeta = builtins.pathExists betaCask;
+      mkBetaPackage = pkgs: pkgs.callPackage ./nix/package.nix { caskFile = betaCask; };
+
       hmModule =
         { pkgs, lib, ... }:
         {
@@ -50,6 +56,7 @@
           inherit hyprmac;
           default = hyprmac;
         }
+        // nixpkgs.lib.optionalAttrs hasBeta { hyprmac-beta = mkBetaPackage pkgs; }
       );
 
       checks = forAllSystems (

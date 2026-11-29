@@ -17,6 +17,7 @@ import SwiftUI
 ///   is rarely quit. Sparkle hands over an install block instead, and
 ///   `IdleInstallPolicy` decides when to call it.
 /// - Every updater window is lifted above the tiles (`UpdateWindows`).
+/// - Beta items reach only a Mac with "Get beta updates" on (`UpdateChannel`).
 ///
 /// Threading: main-thread only.
 final class UpdateController: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
@@ -24,6 +25,7 @@ final class UpdateController: NSObject, ObservableObject, SPUUpdaterDelegate, SP
 
     private var controller: SPUStandardUpdaterController!
     private let state = UpdateState.shared
+    let channel = UpdateChannel.shared
     /// installs the downloaded update and relaunches. Sparkle's, kept
     /// until the idle check or the menu row calls it
     private var installNow: (() -> Void)?
@@ -40,10 +42,12 @@ final class UpdateController: NSObject, ObservableObject, SPUUpdaterDelegate, SP
 
     private override init() {
         super.init()
+        channel.adoptBetaBuild()
         // Nix or another manager replaces the bundle on its own; Sparkle must not
         controller = SPUStandardUpdaterController(
             startingUpdater: !RuntimeVariant.updatesManagedExternally,
             updaterDelegate: self, userDriverDelegate: self)
+        channel.onChange = { [weak self] in self?.channelChanged() }
         canCheckObservation = updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { [weak self] updater, _ in
             DispatchQueue.main.async { self?.canCheckForUpdates = updater.canCheckForUpdates }
         }
@@ -70,6 +74,13 @@ final class UpdateController: NSObject, ObservableObject, SPUUpdaterDelegate, SP
     var installsAutomatically: Bool {
         get { updater.automaticallyDownloadsUpdates }
         set { objectWillChange.send(); updater.automaticallyDownloadsUpdates = newValue }
+    }
+
+    /// Settings or What's New flipped Get beta updates. The next check
+    /// reads the new channels, and Sparkle may run it right away.
+    private func channelChanged() {
+        guard !RuntimeVariant.updatesManagedExternally else { return }
+        updater.resetUpdateCycle()
     }
 
     // MARK: the update rows in the menu and Settings
@@ -148,6 +159,18 @@ final class UpdateController: NSObject, ObservableObject, SPUUpdaterDelegate, SP
     }
 
     // MARK: SPUUpdaterDelegate
+
+    func allowedChannels(for updater: SPUUpdater) -> Set<String> {
+        channel.allowedChannels
+    }
+
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        hyprLog(.notice, .lifecycle, "update: found \(item.displayVersionString) (\(item.versionString)) on \(item.channel ?? "stable"), beta updates \(channel.getsBetaUpdates ? "on" : "off")")
+    }
+
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+        hyprLog(.notice, .lifecycle, "update: none found, beta updates \(channel.getsBetaUpdates ? "on" : "off")")
+    }
 
     /// A silently downloaded update is ready. Keep Sparkle's install block
     /// and watch for an idle Mac. Quitting still installs it, as before.

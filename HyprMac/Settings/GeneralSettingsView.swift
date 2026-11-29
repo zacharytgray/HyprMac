@@ -222,15 +222,15 @@ struct ManagedUpdatesPanel: View {
 }
 
 #if !HYPRMAC_DEBUG_VARIANT
-/// The two updater switches. They write Sparkle's own settings, so a
+/// The updater switches. The first two write Sparkle's own settings, so a
 /// choice made in an update window shows here too. The version, the
 /// manual check and a pending update are in the sidebar (`SidebarUpdateRow`).
 private struct UpdateSettingsPanel: View {
     @ObservedObject var updates: UpdateController
+    @ObservedObject private var channel = UpdateChannel.shared
 
     var body: some View {
-        SettingsCard("Updates",
-                     footer: "A downloaded update installs when you quit HyprMac, or once the Mac has been idle for five minutes. HyprMac restarts and puts your workspaces back.") {
+        SettingsCard("Updates", footer: UpdateSettingsText.footer) {
             SettingsRow("Check for updates automatically", icon: "arrow.triangle.2.circlepath",
                         subtitle: "Once a day.") {
                 Toggle("", isOn: Binding(get: { updates.checksAutomatically },
@@ -239,18 +239,49 @@ private struct UpdateSettingsPanel: View {
                     .labelsHidden()
             }
             SettingsRow("Install updates automatically", icon: "arrow.down.circle",
-                        subtitle: "Off shows a dot in the menu bar and a button in the sidebar, then waits for you.",
-                        divider: false) {
+                        subtitle: "Off shows a dot in the menu bar and a button in the sidebar, then waits for you.") {
                 Toggle("", isOn: Binding(get: { updates.installsAutomatically },
                                          set: { updates.installsAutomatically = $0 }))
                     .toggleStyle(HyprToggleStyle())
                     .labelsHidden()
             }
             .disabled(!updates.checksAutomatically)
+            SettingsRow("Get beta updates", icon: "testtube.2",
+                        subtitle: UpdateSettingsText.betaSubtitle,
+                        divider: false) {
+                Toggle("", isOn: Binding(get: { channel.getsBetaUpdates },
+                                         set: { channel.getsBetaUpdates = $0 }))
+                    .toggleStyle(HyprToggleStyle())
+                    .labelsHidden()
+            } detail: {
+                if channel.isBetaBuild {
+                    HStack(spacing: HyprSpacing.sm) {
+                        Text(UpdateSettingsText.runningBeta(channel.runningVersion))
+                            .font(.hyprCaption)
+                            .foregroundStyle(Color.settingsTextMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: HyprSpacing.sm)
+                        Button("Download Stable") { channel.downloadStable() }
+                            .buttonStyle(.settings)
+                    }
+                    .padding(.top, 6)
+                }
+            }
         }
     }
 }
 #endif
+
+/// The Updates card's words, kept out of the view so a test can read them.
+enum UpdateSettingsText {
+    static let betaSubtitle = "Try new features before they reach stable."
+
+    static let footer = "Betas come more often and can have rough edges. Turn beta updates off to stay on your beta until the next stable release, which then updates you. A downloaded update installs when you quit HyprMac, or once the Mac has been idle for five minutes. HyprMac restarts and puts your workspaces back."
+
+    static func runningBeta(_ version: String) -> String {
+        "You're on \(version). Updates never go back a version, so to return to stable now, download it. Settings only this beta has may not carry over."
+    }
+}
 
 /// Holds this view's window without making SwiftUI redraw when it is set.
 private final class HostWindow {

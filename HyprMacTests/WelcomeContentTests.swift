@@ -35,6 +35,25 @@ final class WelcomeContentTests: XCTestCase {
         XCTAssertEqual(action.doneTitle, "Set Up")
     }
 
+    // Turn On flips Get beta updates, which resets the updater's cycle
+    func testTurnOnGetsBetaUpdates() throws {
+        let suite = "WelcomeContentTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let channel = UpdateChannel(defaults: defaults, runningVersion: "0.29.1")
+        var resets = 0
+        channel.onChange = { resets += 1 }
+        let action = WhatsNewFeatures.getBetaUpdates(channel: channel)
+        XCTAssertFalse(action.isDone())
+        action.perform()
+        XCTAssertTrue(channel.getsBetaUpdates)
+        XCTAssertEqual(channel.allowedChannels, ["beta"])
+        XCTAssertEqual(resets, 1)
+        XCTAssertTrue(action.isDone())
+        XCTAssertEqual(action.doneTitle, "On")
+        XCTAssertNotNil(action.doneDetail)
+    }
+
     // Turn On flips the switch, which asks macOS for Screen Recording, and
     // the row then shows the grant
     func testTurnOnFlipsKeepFloatingWindowsInFront() throws {

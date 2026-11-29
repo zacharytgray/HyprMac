@@ -111,6 +111,16 @@ permissions, and the recommended macOS settings. On first launch, a short setup 
 picks your Hypr key and sets a few choices. An optional tutorial, about 5 minutes, then teaches the
 keys on practice windows, so your own windows aren't touched.
 
+### Beta
+
+New features go to a beta first. Stable gets them once they've settled, and moves more slowly. To
+try them early, turn on **Get beta updates** in Settings → General → Updates. Turn it off again
+and you keep the beta you have until the next stable release updates you. **Download Stable**,
+shown there while you run a beta, goes back right away.
+
+From the first beta on, Homebrew has `brew install --cask zacharytgray/hyprmac/hyprmac@beta`
+(uninstall `hyprmac` first), and Nix has `packages.<system>.hyprmac-beta`.
+
 **Requirements**
 
 - macOS 13 (Ventura) or later, on Apple silicon or Intel.

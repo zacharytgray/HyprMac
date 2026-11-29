@@ -73,8 +73,9 @@ private struct CyanButton: View {
 }
 
 private struct WhatsNewPage: View {
-    // a row's button flips a setting; its done state redraws from here
+    // a row's button flips a setting; its done state redraws from these
     @ObservedObject var config: UserConfig = .shared
+    @ObservedObject var channel: UpdateChannel = .shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

@@ -47,9 +47,13 @@ struct SettingsView: View {
                     Text("HyprMac")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color.settingsText)
-                    Text(UpdatePresentation.versionLabel(version: appVersion, build: appBuild))
-                        .font(.hyprMonoXs)
-                        .foregroundStyle(Color.settingsTextFaint)
+                    HStack(spacing: 5) {
+                        Text(UpdatePresentation.versionLabel(version: appVersion, build: appBuild))
+                            .font(.hyprMonoXs)
+                            .foregroundStyle(Color.settingsTextFaint)
+                            .lineLimit(1)
+                        if UpdateChannel.isBeta(appVersion) { BetaBadge() }
+                    }
                 }
             }
             .padding(.horizontal, HyprSpacing.md)
@@ -283,6 +287,7 @@ enum SettingsSearchIndex {
         .init(title: "Show in Dock", keywords: "dock icon cmd tab command tab app switcher", section: .general),
         .init(title: "Check for updates automatically", keywords: "update sparkle version", section: .general),
         .init(title: "Install updates automatically", keywords: "update sparkle install", section: .general),
+        .init(title: "Get beta updates", keywords: "update beta channel prerelease early test preview download stable", section: .general),
         .init(title: "Replay the tutorial", keywords: "tour help onboarding guide", section: .general),
         // keys
         .init(title: "Hypr key", keywords: "caps lock modifier hyper key", section: .keys),

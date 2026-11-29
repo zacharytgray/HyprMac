@@ -124,6 +124,38 @@ Afterwards delete the test folders and the `SU*` and
 `updateIdleInstallSeconds` keys from the debug domain, and start the usual
 app again.
 
+### Channels
+
+`./scripts/build-update-test.sh --channels /path/to/Sparkle.xcframework`
+builds the beta channel's test instead, with build numbers worked out from the
+versions as `release.sh` does:
+
+- `old/HyprMac Debug.app`, stable 0.0.1 (build 199).
+- `old-beta/HyprMac Debug.app`, 0.1.0-beta.1 (build 10001).
+- `feed/appcast.xml`, a stable 0.0.2 (build 299) and the beta 0.1.0-beta.1
+  with `<sparkle:channel>beta</sparkle:channel>`. A copy is kept as
+  `appcast-stable-and-beta.xml`.
+- `feed/appcast-with-final.xml`, the same plus the final 0.1.0 (build 10099).
+  Copy it over `appcast.xml` to publish the final.
+
+Turn off automatic installs first
+(`defaults write com.zachgray.HyprMac.debug SUAutomaticallyUpdate -bool false`),
+so a find shows Sparkle's window and installs nothing. Each check logs
+`update: found <version> (<build>) on <channel>, beta updates on|off` or
+`update: none found`. The switch is `HyprMacBetaUpdates` in the debug domain;
+quit, `defaults write` it, and launch again, or flip it in Settings, which
+checks again at once.
+
+| Run | Switch | Feed | Offered |
+| --- | --- | --- | --- |
+| `old` | off (unset) | stable and beta | 0.0.2 |
+| `old` | on | stable and beta | 0.1.0-beta.1 |
+| `old-beta` | unset (counts as on) | with final | 0.1.0 |
+| `old-beta` | off | with final | 0.1.0 |
+| `old-beta` | off | stable and beta | none |
+
+Delete `HyprMacBetaUpdates` with the `SU*` keys afterwards.
+
 ## Live acceptance checklist
 
 Unit tests do not cover these. Run them on the MacBook with the Debug app, after

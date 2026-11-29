@@ -46,6 +46,20 @@ final class RuntimeVariantTests: XCTestCase {
             alreadyOnboarded: onboarded, lastVersion: "0.27.1", currentVersion: "0.28.0", debugApp: false), .whatsNew)
     }
 
+    // 0.30.0's betas and its final share one What's New
+    func testWhatsNewShowsOncePerBaseVersion() {
+        func welcome(_ last: String, _ current: String) -> WelcomeMode? {
+            RuntimeVariant.shouldShowWelcome(alreadyOnboarded: true, lastVersion: last,
+                                             currentVersion: current, debugApp: false)
+        }
+        XCTAssertEqual(welcome("0.29.1", "0.30.0-beta.1"), .whatsNew)
+        XCTAssertNil(welcome("0.30.0-beta.1", "0.30.0-beta.2"))
+        XCTAssertNil(welcome("0.30.0-beta.3", "0.30.0"))
+        XCTAssertEqual(welcome("0.30.0", "0.30.1"), .whatsNew)
+        XCTAssertEqual(welcome("0.30.1", "0.31.0-beta.1"), .whatsNew)
+        XCTAssertEqual(welcome("0.29.1", "0.30.0"), .whatsNew)
+    }
+
     func testReleaseDefaultsDoNotInheritAnotherDomain() throws {
         let suite = "RuntimeVariantTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
