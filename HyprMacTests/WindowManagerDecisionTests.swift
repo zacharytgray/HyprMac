@@ -266,6 +266,33 @@ final class DockAffordanceTests: XCTestCase {
         XCTAssertEqual(decide([]), .none)
     }
 
+    // issue #123: the key window's workspace, not the app's lowest
+    func testTheKeyWindowsWorkspaceWinsOverTheLowest() {
+        XCTAssertEqual(DockAffordance.decide(appWorkspaces: [3, 5], keyWorkspace: 5,
+                                             visibleWorkspaces: [1], visibleScratchpad: nil),
+                       .switchWorkspace(5))
+        XCTAssertEqual(DockAffordance.decide(appWorkspaces: [0, 5], keyWorkspace: 5,
+                                             visibleWorkspaces: [1], visibleScratchpad: nil),
+                       .switchWorkspace(5), "over a hidden scratchpad too")
+        XCTAssertEqual(DockAffordance.decide(appWorkspaces: [101, 3], keyWorkspace: 101,
+                                             visibleWorkspaces: [1], visibleScratchpad: nil),
+                       .showScratchpad(ScratchpadID(workspace: 101)!))
+    }
+
+    func testAKeyWindowItDoesNotTrackLeavesTheUsualPick() {
+        XCTAssertEqual(DockAffordance.decide(appWorkspaces: [3, 5], keyWorkspace: 7,
+                                             visibleWorkspaces: [1], visibleScratchpad: nil),
+                       .switchWorkspace(3))
+        XCTAssertEqual(DockAffordance.decide(appWorkspaces: [3, 5], keyWorkspace: nil,
+                                             visibleWorkspaces: [1], visibleScratchpad: nil),
+                       .switchWorkspace(3))
+    }
+
+    func testAnAppShowingAWindowStillSwitchesNothing() {
+        XCTAssertEqual(DockAffordance.decide(appWorkspaces: [1, 5], keyWorkspace: 5,
+                                             visibleWorkspaces: [1], visibleScratchpad: nil), .none)
+    }
+
     // issue #73: the minimized window's return, not the activation, decides
     private func returnTarget(_ returned: [Int], app: [Int], visible: Set<Int> = [1],
                               scratchpadVisible: Bool = false) -> Int? {
@@ -299,5 +326,46 @@ final class DockAffordanceTests: XCTestCase {
 
     func testAScratchpadReturnIsLeftToTheLayer() {
         XCTAssertNil(returnTarget([0], app: [0]))
+    }
+}
+
+// issue #123: Cmd-Tab or a Dock click lands HyprMac's focus on the window
+// macOS made key, never on a tile HyprMac would pick on its own
+final class UserActivationFocusTests: XCTestCase {
+    func testASwitchLandsOnTheKeyWindow() {
+        let app: [CGWindowID: Int] = [10: 5, 11: 5, 12: 3]
+        XCTAssertEqual(UserActivationFocus.switchPick(workspace: 5, keyWindowID: 11, appWindows: app), 11)
+    }
+
+    func testAKeyWindowElsewhereFallsBackToTheAppsWindowThere() {
+        let app: [CGWindowID: Int] = [10: 5, 11: 5, 12: 3]
+        XCTAssertEqual(UserActivationFocus.switchPick(workspace: 5, keyWindowID: 12, appWindows: app), 10)
+        XCTAssertEqual(UserActivationFocus.switchPick(workspace: 5, keyWindowID: nil, appWindows: app), 10)
+        XCTAssertNil(UserActivationFocus.switchPick(workspace: 7, keyWindowID: 12, appWindows: app))
+    }
+
+    private func adopt(key: CGWindowID?, app: Set<CGWindowID> = [20, 21], focused: CGWindowID = 30,
+                       border: CGWindowID? = 30, onScreen: Set<CGWindowID> = [20, 21, 30]) -> CGWindowID? {
+        UserActivationFocus.adopt(keyWindowID: key, appWindowIDs: app, focusedID: focused,
+                                  borderID: border, isOnScreen: { onScreen.contains($0) })
+    }
+
+    func testTheKeyWindowOnScreenTakesFocus() {
+        XCTAssertEqual(adopt(key: 21), 21)
+    }
+
+    func testABorderLeftBehindIsMovedEvenWhenFocusAgrees() {
+        XCTAssertEqual(adopt(key: 21, focused: 21, border: 30), 21)
+        XCTAssertEqual(adopt(key: 21, focused: 21, border: nil), 21)
+    }
+
+    func testFocusAlreadyThereIsLeftAlone() {
+        XCTAssertNil(adopt(key: 21, focused: 21, border: 21))
+    }
+
+    func testAKeyWindowOffScreenOrUntrackedIsNotAdopted() {
+        XCTAssertNil(adopt(key: 21, onScreen: [20, 30]))
+        XCTAssertNil(adopt(key: 99))
+        XCTAssertNil(adopt(key: nil))
     }
 }

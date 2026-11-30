@@ -3962,15 +3962,23 @@ class WindowManager {
                 let visibleWorkspaces = Set(workspaceManager.monitorWorkspace.values)
 
                 let appWindows = trackedWindows(ofApp: pid)
+                // the window macOS made key for the app: the user's pick.
+                // an app with nothing tracked has nothing to switch to or adopt
+                let keyID = appWindows.isEmpty ? nil : accessibility.focusedWindowID(ofPID: pid)
+                let appWindowWorkspaces = appWindows.keys.reduce(into: [CGWindowID: Int]()) { result, wid in
+                    if let ws = workspaceManager.workspaceFor(wid) { result[wid] = ws }
+                }
 
-                let appWorkspaces = appWindows.compactMap { (wid, _) in workspaceManager.workspaceFor(wid) }
+                let appWorkspaces = Array(appWindowWorkspaces.values)
                 switch DockAffordance.decide(appWorkspaces: appWorkspaces,
+                                             keyWorkspace: keyID.flatMap { appWindowWorkspaces[$0] },
                                              visibleWorkspaces: visibleWorkspaces,
                                              visibleScratchpad: scratchpad.activeID) {
                 case .none:
-                    break
+                    adoptUserActivation(app, keyID: keyID, appWindowIDs: Set(appWindows.keys))
                 case .showScratchpad(let target):
-                    let member = appWindows.keys.first { scratchpad.scratchpad(of: $0) == target }
+                    let member = keyID.flatMap { scratchpad.scratchpad(of: $0) == target ? $0 : nil }
+                        ?? appWindows.keys.first { scratchpad.scratchpad(of: $0) == target }
                     hyprLog(.notice, .lifecycle, "dock-affordance: \(app.bundleIdentifier ?? "?") lives in scratchpad — auto-showing layer")
                     scratchpad.show(target, focusing: member)
                     return
@@ -3978,8 +3986,12 @@ class WindowManager {
                     let bid = app.bundleIdentifier ?? "?"
                     let wsSorted = appWorkspaces.sorted()
                     let widList = appWindows.map { "\($0.key)→ws\(workspaceManager.workspaceFor($0.key) ?? -1)" }.joined(separator: ",")
-                    hyprLog(.notice, .lifecycle, "dock-affordance: \(bid) pid=\(pid) appWorkspaces=\(wsSorted) visible=\(visibleWorkspaces.sorted()) wids=[\(widList)] → switchWorkspace(\(targetWS))")
-                    workspaceOrchestrator.switchWorkspace(targetWS)
+                    // the switch lands on the key window, not its remembered
+                    // or first tile: that would front another window or app
+                    let pick = UserActivationFocus.switchPick(workspace: targetWS, keyWindowID: keyID,
+                                                              appWindows: appWindowWorkspaces)
+                    hyprLog(.notice, .lifecycle, "dock-affordance: \(bid) pid=\(pid) appWorkspaces=\(wsSorted) visible=\(visibleWorkspaces.sorted()) wids=[\(widList)] key=\(keyID.map(String.init) ?? "nil") → switchWorkspace(\(targetWS)) focusing \(pick.map(String.init) ?? "the usual pick")")
+                    workspaceOrchestrator.switchWorkspace(targetWS, preferredWindowID: pick)
                     return
                 }
             }
@@ -4007,6 +4019,41 @@ class WindowManager {
         }
     }
 
+
+    /// The user activated an app whose window is already on screen (Cmd-Tab
+    /// or a Dock click on the same workspace). macOS made one of its windows
+    /// key; HyprMac's focus and border go there too. Nothing else adopted
+    /// it, so the border, the dim and the next Hypr+arrow stayed on the tile
+    /// the user left (issue #123). An app slow to report its key window is
+    /// asked once more.
+    private func adoptUserActivation(_ app: NSRunningApplication, keyID: CGWindowID?,
+                                     appWindowIDs: Set<CGWindowID>, retry: Bool = true) {
+        let pid = app.processIdentifier
+        let onScreen = { (id: CGWindowID) -> Bool in
+            // the layer is quasimodal: only its members while it is up
+            if self.scratchpad.isVisible { return self.scratchpad.isSummoned(id) }
+            return self.workspaceManager.workspaceFor(id).map(self.workspaceManager.isWorkspaceVisible) ?? false
+        }
+        guard let target = UserActivationFocus.adopt(
+            keyWindowID: keyID, appWindowIDs: appWindowIDs,
+            focusedID: focusController.lastFocusedID, borderID: focusBorder.trackedWindowID,
+            isOnScreen: onScreen),
+            let window = stateCache.cachedWindows[target] else {
+            if retry, !appWindowIDs.isEmpty, keyID.map({ !appWindowIDs.contains($0) }) ?? true {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                    guard let self, self.isRunning,
+                          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+                    self.adoptUserActivation(app, keyID: self.accessibility.focusedWindowID(ofPID: pid),
+                                             appWindowIDs: Set(self.trackedWindows(ofApp: pid).keys),
+                                             retry: false)
+                }
+            }
+            return
+        }
+        hyprLog(.notice, .focus, "user activation: \(app.bundleIdentifier ?? "?") pid=\(pid) key window \(target) — focus \(focusController.lastFocusedID) → \(target)")
+        focusController.recordFocus(target, reason: "user-activation")
+        updateFocusBorder(for: window)
+    }
 
     /// The app's windows still tracked: not hidden, minimized or closed.
     private func trackedWindows(ofApp pid: pid_t) -> [CGWindowID: pid_t] {
