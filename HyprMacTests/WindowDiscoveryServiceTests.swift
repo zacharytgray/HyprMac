@@ -1365,6 +1365,54 @@ final class WindowDiscoveryServiceTests: XCTestCase {
         XCTAssertTrue(scene.svc.heldWindowIDs.isEmpty)
     }
 
+    // the desktop shown again while the video stays in full screen on its
+    // own Space. held, its leaf kept a slot for the hold's five seconds:
+    // the tile beside it was written half size on the way back and grew
+    // again when the hold ran out. it leaves the desktop at once, keeps its
+    // workspace and comes back the same window each time
+    func testAFullScreenWindowOnItsOwnSpaceLeavesTheDesktopAtOnce() {
+        let scene = makeSpaceScene()
+        var now = scene.clock
+        scene.svc.now = { now }
+        scene.svc.onScreenWindows = { [] }
+        let video = DiscoveryFramedWindow(id: 31, frame: CGRect(x: 0, y: 0, width: 1600, height: 1000))
+        let desktop = [DiscoveryFramedWindow(id: 30, frame: parkedFrame), DiscoveryFramedWindow(id: 32, frame: parkedFrame),
+                       DiscoveryFramedWindow(id: 33, frame: parkedFrame), DiscoveryFramedWindow(id: 34, frame: tileFrame)]
+        let onFullScreenSpace = {
+            scene.svc.windowSpaces = { ids in
+                SpaceAnswers(offSpace: Dictionary(uniqueKeysWithValues: ids.intersection([30, 32, 33, 34]).map { ($0, .behindFullScreen) }), answered: ids)
+            }
+            scene.svc.windowsOnFullScreenSpaces = { $0.intersection([31]) }
+        }
+        let onDesktop = {
+            scene.svc.windowSpaces = { ids in
+                SpaceAnswers(offSpace: Dictionary(uniqueKeysWithValues: ids.intersection([31]).map { ($0, .onHiddenFullScreen) }), answered: ids)
+            }
+            scene.svc.windowsOnFullScreenSpaces = { _ in [] }
+        }
+        onFullScreenSpace()
+        XCTAssertTrue(compute(scene.svc, snapshot: [video], runningPIDs: [8500]).goneIDs.isEmpty)
+
+        for trip in 1...3 {
+            now += 0.5
+            onDesktop()
+            let back = compute(scene.svc, snapshot: desktop, runningPIDs: [8500])
+            XCTAssertEqual(back.goneIDs, [31], "trip \(trip): out of the desktop's tree in the pass that writes it")
+            XCTAssertFalse(scene.svc.heldWindowIDs.contains(31), "trip \(trip): no slot held for it")
+            XCTAssertTrue(scene.cache.reservedHiddenWindowIDs.contains(31))
+            XCTAssertEqual(scene.workspaces.workspaceFor(31), 3)
+            XCTAssertTrue(scene.svc.heldWindowIDs.isEmpty)
+
+            now += 3
+            onFullScreenSpace()
+            let there = compute(scene.svc, snapshot: [video], runningPIDs: [8500])
+            XCTAssertEqual(there.returned.map(\.windowID), [31], "trip \(trip)")
+            XCTAssertTrue(there.reopenedAfterClose.isEmpty, "trip \(trip): the same window, not a reopen")
+            XCTAssertTrue(there.goneIDs.isEmpty)
+            XCTAssertEqual(scene.workspaces.workspaceFor(31), 3)
+        }
+    }
+
     // a desktop Space switched away: hidden after the off-screen hold, with
     // its slot reserved, and back as the same window
     func testAWindowOnAnotherDesktopSpaceIsReservedAndComesBackTheSameWindow() {
@@ -1724,6 +1772,17 @@ final class WindowDiscoveryServiceTests: XCTestCase {
         XCTAssertNil(WindowSpaces.standing(windowSpaces: [42], displays: [fullScreen]), "no display has it")
         XCTAssertEqual(WindowSpaces.standing(windowSpaces: [1], displays: [fullScreen, other]), .behindFullScreen)
         XCTAssertEqual(WindowSpaces.standing(windowSpaces: [3], displays: [desktop]), .onOtherDesktop)
+
+        // the full-screen window itself, with another Space shown
+        let typed = WindowSpaces.Display(current: 1, currentIsFullScreen: false, spaces: [1, 3, 1096, 1097],
+                                         fullScreenSpaces: [1096, 1097])
+        let otherFullScreen = WindowSpaces.Display(current: 1097, currentIsFullScreen: true,
+                                                   spaces: [1, 3, 1096, 1097], fullScreenSpaces: [1096, 1097])
+        XCTAssertEqual(WindowSpaces.standing(windowSpaces: [1096], displays: [typed]), .onHiddenFullScreen)
+        XCTAssertEqual(WindowSpaces.standing(windowSpaces: [1096], displays: [otherFullScreen]), .onHiddenFullScreen)
+        XCTAssertEqual(WindowSpaces.standing(windowSpaces: [3], displays: [typed]), .onOtherDesktop)
+        XCTAssertEqual(WindowSpaces.standing(windowSpaces: [1], displays: [otherFullScreen]), .behindFullScreen)
+        XCTAssertNil(WindowSpaces.standing(windowSpaces: [1097], displays: [otherFullScreen]), "on the current Space")
     }
 
     // MARK: - gone (dead pid → fully forgotten)
