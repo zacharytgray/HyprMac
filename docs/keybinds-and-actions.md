@@ -59,9 +59,15 @@ anchoring made a permanent no-op; its wire key is unchanged (see below).
 
 `cycleWindowFocus(Int)` (issue #124) takes `+1` (Focus Next Window) or `-1`
 (Focus Previous Window). It walks the tiles of the focused window's tree, or
-of the tree on the screen under the cursor, in the tree's leaf order
-(`BSPNode.allWindows`), and wraps at the ends. For dwindle that reads left
-half, then top right, then on around, so roughly clockwise. The candidates are
+of the tree on the screen under the cursor, clockwise for next and
+counterclockwise for previous, and wraps at the ends. The order is
+`ActionDispatcher.clockwiseOrder`: the angle of each tile's center around the
+center of the tiles' bounding box, starting from the top-left tile (top edge
+first, then left edge). Equal angles go by window id. The rects are the
+tree's intended rects (`knownFrame`), so a maximized window keeps its tile's
+place. The tree's leaf order is not used: a new window splits the focused
+tile, so leaf order can run counterclockwise on screen (top left, bottom left,
+right in the 2026-11-30 hub check). The candidates are
 `swapCandidates`: floaters, hidden windows and held windows are out, and while
 the scratchpad is up the layer's members are the cycle. From a focused floater
 next enters at the first tile and previous at the last

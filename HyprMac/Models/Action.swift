@@ -48,9 +48,10 @@ enum Action: Equatable {
     /// Cycle through occupied workspaces on the current monitor.
     /// `+1` advances to the next occupied workspace; `-1` rewinds.
     case cycleWorkspace(Int)
-    /// Focus the next (`+1`) or previous (`-1`) tile on the focused
-    /// workspace, in the tree's leaf order, wrapping at the ends. Floating
-    /// windows are not in the cycle.
+    /// Focus the next (`+1`, clockwise) or previous (`-1`, counterclockwise)
+    /// tile on the focused workspace, going around the tiling area from the
+    /// top-left tile and wrapping at the ends. Floating windows are not in
+    /// the cycle.
     case cycleWindowFocus(Int)
     /// Toggle the scratchpad layer — summon all scratchpad windows over a
     /// scrim, or park them back.

@@ -1,16 +1,22 @@
 import XCTest
 @testable import HyprMac
 
-// issue #124: focus the next or previous tile, wrapping, in the tree's leaf
-// order. ActionDispatcher.cycleTarget is the pick; the candidates come from
-// the tree in that order (swapCandidates keeps it).
+// issue #124: focus the next or previous tile, wrapping. the order runs
+// clockwise around the tiling area from the top-left tile
+// (ActionDispatcher.clockwiseOrder); cycleTarget steps along it.
 
 final class FocusCycleTests: XCTestCase {
 
-    private func dwindle(_ ids: [CGWindowID]) -> BSPTree {
+    private let screen = CGRect(x: 0, y: 25, width: 1920, height: 1055)
+
+    private func order(_ tiles: [(CGWindowID, CGRect)]) -> [CGWindowID] {
+        ActionDispatcher.clockwiseOrder(tiles.map { (id: $0.0, rect: Optional($0.1)) })
+    }
+
+    private func dwindleOrder(_ ids: [CGWindowID]) -> [CGWindowID] {
         let tree = BSPTree()
         for id in ids { XCTAssertTrue(tree.insert(makeWindow(id: id))) }
-        return tree
+        return order(tree.layout(in: screen, gap: 8, padding: 8).map { ($0.0.windowID, $0.1) })
     }
 
     private func walk(_ order: [CGWindowID], from start: CGWindowID, step: Int, presses: Int) -> [CGWindowID] {
@@ -24,44 +30,93 @@ final class FocusCycleTests: XCTestCase {
         return seen
     }
 
-    func testNextWalksTheLeafOrderAndWraps() {
-        let order = dwindle([1, 2, 3, 4]).allWindows.map(\.windowID)
-        XCTAssertEqual(order, [1, 2, 3, 4])
-        XCTAssertEqual(walk(order, from: 1, step: 1, presses: 5), [2, 3, 4, 1, 2])
+    // MARK: - clockwise order
+
+    // the hub layout from the live check: a new window split the focused
+    // tile, so the tree's leaf order (T1, T3, T2) ran counterclockwise
+    func testTopLeftBottomLeftRightGoesClockwise() {
+        let t1: CGWindowID = 19227, t2: CGWindowID = 19233, t3: CGWindowID = 19234
+        let tiles: [(CGWindowID, CGRect)] = [
+            (t1, CGRect(x: 8, y: 33, width: 948, height: 473)),    // top left
+            (t3, CGRect(x: 8, y: 514, width: 948, height: 473)),   // bottom left
+            (t2, CGRect(x: 964, y: 33, width: 948, height: 954)),  // right
+        ]
+        let cycle = order(tiles)
+        XCTAssertEqual(cycle, [t1, t2, t3], "top left, right, bottom left")
+        XCTAssertEqual(walk(cycle, from: t1, step: 1, presses: 4), [t2, t3, t1, t2])
+        XCTAssertEqual(walk(cycle, from: t1, step: -1, presses: 4), [t3, t2, t1, t3])
     }
 
-    func testPreviousWalksBackAndWraps() {
-        let order = dwindle([1, 2, 3, 4]).allWindows.map(\.windowID)
-        XCTAssertEqual(walk(order, from: 1, step: -1, presses: 5), [4, 3, 2, 1, 4])
+    func testFourTileDwindleGoesClockwise() {
+        // 1 left half, 2 top right, 3 bottom right's left, 4 bottom right's right
+        let cycle = dwindleOrder([1, 2, 3, 4])
+        XCTAssertEqual(cycle, [1, 2, 4, 3])
+        XCTAssertEqual(walk(cycle, from: 1, step: 1, presses: 5), [2, 4, 3, 1, 2])
+        XCTAssertEqual(walk(cycle, from: 1, step: -1, presses: 5), [3, 4, 2, 1, 3])
     }
 
-    func testThreeTilesBothWays() {
-        let order = dwindle([7, 8, 9]).allWindows.map(\.windowID)
-        XCTAssertEqual(walk(order, from: 8, step: 1, presses: 3), [9, 7, 8])
-        XCTAssertEqual(walk(order, from: 8, step: -1, presses: 3), [7, 9, 8])
+    func testThreeTileDwindleGoesClockwise() {
+        // 1 left half, 2 top right, 3 bottom right
+        let cycle = dwindleOrder([7, 8, 9])
+        XCTAssertEqual(cycle, [7, 8, 9])
+        XCTAssertEqual(walk(cycle, from: 8, step: 1, presses: 3), [9, 7, 8])
+        XCTAssertEqual(walk(cycle, from: 8, step: -1, presses: 3), [7, 9, 8])
     }
 
-    // the order follows the tree, not window ids or insertion order
-    func testOrderFollowsTheTreeAfterASwap() {
-        let tree = dwindle([1, 2, 3])
-        let first = tree.allWindows[0], last = tree.allWindows[2]
-        tree.swap(first, last)
-        let order = tree.allWindows.map(\.windowID)
-        XCTAssertEqual(order, [3, 2, 1])
-        XCTAssertEqual(walk(order, from: 3, step: 1, presses: 3), [2, 1, 3])
+    func testGridGoesClockwiseFromTopLeft() {
+        let tiles: [(CGWindowID, CGRect)] = [
+            (4, CGRect(x: 0, y: 500, width: 500, height: 500)),    // bottom left
+            (3, CGRect(x: 500, y: 500, width: 500, height: 500)),  // bottom right
+            (2, CGRect(x: 500, y: 0, width: 500, height: 500)),    // top right
+            (1, CGRect(x: 0, y: 0, width: 500, height: 500)),      // top left
+        ]
+        XCTAssertEqual(order(tiles), [1, 2, 3, 4])
     }
 
-    // dwindle's leaf order reads left half, then top right, then on around
-    func testDwindleLeafOrderRunsRoughlyClockwise() {
-        let tree = dwindle([1, 2, 3])
-        let rects = Dictionary(uniqueKeysWithValues: tree.layout(
-            in: CGRect(x: 0, y: 0, width: 1200, height: 800), gap: 0, padding: 0)
-            .map { ($0.0.windowID, $0.1) })
-        // 1 holds the left half; 2 and 3 split the right half top to bottom
-        XCTAssertLessThan(rects[1]!.midX, rects[2]!.midX)
-        XCTAssertEqual(rects[2]!.minX, rects[3]!.minX)
-        XCTAssertLessThan(rects[2]!.minY, rects[3]!.minY)
+    // the order is the screen's, so it moves with a swap
+    func testOrderFollowsTheScreenAfterASwap() {
+        let tree = BSPTree()
+        for id: CGWindowID in [1, 2, 3] { tree.insert(makeWindow(id: id)) }
+        tree.swap(tree.allWindows[0], tree.allWindows[2])
+        let cycle = order(tree.layout(in: screen, gap: 8, padding: 8).map { ($0.0.windowID, $0.1) })
+        XCTAssertEqual(cycle, [3, 2, 1])
     }
+
+    // three columns: the middle and right centers sit on one ray from the
+    // center, so the window id decides, whatever order the tiles come in
+    func testEqualAnglesBreakByWindowID() {
+        let left = (CGWindowID(9), CGRect(x: 0, y: 0, width: 300, height: 600))
+        let middle = (CGWindowID(7), CGRect(x: 300, y: 0, width: 300, height: 600))
+        let right = (CGWindowID(5), CGRect(x: 600, y: 0, width: 300, height: 600))
+        XCTAssertEqual(order([left, middle, right]), [9, 5, 7])
+        XCTAssertEqual(order([right, middle, left]), [9, 5, 7])
+        XCTAssertEqual(order([middle, left, right]), [9, 5, 7])
+    }
+
+    // the top-left tile leads even when it isn't first in the tree
+    func testStartIsTheTopLeftTile() {
+        let tiles: [(CGWindowID, CGRect)] = [
+            (2, CGRect(x: 960, y: 0, width: 960, height: 1000)),
+            (1, CGRect(x: 0, y: 0, width: 960, height: 1000)),
+        ]
+        XCTAssertEqual(order(tiles), [1, 2])
+    }
+
+    func testATileWithNoRectGoesLast() {
+        let tiles: [(id: CGWindowID, rect: CGRect?)] = [
+            (id: 8, rect: nil),
+            (id: 2, rect: CGRect(x: 960, y: 0, width: 960, height: 1000)),
+            (id: 6, rect: nil),
+            (id: 1, rect: CGRect(x: 0, y: 0, width: 960, height: 1000)),
+        ]
+        XCTAssertEqual(ActionDispatcher.clockwiseOrder(tiles), [1, 2, 6, 8])
+    }
+
+    func testNoTilesIsEmpty() {
+        XCTAssertEqual(ActionDispatcher.clockwiseOrder([]), [])
+    }
+
+    // MARK: - stepping
 
     func testSingleTileIsANoOp() {
         XCTAssertNil(ActionDispatcher.cycleTarget(in: [5], from: 5, step: 1))

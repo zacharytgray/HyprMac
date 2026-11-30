@@ -1051,11 +1051,12 @@ final class ActionDispatcher {
         cursorManager.warpToCenter(of: target)
     }
 
-    /// Move focus `step` tiles along the focused tree's leaf order (`+1`
-    /// next, `-1` previous), wrapping at the ends. The tree is the focused
-    /// window's `(workspace, screen)`, or the scratchpad layer's while it is
-    /// up. Floating windows are not in the cycle; from a focused floater
-    /// next enters at the first tile and previous at the last (`cycleTarget`).
+    /// Move focus `step` tiles around the focused tree, clockwise for `+1`
+    /// and counterclockwise for `-1`, wrapping at the ends (`clockwiseOrder`).
+    /// The tree is the focused window's `(workspace, screen)`, or the
+    /// scratchpad layer's while it is up. Floating windows are not in the
+    /// cycle; from a focused floater next enters at the first tile and
+    /// previous at the last (`cycleTarget`).
     private func cycleWindowFocus(_ step: Int) {
         let focused = currentFocusedWindow()
         let context: (workspace: Int, screen: NSScreen)
@@ -1069,11 +1070,45 @@ final class ActionDispatcher {
             context = (workspaceManager.workspaceForScreen(screen), screen)
         }
         let tiles = swapCandidates(workspace: context.workspace, screen: context.screen)
-        guard let targetID = Self.cycleTarget(in: tiles.map(\.windowID), from: focused?.windowID, step: step),
+        // the tree's rects, not live frames: a maximized window keeps its tile's place
+        let intended = tilingEngine.intendedTileRects()
+        let order = Self.clockwiseOrder(tiles.map { ($0.windowID, Self.knownFrame($0, intended: intended)) })
+        guard let targetID = Self.cycleTarget(in: order, from: focused?.windowID, step: step),
               let target = tiles.first(where: { $0.windowID == targetID }) else { return }
         hyprLog(.debug, .orchestration,
                 "focus cycle \(step): \(focused?.windowID ?? 0) -> \(targetID) of \(tiles.count) on ws\(context.workspace)")
         landKeyboardFocus(on: stateCache.cachedWindows[targetID] ?? target, reason: "cycleWindowFocus")
+    }
+
+    /// Tile ids clockwise around the center of the tiles' bounding box,
+    /// starting from the top-left tile (top edge first, then left edge, in
+    /// whole points). Equal angles go by window id. A tile with no known rect
+    /// goes last, by id. Pure; the rects are CG (y grows down), so a growing
+    /// angle turns clockwise on screen.
+    static func clockwiseOrder(_ tiles: [(id: CGWindowID, rect: CGRect?)]) -> [CGWindowID] {
+        let placed = tiles.compactMap { t in t.rect.map { (id: t.id, rect: $0) } }
+        let unplaced = tiles.filter { $0.rect == nil }.map(\.id).sorted()
+        guard let first = placed.first else { return unplaced }
+        let bounds = placed.dropFirst().reduce(first.rect) { $0.union($1.rect) }
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        func angle(_ r: CGRect) -> Double { atan2(Double(r.midY - center.y), Double(r.midX - center.x)) }
+        let start = placed.min { a, b in
+            (a.rect.minY.rounded(), a.rect.minX.rounded(), a.id) < (b.rect.minY.rounded(), b.rect.minX.rounded(), b.id)
+        }!
+        let startAngle = angle(start.rect)
+        // turn from the start tile, rounded so float noise can't split a tie
+        func turn(_ r: CGRect) -> Double {
+            var a = angle(r) - startAngle
+            while a < 0 { a += 2 * .pi }
+            while a >= 2 * .pi { a -= 2 * .pi }
+            return (a * 1e6).rounded()
+        }
+        let ordered = placed.sorted { a, b in
+            if a.id == start.id || b.id == start.id { return a.id == start.id && b.id != start.id }
+            let ta = turn(a.rect), tb = turn(b.rect)
+            return ta != tb ? ta < tb : a.id < b.id
+        }
+        return ordered.map(\.id) + unplaced
     }
 
     /// The tile `step` places after `current` in `order`, wrapping at the
