@@ -73,8 +73,8 @@ the scratchpad is up the layer's members are the cycle. From a focused floater
 next enters at the first tile and previous at the last
 (`ActionDispatcher.cycleTarget`). One tile or none is a no-op. It lands like
 `focusDirection` (`landKeyboardFocus`: border, app focus, cursor warp), and glides
-as a traversal. The defaults are Hypr+] for next and Hypr+[ for previous
-(config v3, see Schema versioning). The decoder keeps only the sign of a
+as a traversal. The defaults are Hypr+] for next and Hypr+[ for previous.
+An existing config gets them once, on free chords (see Default keybinds). The decoder keeps only the sign of a
 hand-edited step, so `0` or `3` reads as `+1`. Don't confuse it with
 `FloatingWindowController.cycleFocus`, which is `focusFloating`.
 
@@ -609,8 +609,9 @@ every keybind to defaults, then pushed the reset back through
 iCloud on its next save.
 
 If every keybind is skipped, `keybinds` is empty and
-`UserConfig.mergeNewDefaults` repopulates the full default table,
-so the user gets working binds rather than none.
+`UserConfig.mergeDefaults` repopulates the full default table, even when
+`offeredDefaultKeys` lists them, so the user gets working binds rather than
+none.
 
 Remaining caveat: an older build that skips a newer action and then
 saves writes the shared file without that keybind. The newer
@@ -628,7 +629,7 @@ layout actions.
 
 ## Schema versioning
 
-`config.json` carries a top-level `version`. The current schema is 3
+`config.json` carries a top-level `version`. The current schema is 2
 (`ConfigMigration.currentVersion`), and every save writes it:
 `UserConfig.makeSavedConfig` sets `version: ConfigMigration.currentVersion`.
 
@@ -641,41 +642,23 @@ Steps gated on the version run only when the loaded file is older:
 - v1 → v2: Hypr+F moved from `moveToNextEmptyWorkspace` to `toggleMaximize`
   (`ConfigMigration.migrateHyprFToMaximize`). It rewrites the bind only while
   Hypr+F is still the shipped default and nothing else is bound to maximize.
-  The next save writes the current version, so it runs once.
-- v2 → v3: Hypr+] (Focus Next Window) and Hypr+[ (Focus Previous Window)
-  joined the defaults. `mergeNewDefaults` adds each one only from a file older
-  than v3 (`ConfigMigration.skipsDefault`), only when the config has no bind for
-  that action, and only onto a free chord. A taken chord is skipped with a
-  `.notice` log and never retried. The next save writes `version: 3`.
-
-The v3 gate is how a deleted default stays deleted. A keybind list can't tell
-"deleted" from "never had it": there is no removed-defaults record, and the
-general `mergeNewDefaults` loop puts back any missing default action on every
-load. A file saved at v3 or later was saved by a build that already had the
-cycle keys, so a missing one was deleted on purpose. Older defaults (Hypr+I,
-Hypr+R and the rest) still come back after a delete.
+  The next save writes `version: 2`, so it runs once.
 
 Other keybind moves (`migrateToggleFloating`, `migrateFocusFloating`) are not
 gated on the version. They run on every load and leave a customized bind alone.
 
 A file without `version` runs the v1 → v2 step on every load until a save
-writes the key. The Nix module writes `version = 2` when `settings` leaves it
-out, on purpose: a read-only file is never saved, so the v2 → v3 step adds the
-cycle keys on every load, as it does for every other missing default. Set
-`version = 3` in a hand-written or Nix file to leave them out.
+writes the key. Hand-written and Nix-managed files should set `version = 2`;
+the Nix module adds it when `settings` leaves it out.
 
 An older build that predates the bump reads `version` as an unknown key and
 drops it on its next save, so the file reads as v1 again. That is safe: the
 new build runs the v1 → v2 step again, and it changes only a Hypr+F that is
 still the old default.
 
-A v2 build (0.29.x and earlier) sharing the file over iCloud writes
-`version: 2` and drops the `cycleWindowFocus` binds it can't read. The v3
-build then adds them again on its next load. A user who deleted them on the
-v3 Mac gets them back once that way.
-
 Custom scratchpads (0.30.0) needed no bump: they add an optional key and a
-keybind action, and change no old value.
+keybind action, and change no old value. Neither did `offeredDefaultKeys`
+(see Default keybinds): a file without it loads as before.
 
 A future bump raises `currentVersion`, adds a step in `ConfigMigration` gated
 on the old version, and updates `ConfigMigrationTests` and
@@ -751,14 +734,53 @@ the field on its next save.
 
 ## Default keybinds
 
-`Models/DefaultKeybinds.swift` holds the built-in keybind table.
-`UserConfig.mergeNewDefaults` injects new defaults into existing
-saved configs at load time, so users who upgrade pick up new
-keybinds without resetting their customizations. New default
-actions go in `DefaultKeybinds.swift`; the merge handles the rest.
-A default that must stay deleted once a user deletes it also needs a
-schema bump and a `ConfigMigration.skipsDefault` entry, like the v3 cycle
-keys (see Schema versioning).
+`Models/DefaultKeybinds.swift` holds the built-in keybind table. New
+default actions go there; the merge handles the rest.
+
+Each default is offered to a config once. `config.json` keeps
+`offeredDefaultKeys`, the defaults it has been offered, by
+`Action.defaultKeyName`: the frozen wire key plus any payload values, like
+`switchDesktop(1)` (the legacy key for `switchWorkspace`), `toggleMaximize` or
+`cycleWindowFocus(-1)`. At load, `UserConfig.mergeDefaults`:
+
+- skips every default on the list. Kept, moved to another chord or deleted,
+  it is the user's call now, so a deleted default never comes back on its own.
+- adds a default not on the list only when no bind has its action and its
+  chord is free. A taken chord is skipped with a `.notice` log.
+
+Every save writes this build's whole default list, added or skipped. A
+skipped default is not retried when its chord frees up later; Restore
+Default Keys adds it. Names from a newer build are not kept: an older build
+drops the binds of actions it doesn't know, so the newer build should offer
+those defaults again. An empty `keybinds` (every bind failed to decode)
+ignores the list and gets every default.
+
+The list is saved with the next save, like any setting. A file without it,
+from before 0.30.0 or written by an older build, loads the old way: every
+missing default goes in on a free chord. That first load seeds the list
+with every default, so nothing visible changes for someone who never
+deleted one, and Hypr+] and Hypr+[ (Focus Next and Previous Window, new in
+0.30.0) arrive once where their chords are free. A deleted default that an
+older build would have put back comes back once on that load, as it always
+did, and stays deleted after that.
+
+Read-only configs, such as the Nix module's, are never saved, so they never
+get the list. Every load adds every missing default on a free chord, as
+before. To drop a default there, bind its chord to something else, or write
+`offeredDefaultKeys` into the file yourself.
+
+An older build (0.29.x) sharing the file over iCloud ignores the key and
+drops it on its next save. The next load here is then the first-load case
+again: defaults deleted on this Mac come back once.
+
+Settings → Keys has two buttons under the list. **Restore Default Keys**
+(`UserConfig.restoreDefaultKeys`, planned by `restoreDefaultKeysPlan`) adds
+each default whose action has no bind, on its own chord when the chord is
+free. It keeps every other bind, asks first when it would add something, and
+says in words which defaults it left out: "Focus Next Window wasn't added:
+Hypr+] is used by Retile All Spaces." With nothing to add it says so and
+asks nothing. **Reset keybinds to defaults** replaces the whole list,
+launchers and commands included, after keeping a copy of the file.
 
 The workspace number keys carry three families: Hypr+N switches,
 Hypr+Shift+N moves the window, and Hypr+Ctrl+Shift+N moves it and
@@ -947,7 +969,8 @@ Synced over iCloud when sync is on.
 | Key | Type | Range | Default | Changed in Settings |
 | --- | --- | --- | --- | --- |
 | `version` | integer | 2 | written as 2; missing reads as 1 | File only (see "Schema versioning") |
-| `keybinds` | array of keybinds | — | required; missing built-in binds are added at load | Keys |
+| `keybinds` | array of keybinds | — | required; built-in binds not yet offered are added at load | Keys |
+| `offeredDefaultKeys` | array of strings | `Action.defaultKeyName` values | missing: every absent default is added at load, then the list is seeded | Keys (written with the keybinds; see "Default keybinds") |
 | `gapSize` | number (px) | 0–32, step 2 | required; 8 | Tiling → Gaps → Between windows |
 | `outerPadding` | number (px) | 0–32, step 2 | required; 8 | Tiling → Gaps → Screen edges |
 | `enabled` | boolean | — | required; `true` | General → Status → Tiling, the menu bar, Hypr+P |

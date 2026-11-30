@@ -996,7 +996,15 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         let oldCustomBind = Keybind(
             keyCode: 32, modifiers: [.hypr, .shift], action: .showKeybinds)
         config.keybinds = [oldCustomBind]
+        // the save lists every default as offered: a missing one was deleted
+        config.reloadFromDisk()
+        XCTAssertEqual(config.keybinds, [oldCustomBind])
 
+        // a file from an older build has no list, so the reload offers pause
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: Data(contentsOf: ConfigStore.configPath)) as? [String: Any])
+        object.removeValue(forKey: "offeredDefaultKeys")
+        try JSONSerialization.data(withJSONObject: object).write(to: ConfigStore.configPath)
         config.reloadFromDisk()
 
         XCTAssertTrue(config.keybinds.contains { $0 == oldCustomBind })

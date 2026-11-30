@@ -258,8 +258,9 @@ table with a source for every claim.
 <summary><b>All default keybinds</b></summary>
 <br>
 
-Everything below is configurable in Settings → Keys. The full reference lives at
-[hyprmac.app/guides/keybinds](https://hyprmac.app/guides/keybinds/).
+Everything below is configurable in Settings → Keys. A default you delete stays
+deleted; Restore Default Keys in Settings → Keys brings missing ones back. The
+full reference lives at [hyprmac.app/guides/keybinds](https://hyprmac.app/guides/keybinds/).
 
 | Shortcut | Action |
 |----------|--------|

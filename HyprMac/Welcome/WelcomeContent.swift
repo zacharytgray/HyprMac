@@ -54,7 +54,7 @@ enum WhatsNewFeatures {
         WhatsNewFeature(
             icon: "arrow.clockwise",
             title: "Focus Next and Previous",
-            description: "Hypr+] and Hypr+[ move focus clockwise or back through the tiles on a workspace. Change the keys in Settings → Keys."
+            description: "Hypr+] and Hypr+[ move focus clockwise or back through the tiles on a workspace. A default key you delete now stays deleted, and Restore Default Keys in Settings → Keys brings it back."
         ),
         WhatsNewFeature(
             icon: "menubar.rectangle",

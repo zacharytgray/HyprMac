@@ -13,8 +13,7 @@ enum ConfigMigration {
     /// Current on-disk schema version. Bump in lockstep with the
     /// migration code that handles the new shape.
     /// v2: Hypr+F became maximize.
-    /// v3: Hypr+] and Hypr+[ became Focus Next and Previous Window.
-    static let currentVersion: Int = 3
+    static let currentVersion: Int = 2
 
     /// Schema version of a loaded `SavedConfig`. `nil` maps to v1 —
     /// the version when the field was introduced; every pre-existing
@@ -77,14 +76,6 @@ enum ConfigMigration {
         migrated[index] = Keybind(keyCode: old.keyCode, modifiers: old.modifiers,
                                   action: .toggleMaximize)
         return migrated
-    }
-
-    // a default added at a schema bump joins a config once, when the config is
-    // older than that bump. a file saved at the bump or later has had it, so a
-    // missing one was deleted on purpose and stays deleted.
-    static func skipsDefault(_ bind: Keybind, fromVersion version: Int) -> Bool {
-        if case .cycleWindowFocus = bind.action { return version >= 3 }
-        return false
     }
 
     /// Resolve monitor config, preferring the local file and falling

@@ -874,7 +874,7 @@ private final class ConfigWatch {
 // in the loader.
 //
 // `version` is optional so old configs without it still decode — ConfigMigration
-// treats nil as version 1. every save writes ConfigMigration.currentVersion (3).
+// treats nil as version 1. every save writes ConfigMigration.currentVersion (2).
 struct SavedConfig: Codable {
     let version: Int?
     let keybinds: [Keybind]
@@ -921,6 +921,12 @@ struct SavedConfig: Codable {
     // is written as before. an older build drops it on save; UserConfig
     // rebuilds the names from the rules and keybinds (ScratchpadConfig.reconcile)
     var scratchpads: [ScratchpadDefinition]? = nil
+    // the defaults this config has been offered (Action.defaultKeyName). one
+    // missing from `keybinds` but named here was deleted, and stays deleted.
+    // nil in a file from before 0.30.0, from an older build, and in a
+    // read-only file that is never saved: then every missing default is
+    // added on load, as before
+    var offeredDefaultKeys: [String]? = nil
 }
 
 // MARK: - per-keybind decode tolerance
@@ -958,6 +964,7 @@ extension SavedConfig {
         case focusBorderFlash
         case doubleTapHyprTogglesCapsLock
         case scratchpads
+        case offeredDefaultKeys
     }
 
     init(from decoder: Decoder) throws {
@@ -1035,6 +1042,7 @@ extension SavedConfig {
         self.focusBorderFlash = Self.tolerant(c, .focusBorderFlash)
         self.doubleTapHyprTogglesCapsLock = Self.tolerant(c, .doubleTapHyprTogglesCapsLock)
         self.scratchpads = Self.tolerantScratchpads(c)
+        self.offeredDefaultKeys = Self.tolerant(c, .offeredDefaultKeys)
     }
 
     // per element too. dropped: an id that is no custom scratchpad, and a

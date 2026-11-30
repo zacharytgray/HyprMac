@@ -14,6 +14,7 @@ final class WelcomeContentTests: XCTestCase {
         XCTAssertEqual(features.compactMap { $0.action?.title }, ["Set One Up", "Show Switches"])
         XCTAssertTrue(features[0].description.contains("taken key"), "the shortcut checker rides on the scratchpads row")
         XCTAssertTrue(features[2].description.contains("Hypr+]"))
+        XCTAssertTrue(features[2].description.contains("Restore Default Keys"))
         XCTAssertTrue(features[4].description.contains("0.28.0"))
         XCTAssertEqual(WelcomeContent.productURL.absoluteString, "https://hyprmac.app/")
     }

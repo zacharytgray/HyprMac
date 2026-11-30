@@ -1,7 +1,8 @@
 // Default keybind table that ships with HyprMac. Any new default
-// action goes here. `UserConfig.mergeNewDefaults` injects these into
-// existing saved configs at load time, so users who upgrade pick up
-// new defaults without resetting their customizations.
+// action goes here. `UserConfig.mergeNewDefaults` offers each one to an
+// existing config once, at load time, so users who upgrade pick up new
+// defaults without resetting their customizations, and a default they
+// delete stays deleted.
 
 import Carbon
 
@@ -22,8 +23,7 @@ extension Keybind {
         binds.append(Keybind(keyCode: UInt16(kVK_DownArrow), modifiers: .hypr,
                              action: .focusDirection(.down)))
 
-        // hypr + ] / hypr + [: focus the next or previous tile, clockwise.
-        // existing configs get these once, from a pre-v3 file
+        // hypr + ] / hypr + [: focus the next or previous tile, clockwise
         binds.append(Keybind(keyCode: UInt16(kVK_ANSI_RightBracket), modifiers: .hypr,
                              action: .cycleWindowFocus(1)))
         binds.append(Keybind(keyCode: UInt16(kVK_ANSI_LeftBracket), modifiers: .hypr,
@@ -157,4 +157,25 @@ extension Keybind {
 
         return binds
     }()
+}
+
+extension Keybind {
+    /// Every default's `Action.defaultKeyName`.
+    static let defaultKeyNames: Set<String> = Set(defaults.map(\.action.defaultKeyName))
+}
+
+extension Action {
+    /// A default's name in config.json's `offeredDefaultKeys`: the frozen wire
+    /// key plus any payload values, like "switchWorkspace(1)" or
+    /// "launchApp(com.apple.Terminal)". Built from the wire format, so a Swift
+    /// rename never changes it.
+    var defaultKeyName: String {
+        guard let data = try? JSONEncoder().encode(self),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let (key, payload) = object.first else { return "\(self)" }
+        let values = ((payload as? [String: Any]) ?? [:])
+            .sorted { $0.key < $1.key }
+            .map { "\($0.value)" }
+        return values.isEmpty ? key : "\(key)(\(values.joined(separator: ",")))"
+    }
 }
