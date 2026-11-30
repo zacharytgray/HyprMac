@@ -1,8 +1,10 @@
 // What an outside app activation (Dock click, Cmd-Tab) does when none of that
 // app's windows are on screen, and where a minimized window that comes back
 // takes the user. Pure; `WindowManager.appDidActivate` and the discovery poll
-// run it.
+// run it. `UserActivationFocus` is the window such an activation leaves
+// HyprMac focused on.
 
+import CoreGraphics
 import Foundation
 
 enum DockAffordance: Equatable {
@@ -13,11 +15,22 @@ enum DockAffordance: Equatable {
     case showScratchpad(ScratchpadID)
     case switchWorkspace(Int)
 
+    /// `keyWorkspace` is where the window macOS made key for the app lives,
+    /// when HyprMac tracks it. It wins over the lowest hidden workspace: the
+    /// user picked the app, and macOS picked that window (issue #123).
     static func decide(appWorkspaces: [Int],
+                       keyWorkspace: Int? = nil,
                        visibleWorkspaces: Set<Int>,
                        visibleScratchpad: ScratchpadID?) -> DockAffordance {
         guard !anyVisible(appWorkspaces, visibleWorkspaces: visibleWorkspaces,
                           visibleScratchpad: visibleScratchpad) else { return .none }
+        if let key = keyWorkspace, appWorkspaces.contains(key), !visibleWorkspaces.contains(key) {
+            if let scratchpad = ScratchpadID(workspace: key) {
+                if scratchpad != visibleScratchpad { return .showScratchpad(scratchpad) }
+            } else {
+                return .switchWorkspace(key)
+            }
+        }
         let hidden = appWorkspaces.filter { !visibleWorkspaces.contains($0) }
         // the lowest ID among the app's hidden scratchpads
         if let scratchpad = hidden.compactMap({ ScratchpadID(workspace: $0) })
@@ -51,5 +64,32 @@ enum DockAffordance: Equatable {
         workspaces.contains {
             visibleWorkspaces.contains($0) || (visibleScratchpad != nil && ScratchpadID(workspace: $0) == visibleScratchpad)
         }
+    }
+}
+
+/// Which window HyprMac focuses after the user activates an app (Cmd-Tab, a
+/// Dock click). macOS has already made one of the app's windows key; that
+/// one is the user's pick, and HyprMac's own choices (a switch's remembered
+/// tile, the first tile in the walk) must not replace it (issue #123).
+enum UserActivationFocus {
+    /// The window a switch to `workspace` lands on: the key window when it
+    /// lives there, else the app's lowest window there. Nil when the app has
+    /// none there, and the switch picks as usual.
+    static func switchPick(workspace: Int, keyWindowID: CGWindowID?,
+                           appWindows: [CGWindowID: Int]) -> CGWindowID? {
+        if let key = keyWindowID, appWindows[key] == workspace { return key }
+        return appWindows.filter { $0.value == workspace }.keys.min()
+    }
+
+    /// An activation that needed no switch: the key window to move focus
+    /// and the border to, nil when focus already sits there or the key
+    /// window is not one the user can see. HyprMac moves no window here;
+    /// macOS already made it key.
+    static func adopt(keyWindowID: CGWindowID?, appWindowIDs: Set<CGWindowID>,
+                      focusedID: CGWindowID, borderID: CGWindowID?,
+                      isOnScreen: (CGWindowID) -> Bool) -> CGWindowID? {
+        guard let key = keyWindowID, appWindowIDs.contains(key), isOnScreen(key) else { return nil }
+        if key == focusedID && key == borderID { return nil }
+        return key
     }
 }
