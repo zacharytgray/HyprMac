@@ -320,8 +320,10 @@ class WindowManager {
         self.workspaceOrchestrator.windowsParked = { [weak self] in
             self?.mouseTracker.invalidateWindowListCache()
         }
+        // only moveToWorkspace retiles through here: a key press, so it goes
+        // with the windows already known instead of a walk of every app
         self.workspaceOrchestrator.retile = { [weak self] prepare, completion in
-            self?.retile(prepare: prepare, completion: completion)
+            self?.retile(windows: self?.knownWindowsForPress(), prepare: prepare, completion: completion)
         }
         // the HUD goes up before the hide/retile/focus pass, not after it
         self.workspaceOrchestrator.onWillSwitch = { [weak self] workspace, screen in
@@ -2998,6 +3000,24 @@ class WindowManager {
         if isRunning { retile() }
     }
 
+    /// The windows a key press retiles with, instead of a walk: the last
+    /// snapshot, less what the window server no longer shows on screen and
+    /// what is held. A walk asks every app, and the first press after an app
+    /// went idle waited out its AX timeout (first-swap.log). Discovery still
+    /// walks on its own schedule and admits whatever is new. nil, when the
+    /// window list can't be read, walks as before.
+    private func knownWindowsForPress() -> [HyprWindow]? {
+        guard let stack = WindowStacking.onScreen() else { return nil }
+        return Self.knownWindows(Array(stateCache.cachedWindows.values),
+                                 onScreen: Set(stack.map(\.windowID)), held: heldWindowIDs)
+    }
+
+    static func knownWindows(_ cached: [HyprWindow], onScreen: Set<CGWindowID>,
+                             held: Set<CGWindowID>) -> [HyprWindow] {
+        cached.filter { onScreen.contains($0.windowID) && !held.contains($0.windowID) }
+            .sorted { $0.windowID < $1.windowID }
+    }
+
     /// Run `prepare`, retile every visible workspace, run `completion`.
     @discardableResult
     private func retile(
@@ -4368,6 +4388,7 @@ private extension WindowManager {
         }
         // a write to a window in native full screen takes it out (#104)
         tilingEngine.isInNativeFullScreen = { $0.fullScreenState }
+        tilingEngine.windowServerFrame = { WindowStacking.bounds(of: $0) }
         workspaceManager.isInNativeFullScreen = { $0.fullScreenState }
         // a window sent to the cursor's monitor rolls back to where it opened
         tilingEngine.newcomerOriginSource = { [weak self] id in

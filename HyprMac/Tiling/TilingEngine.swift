@@ -574,6 +574,12 @@ class TilingEngine {
         existingTree(forWorkspace: workspace, screen: screen)?.allWindows.map(\.windowID) ?? []
     }
 
+    /// The tree's own objects for `(workspace, screen)`, for a keyboard pick
+    /// that must not ask any app. Read-only.
+    func windows(inTreeForWorkspace workspace: Int, screen: NSScreen) -> [HyprWindow] {
+        existingTree(forWorkspace: workspace, screen: screen)?.allWindows ?? []
+    }
+
     // MARK: - layout persistence
 
     /// Every window in any tree for `workspace`, on any screen. Read-only.
@@ -3581,7 +3587,25 @@ class TilingEngine {
     }
 
     private func performSwap(_ a: SwapSide, _ b: SwapSide, fit: SwapFit) -> LayoutApplicationOutcome? {
+        // both windows have to answer. one held, or whose app does not answer
+        // now, would keep its leaf unwritten while the other is written onto
+        // it. the walk used to keep such a window out of the pick; the pick
+        // no longer asks any app (first-swap.log)
+        let held = heldWindowIDsSource()
+        for window in [a.window, b.window] where held.contains(window.windowID)
+            || isInNativeFullScreen(window) == nil {
+            hyprLog(.notice, .tiling, "swap: \(window.windowID) did not answer — nothing moved")
+            return .degraded(candidateReason: .readFailed(window.windowID, .cannotComplete),
+                             restorationReason: nil, restorationAttempted: false,
+                             actualFrames: [:], progress: FrameSizingProgressReport())
+        }
         let sides = swapTrees(a, b)
+        let before = sides.reduce(into: [CGWindowID: CGRect]()) { out, side in
+            for (window, frame) in side.tree.layout(in: layoutRect(for: side.key, screen: side.screen),
+                                                    gap: gapSize, padding: outerPadding) {
+                out[window.windowID] = frame
+            }
+        }
 
         // swapFit uses the recorded min sizes which can be seeded
         // (AX-static) rather than confirmed via readback. for windows like
@@ -3610,6 +3634,16 @@ class TilingEngine {
                 hyprLog(.notice, .tiling, "maximize ended: \(id) ws\(side.key.workspace) — swap across screens")
             }
         }
+        // the glide goes out now, from the tree alone. each pass reads its
+        // members (full screen, the rollback capture) before it writes, and a
+        // cold app there held the start back; across screens the first
+        // screen's whole pass did too. the readback still settles what lands
+        let announce = onTeleportWillWrite
+        if let announce {
+            announce(plannedSwapMoves(sides, before: before))
+            onTeleportWillWrite = nil
+        }
+        defer { if announce != nil { onTeleportWillWrite = announce } }
         let generation = beginLayoutGeneration()
         var accepted: LayoutApplicationOutcome?
         for (index, side) in sides.enumerated() {
@@ -3654,6 +3688,30 @@ class TilingEngine {
                     + "\(b.window.windowID)→ws\(a.key.workspace)")
         }
         return accepted
+    }
+
+    /// Where a swap sends its windows, for the glide, before any pass reads
+    /// or writes: each window from where it stands, as the window server
+    /// lists it, or its slot before the swap, to the slot its pass will write
+    /// first. No AX. Held windows are left out, as a pass leaves them.
+    private func plannedSwapMoves(_ sides: [SwapSide], before: [CGWindowID: CGRect]) -> [TeleportMove] {
+        let held = heldWindowIDsSource()
+        var originals: [CGWindowID: CGRect] = [:]
+        var targets: [(CGWindowID, CGRect)] = []
+        for side in sides {
+            let rect = layoutRect(for: side.key, screen: side.screen)
+            let candidate = side.tree.deepClone()
+            let known = knownMinimumConflicts(in: candidate, rect: rect)
+            if !known.isEmpty {
+                candidate.adjustForMinSizes(known, in: rect, gap: gapSize, padding: outerPadding)
+            }
+            for (window, frame) in candidate.layout(in: rect, gap: gapSize, padding: outerPadding)
+            where !held.contains(window.windowID) {
+                targets.append((window.windowID, frame))
+                originals[window.windowID] = windowServerFrame(window.windowID) ?? before[window.windowID]
+            }
+        }
+        return TeleportPlanner.moves(originals: originals, targets: targets)
     }
 
     /// Split-direction toggle for `window`'s parent node. Returns the
@@ -3890,6 +3948,9 @@ class TilingEngine {
     /// out right before its first write. Watching only: nothing set here
     /// touches a tree or a frame.
     var onTeleportWillWrite: (([TeleportMove]) -> Void)?
+    /// Where the window server draws a window, with no app asked. Wired by
+    /// `WindowManager` to the window list; the swap's glide starts from it.
+    var windowServerFrame: (CGWindowID) -> CGRect? = { _ in nil }
     /// The maximized window while `applyTrackedLayout` runs the tree's pass.
     private var passMaximizedID: CGWindowID?
     private var heldWindowIDs: Set<CGWindowID> { passHeldIDs ?? [] }

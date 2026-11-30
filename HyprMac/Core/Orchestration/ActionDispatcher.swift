@@ -1045,8 +1045,10 @@ final class ActionDispatcher {
     /// Swap the focused tile with the nearest tiled window in
     /// `direction` on the same `(workspace, screen)` tree.
     ///
-    /// Candidates are pre-filtered to the focused window's own screen so
-    /// a tied directional pick cannot drift across monitors. With no
+    /// Candidates are the members of the focused window's own tree, so
+    /// a tied directional pick cannot drift across monitors. The pick asks
+    /// no app: candidates, screen and geometry come from the trees, and a
+    /// cold app's AX timeout no longer holds the press (first-swap.log). With no
     /// candidate there, the swap continues past the monitor edge: see
     /// `swapAcrossMonitorEdge`. Rejected
     /// before any mutation when `canSwapWindows` reports a min-size
@@ -1058,24 +1060,16 @@ final class ActionDispatcher {
         guard !stateCache.floatingWindowIDs.contains(focused.windowID) else { return }
         guard let (workspace, screen) = tilingContext(for: focused) else { return }
         let layer = scratchpadLayer()
-        // restrict swap candidates to focused's (workspace, screen) tree.
-        // canSwapWindows already requires both windows in the same tree, so
-        // a cross-monitor candidate would be rejected anyway — but having
-        // the picker pre-filter means it can't drift into a cross-monitor
-        // pick when same-monitor candidates are tied (e.g., a full-width
-        // source with two adjacent windows directly below). in the
-        // scratchpad the tree is the layer's members.
-        let windows = accessibility.getAllWindows().filter { w in
-            !stateCache.floatingWindowIDs.contains(w.windowID)
-                && (layer?.members.contains(w.windowID)
-                    ?? (workspaceManager.isWindowVisible(w.windowID) && displayManager.screen(for: w) == screen))
-        }
+        // swap candidates are focused's (workspace, screen) tree, as the
+        // engine holds it. canSwapWindows requires both windows in the same
+        // tree, and a tied pick can't drift into a cross-monitor one (a
+        // full-width source with two adjacent windows directly below). in
+        // the scratchpad that tree is the layer's.
+        let windows = swapCandidates(workspace: workspace, screen: screen)
 
         // intended tile rects — see focusInDirection for rationale.
         let intended = tilingEngine.intendedTileRects()
-        let frameFor: (HyprWindow) -> CGRect? = {
-            DirectionalGeometry.frame(for: $0.windowID, intended: intended, actual: $0.frame)
-        }
+        let frameFor: (HyprWindow) -> CGRect? = { Self.knownFrame($0, intended: intended) }
         guard let target = accessibility.windowInDirection(direction, from: focused, among: windows, frameFor: frameFor) else {
             // the scratchpad layer is one screen's tree: its edge stays a wall.
             // with the switch off, every edge is a wall, as before 0.30
@@ -1128,13 +1122,7 @@ final class ActionDispatcher {
         let otherWorkspace = workspaceManager.workspaceForScreen(otherScreen)
         // only that screen's tree: a window not admitted yet would fail the
         // fit check and shake the focused window, when nothing should happen
-        let members = Set(tilingEngine.windowIDs(inTreeForWorkspace: otherWorkspace, screen: otherScreen))
-        let windows = accessibility.getAllWindows().filter { w in
-            members.contains(w.windowID)
-                && !stateCache.floatingWindowIDs.contains(w.windowID)
-                && workspaceManager.isWindowVisible(w.windowID)
-                && displayManager.screen(for: w) == otherScreen
-        }
+        let windows = swapCandidates(workspace: otherWorkspace, screen: otherScreen)
         // monitors offset along the edge can leave no tile in line with the
         // source; the tile whose center is nearest then stands at the edge
         let source = frameFor(focused)
@@ -1144,7 +1132,8 @@ final class ActionDispatcher {
         }
         guard let target = accessibility.windowInDirection(direction, from: focused, among: windows, frameFor: frameFor)
                 ?? windows.min(by: { distance($0) < distance($1) }) else { return }
-        hyprLog(.debug, .orchestration, "swap \(direction): across the monitor edge to '\(target.title ?? "?")' (\(target.windowID)) on '\(otherScreen.localizedName)' ws\(otherWorkspace)")
+        // no title: the file log renders debug lines, and a title is an AX read
+        hyprLog(.debug, .orchestration, "swap \(direction): across the monitor edge to \(target.windowID) on '\(otherScreen.localizedName)' ws\(otherWorkspace)")
         guard tilingEngine.canSwapWindows(focused, onWorkspace: workspace, screen: screen,
                                           with: target, onWorkspace: otherWorkspace, screen: otherScreen) else {
             rejectSwap(focused, reason: "swap across monitors would violate min-size constraints")
@@ -1181,8 +1170,35 @@ final class ActionDispatcher {
             guard layer.members.contains(window.windowID) else { return nil }
             return (layer.id.workspace, layer.screen)
         }
+        // the visible tree that holds it, with no app asked. a window in no
+        // tree is placed by its frame
+        for screen in displayManager.screens {
+            let workspace = workspaceManager.workspaceForScreen(screen)
+            if tilingEngine.windowIDs(inTreeForWorkspace: workspace, screen: screen).contains(window.windowID) {
+                return (workspace, screen)
+            }
+        }
         guard let screen = displayManager.screen(for: window) ?? displayManager.screens.first else { return nil }
         return (workspaceManager.workspaceForScreen(screen), screen)
+    }
+
+    /// The tiled windows a keyboard swap may pick on `(workspace, screen)`:
+    /// the tree's own objects, less floaters, hidden windows and the ones
+    /// held because their app did not answer.
+    private func swapCandidates(workspace: Int, screen: NSScreen) -> [HyprWindow] {
+        let held = tilingEngine.heldWindowIDsSource()
+        let layer = scratchpadLayer()
+        return tilingEngine.windows(inTreeForWorkspace: workspace, screen: screen).filter { w in
+            !stateCache.floatingWindowIDs.contains(w.windowID) && !held.contains(w.windowID)
+                && (layer?.members.contains(w.windowID) ?? workspaceManager.isWindowVisible(w.windowID))
+        }
+    }
+
+    /// A window's rect for a keyboard pick without asking its app: the
+    /// tree's intended rect, else the last frame read, else where the
+    /// window server draws it.
+    static func knownFrame(_ window: HyprWindow, intended: [CGWindowID: CGRect]) -> CGRect? {
+        intended[window.windowID] ?? window.cachedFrame ?? window.windowServerFrame
     }
 
     private static let swapRefusedMessage = "Not enough room to swap here"

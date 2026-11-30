@@ -169,6 +169,22 @@ trees brings the maximize back. It sits behind the "Swap across monitors"
 switch in Settings → Advanced → Experimental (`swapAcrossMonitors`). Off, every
 screen edge is a wall, as before.
 
+The swap asks no app before its glide starts. The target comes from the
+focused window's tree (or the other screen's tree), judged by the trees'
+intended rects, then the last frame read, then the window list. Held
+windows are left out. The two swapped windows must answer a full-screen
+read; one held or not answering ends the press with nothing moved and no
+shake. Then the engine sends the glide every window's planned move, from the
+tree alone, before any pass reads its members or writes a frame. Across
+screens that is before both passes. The readback and rollback still decide
+what lands. The pick used to walk every app, and the first
+swap after an app went idle waited out its AX timeout (about 300 ms; across
+screens the first screen's whole pass came before the glide too).
+`Hypr+Ctrl+arrow` and the other moves to a workspace retile with the windows
+already known (the last snapshot, less what the window list no longer shows
+on screen and what is held) instead of a walk. Discovery admits anything
+new on its own schedule.
+
 ## Ratio memory
 
 A Cmd-H looks like a close followed by an open a poll or two later.
