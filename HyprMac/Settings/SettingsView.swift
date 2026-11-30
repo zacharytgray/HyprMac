@@ -250,6 +250,7 @@ enum SettingsSection: String, CaseIterable, Hashable {
 /// A place inside a section that Settings can scroll to.
 enum SettingsAnchor: Hashable {
     case scratchpads
+    case experimental
 }
 
 /// Asks the Settings window to show a section, scrolled to an anchor in it.

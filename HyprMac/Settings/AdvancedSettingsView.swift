@@ -46,6 +46,7 @@ struct AdvancedSettingsView: View {
                 }
             }
         }
+        .id(SettingsAnchor.experimental)
     }
 
     // MARK: sync

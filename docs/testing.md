@@ -222,7 +222,7 @@ Hypr+F (maximize):
   the layout back. Open a new window or close the maximized one: same.
 - Hover and click stay on the maximized window. Dim and the focus border follow it.
 - Each start and end shows the FULLSCREEN HUD. The Full menu bar shows the icon while a
-  showing workspace has a maximized window, and the glyphs again otherwise. Compact
+  showing workspace has a maximized window, and the numbers again otherwise. Compact
   fills its badge while the workspace it shows has one, or puts the icon beside a
   workspace name shown as text: anything but one Latin letter or digit (SF Symbols
   has badge symbols only for those).

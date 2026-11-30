@@ -118,6 +118,10 @@ try them early, turn on **Get beta updates** in Settings → General → Updates
 and you keep the beta you have until the next stable release updates you. **Download Stable**,
 shown there while you run a beta, goes back right away.
 
+Changes to how HyprMac already behaves get a switch in Settings → Advanced → Experimental. They're
+on in betas and off in the first stable release that has them. In 0.30.0 they are "Return to the
+window you left" and "Swap across monitors".
+
 From the first beta on, Homebrew has `brew install --cask zacharytgray/hyprmac/hyprmac@beta`
 (uninstall `hyprmac` first), and Nix has `packages.<system>.hyprmac-beta`.
 

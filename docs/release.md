@@ -75,6 +75,9 @@ tint (`.cyan` by default, `.magenta` for floating or scratchpad). Add
 that's off by default can get a button on its row with `action:` (a
 `WhatsNewAction`: title, done title, `isDone`, `perform`, and an optional
 detail under the row once it's done), since upgraders never see onboarding.
+A button can also open Settings at a place with
+`SettingsWindow.show(_:at:)` and a `SettingsAnchor`, like Set One Up and
+Show Switches.
 Update
 `WelcomeContentTests.testWhatsNewDescribesOnlyThe<version>Changes` to match,
 with the dots removed from the base version (`0201` for 0.20.1, `0300` for
