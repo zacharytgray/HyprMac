@@ -120,7 +120,7 @@ shown there while you run a beta, goes back right away.
 
 Changes to how HyprMac already behaves get a switch in Settings → Advanced → Experimental. They're
 on in betas and off in the first stable release that has them. In 0.30.0 they are "Return to the
-window you left", "Swap across monitors" and "Float Open and Save panels".
+window you left" and "Swap across monitors".
 
 From the first beta on, Homebrew has `brew install --cask zacharytgray/hyprmac/hyprmac@beta`
 (uninstall `hyprmac` first), and Nix has `packages.<system>.hyprmac-beta`.
@@ -343,9 +343,9 @@ included, and the rules leave that window alone until it closes. Only a window t
 tile shakes red. When HyprMac tries to tile a new window and can't, it floats it and asks once per
 app whether to always float windows like it.
 
-With the Experimental switch "Float Open and Save panels" on, an app's Open and Save panels float
-where the app puts them, so the tiles don't move for a window that's gone in a few seconds. A tile
-rule that names the panel by title still tiles it, and **Hypr + T** tiles one by hand.
+An app's Open and Save panels float where the app puts them, so the tiles don't move for a window
+that's gone in a few seconds. A tile rule that names the panel by title still tiles it, and
+**Hypr + T** tiles one by hand.
 
 </details>
 

@@ -1037,13 +1037,14 @@ after a verified close with the same id (Mail, Teams) is a new life:
 discovery asks the book again (`reapplyRules(toReopened:)`) and the
 dispatcher forgets the old choice.
 
-Open and Save panels. With the Experimental switch "Float Open and Save
-panels" on (`ExperimentalFeature.floatFilePanels`), an app's `NSOpenPanel`
-or `NSSavePanel` floats on admission (reason `.filePanel`), where the app
-put it. The panel reports `AXStandardWindow`, so its AX identifier
+Open and Save panels. An app's `NSOpenPanel` or `NSSavePanel` floats on
+admission (reason `.filePanel`), where the app put it. There is no
+setting; 0.30 betas had an Experimental switch, and the
+`HyprMacExperimental.floatFilePanels` key it may have left in UserDefaults
+is never read. The panel reports `AXStandardWindow`, so its AX identifier
 (`open-panel`, `save-panel`; `HyprWindow.isFilePanel`) is the only sign.
 `FloatingAdmissionPolicy.floatsAsFilePanel` reads it once, at first sight,
-and only with the switch on and no title rule or float verdict deciding.
+and only when no title rule or float verdict decides.
 Discovery marks the window in `WindowStateCache.filePanelWindowIDs`, so
 startup and Retile All (`autoFloatReason`) keep it floating without asking
 the app again. A title tile rule beats the panel float, as does the late

@@ -1442,7 +1442,7 @@ private final class RuleTestScreen: SyntheticScreen {
     override var visibleFrame: NSRect { NSRect(x: 0, y: 0, width: 1920, height: 1055) }
 }
 
-// MARK: - Open and Save panels (Experimental "Float Open and Save panels")
+// MARK: - Open and Save panels
 
 /// An Open or Save panel that counts its identifier reads.
 private final class FilePanelWindow: HyprWindow {
@@ -1467,7 +1467,7 @@ final class FilePanelPolicyTests: XCTestCase {
         let appTile = FloatingRule(bundleID: zed, action: .tile)
         let titleFloat = FloatingRule(bundleID: zed, action: .float, match: .titleIs("Open"))
         XCTAssertEqual(P.reason(rule: nil, isSizeSettable: true, isFilePanel: true), .filePanel)
-        XCTAssertNil(P.reason(rule: nil, isSizeSettable: true, isFilePanel: false), "switch off: it tiles")
+        XCTAssertNil(P.reason(rule: nil, isSizeSettable: true, isFilePanel: false), "not a panel: it tiles")
         XCTAssertNil(P.reason(rule: .tile(titleTile), isSizeSettable: true, isFilePanel: true),
                      "a title tile rule wins")
         XCTAssertEqual(P.reason(rule: .tile(appTile), isSizeSettable: true, isFilePanel: true), .filePanel,
@@ -1480,35 +1480,33 @@ final class FilePanelPolicyTests: XCTestCase {
                        .quickLook)
     }
 
-    // one AX read, and none when the switch is off or a rule already decides
+    // one AX read, and none when a rule already decides
     func testTheIdentifierIsReadOnlyWhenItCanDecide() {
         typealias P = FloatingAdmissionPolicy
         var reads = 0
         let read = { () -> Bool in reads += 1; return true }
         let titleTile = FloatingRule(bundleID: zed, action: .tile, match: .titleIs("Open"))
-        XCTAssertFalse(P.floatsAsFilePanel(switchOn: false, rule: nil, isFilePanel: read))
-        XCTAssertFalse(P.floatsAsFilePanel(switchOn: true, rule: .tile(titleTile), isFilePanel: read))
-        XCTAssertFalse(P.floatsAsFilePanel(switchOn: true, rule: .float(nil), isFilePanel: read))
+        XCTAssertFalse(P.floatsAsFilePanel(rule: .tile(titleTile), isFilePanel: read))
+        XCTAssertFalse(P.floatsAsFilePanel(rule: .float(nil), isFilePanel: read))
         XCTAssertEqual(reads, 0)
-        XCTAssertTrue(P.floatsAsFilePanel(switchOn: true, rule: nil, isFilePanel: read))
-        XCTAssertTrue(P.floatsAsFilePanel(switchOn: true, rule: .tile(FloatingRule(bundleID: zed, action: .tile)),
+        XCTAssertTrue(P.floatsAsFilePanel(rule: nil, isFilePanel: read))
+        XCTAssertTrue(P.floatsAsFilePanel(rule: .tile(FloatingRule(bundleID: zed, action: .tile)),
                                           isFilePanel: read))
         XCTAssertEqual(reads, 2)
-        XCTAssertFalse(P.floatsAsFilePanel(switchOn: true, rule: nil, isFilePanel: { false }))
+        XCTAssertFalse(P.floatsAsFilePanel(rule: nil, isFilePanel: { false }))
     }
 }
 
 extension FloatingRuleDiscoveryTests {
     private var zed: String { "dev.zed.Zed" }
 
-    private func panelService(on: Bool, title: String? = "Open") -> (WindowDiscoveryService, WindowStateCache) {
+    private func panelService(title: String? = "Open") -> (WindowDiscoveryService, WindowStateCache) {
         let display = DisplayManager()
         let cache = WindowStateCache()
         let service = WindowDiscoveryService(
             stateCache: cache, accessibility: AccessibilityManager(), displayManager: display,
             workspaceManager: WorkspaceManager(displayManager: display), bundleIDForPID: { [zed] _ in zed },
             isWindowSizeSettable: { _ in true }, windowTitle: { _ in title })
-        service.floatsFilePanels = { on }
         return (service, cache)
     }
 
@@ -1518,8 +1516,9 @@ extension FloatingRuleDiscoveryTests {
                                    floatingRules: rules, focusedWindowID: 0)
     }
 
-    func testAPanelFloatsWithTheSwitchOn() {
-        let (svc, cache) = panelService(on: true)
+    // no setting: every Open and Save panel floats
+    func testAPanelFloatsWithNoSetting() {
+        let (svc, cache) = panelService()
         let panel = FilePanelWindow(id: 7)
         admit(svc, [panel, FilePanelWindow(id: 8, panel: false)])
         XCTAssertTrue(cache.floatingWindowIDs.contains(7))
@@ -1530,25 +1529,17 @@ extension FloatingRuleDiscoveryTests {
         XCTAssertEqual(panel.reads, 1, "read once, at admission")
     }
 
-    func testAPanelTilesWithTheSwitchOff() {
-        let (svc, cache) = panelService(on: false)
-        let panel = FilePanelWindow(id: 7)
-        admit(svc, [panel])
-        XCTAssertFalse(cache.floatingWindowIDs.contains(7))
-        XCTAssertTrue(cache.filePanelWindowIDs.isEmpty)
-        XCTAssertEqual(panel.reads, 0, "no AX read with the switch off")
-    }
-
     func testATitleTileRuleTilesThePanel() {
-        let (svc, cache) = panelService(on: true)
+        let (svc, cache) = panelService()
         let panel = FilePanelWindow(id: 7)
         admit(svc, [panel], rules: [FloatingRule(bundleID: zed, action: .tile, match: .titleIs("Open"))])
         XCTAssertFalse(cache.floatingWindowIDs.contains(7))
+        XCTAssertTrue(cache.filePanelWindowIDs.isEmpty)
         XCTAssertEqual(panel.reads, 0)
     }
 
     func testAnAppTileRuleLeavesThePanelFloating() {
-        let (svc, cache) = panelService(on: true)
+        let (svc, cache) = panelService()
         admit(svc, [FilePanelWindow(id: 7)], rules: [FloatingRule(bundleID: zed, action: .tile)])
         XCTAssertTrue(cache.floatingWindowIDs.contains(7))
     }
@@ -1563,7 +1554,6 @@ extension FloatingRuleDiscoveryTests {
             stateCache: cache, accessibility: AccessibilityManager(), displayManager: display,
             workspaceManager: workspaces, bundleIDForPID: { [zed] _ in zed },
             isWindowSizeSettable: { _ in true }, windowTitle: { _ in title })
-        svc.floatsFilePanels = { true }
         var clock = Date(timeIntervalSinceReferenceDate: 1000)
         svc.now = { clock }
         let rules = [FloatingRule(bundleID: zed, action: .tile, match: .titleIs("Save"))]
@@ -1591,14 +1581,9 @@ extension FloatingRuleControllerTests {
     // Retile All keeps a panel floating, and keeps one the user tiled tiled
     func testRetileAllKeepsAPanelFloatingUntilHyprTTilesIt() {
         let h = Harness()
-        h.controller.floatsFilePanels = { true }
         let panel = h.window(1, bundleID: zoom, title: "Open", floating: true)
         h.cache.filePanelWindowIDs = [1]
         XCTAssertEqual(h.controller.autoFloatReason(panel, excludedBundleIDs: []), .filePanel)
-
-        h.controller.floatsFilePanels = { false }
-        XCTAssertNil(h.controller.autoFloatReason(panel, excludedBundleIDs: []), "switch off: Retile All tiles it")
-        h.controller.floatsFilePanels = { true }
 
         h.controller.toggle(panel, on: h.screen, in: h.workspace)
         XCTAssertFalse(h.cache.floatingWindowIDs.contains(1), "Hypr+T tiles it as usual")

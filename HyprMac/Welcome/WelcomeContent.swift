@@ -47,7 +47,7 @@ enum WhatsNewFeatures {
         WhatsNewFeature(
             icon: "testtube.2",
             title: "Experimental Switches",
-            description: "Three changes to try: focus returns to the window you left on a workspace, Hypr+Shift+arrow swaps across monitors, and Open and Save panels float instead of taking a tile. On in betas.",
+            description: "Two changes to try: focus returns to the window you left on a workspace, and Hypr+Shift+arrow swaps across monitors. On in betas.",
             credit: "nasrullo-m and gtkatakura",
             action: openExperimental()
         ),
@@ -65,7 +65,7 @@ enum WhatsNewFeatures {
         WhatsNewFeature(
             icon: "wrench.and.screwdriver",
             title: "Fixes",
-            description: "The color swatches open the color picker again, broken since 0.28.0. The Hypr corner brackets leave the old window at once. A launching app no longer freezes HyprMac.",
+            description: "The color swatches open the color picker again, broken since 0.28.0. The Hypr corner brackets leave the old window at once. A launching app no longer freezes HyprMac. Open and Save panels float where the app puts them, so the tiles stay put.",
             credit: "Amin-El-Sayed"
         ),
     ]

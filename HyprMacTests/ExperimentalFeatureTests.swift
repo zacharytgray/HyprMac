@@ -72,12 +72,10 @@ final class ExperimentalFeatureTests: XCTestCase {
     func testTheRegistryFeedsTheCardAndSearch() {
         XCTAssertTrue(ExperimentalFeature.all.contains(.returnToLeftWindow))
         XCTAssertTrue(ExperimentalFeature.all.contains(.swapAcrossMonitors))
-        XCTAssertTrue(ExperimentalFeature.all.contains(.floatFilePanels))
         XCTAssertEqual(ExperimentalSettings.shared.features, ExperimentalFeature.all)
         XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.title == "Experimental" })
         XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.title == "Return to the window you left" })
         XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.title == "Swap across monitors" })
-        XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.title == "Float Open and Save panels" })
     }
 
     // the id is part of the stored key: never rename it once shipped
@@ -102,22 +100,16 @@ final class ExperimentalFeatureTests: XCTestCase {
         XCTAssertFalse(stable.isOn(feature))
     }
 
-    func testFloatFilePanelsKeepsItsKeyAndIcon() {
-        XCTAssertEqual(ExperimentalFeature.floatFilePanels.defaultsKey,
-                       "HyprMacExperimental.floatFilePanels")
-        XCTAssertNotNil(NSImage(systemSymbolName: ExperimentalFeature.floatFilePanels.icon,
-                                accessibilityDescription: nil))
-    }
-
-    // on in the beta that brings it, off in the 0.30 stable: panels tile as before
-    func testFloatFilePanelsFollowsTheBuild() throws {
-        let feature = ExperimentalFeature.floatFilePanels
-        let (beta, defaults) = try settings("0.30.0-beta.2", features: [feature])
-        XCTAssertTrue(beta.isOn(feature))
-        let stable = ExperimentalSettings(features: [feature], defaults: defaults, runningVersion: "0.30.0")
-        XCTAssertFalse(stable.isOn(feature))
-        XCTAssertTrue(ExperimentalSettings(features: [feature], defaults: defaults,
-                                           runningVersion: "0.31.0").isOn(feature))
+    // Open and Save panels always float now: no row, no search entry, and
+    // a value a 0.30 beta stored changes nothing
+    func testFloatFilePanelsIsNoLongerASwitch() throws {
+        XCTAssertFalse(ExperimentalFeature.all.contains { $0.id == "floatFilePanels" })
+        XCTAssertFalse(SettingsSearchIndex.entries.contains { $0.title == "Float Open and Save panels" })
+        let (store, defaults) = try settings("0.30.0", features: ExperimentalFeature.all)
+        defaults.set(false, forKey: "HyprMacExperimental.floatFilePanels")
+        for feature in ExperimentalFeature.all {
+            XCTAssertFalse(store.isOn(feature), "\(feature.id) keeps its own default")
+        }
     }
 
     func testEveryRegisteredFlagIsWellFormed() {

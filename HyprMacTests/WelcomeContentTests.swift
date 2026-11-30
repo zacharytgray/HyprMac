@@ -13,10 +13,11 @@ final class WelcomeContentTests: XCTestCase {
         // Set One Up for custom scratchpads, Show Switches for the Experimental card
         XCTAssertEqual(features.compactMap { $0.action?.title }, ["Set One Up", "Show Switches"])
         XCTAssertTrue(features[0].description.contains("taken key"), "the shortcut checker rides on the scratchpads row")
-        XCTAssertTrue(features[1].description.contains("Open and Save panels"))
+        XCTAssertFalse(features[1].description.contains("Open and Save panels"), "panels float with no switch")
         XCTAssertTrue(features[2].description.contains("Hypr+]"))
         XCTAssertTrue(features[2].description.contains("Restore Default Keys"))
         XCTAssertTrue(features[4].description.contains("0.28.0"))
+        XCTAssertTrue(features[4].description.contains("Open and Save panels"))
         XCTAssertEqual(WelcomeContent.productURL.absoluteString, "https://hyprmac.app/")
     }
 

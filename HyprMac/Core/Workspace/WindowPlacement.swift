@@ -63,7 +63,6 @@ final class WindowPlacement {
 
             // an Open or Save panel open at launch: one AX read, at first sight
             if firstSight, !w.isQuickLookPanel, FloatingAdmissionPolicy.floatsAsFilePanel(
-                switchOn: floatingController.floatsFilePanels(),
                 rule: w.floatingVerdict(floatingController.ruleBook), isFilePanel: { w.isFilePanel }) {
                 stateCache.filePanelWindowIDs.insert(w.windowID)
             }

@@ -448,9 +448,6 @@ final class WindowDiscoveryService {
     static let titleRuleRecheckDelays: [TimeInterval] = [0.5, 1, 2, 4]
     /// The rules in force this cycle, for the re-check.
     private var ruleBook = FloatingRuleBook.empty
-    /// The Experimental switch "Float Open and Save panels". A seam so a
-    /// test can set it.
-    var floatsFilePanels: () -> Bool = { ExperimentalSettings.shared.isOn(.floatFilePanels) }
     /// The user floated or tiled the window by hand; no rule touches it.
     /// FloatingWindowController's manual choices.
     var hasManualChoice: (CGWindowID) -> Bool = { _ in false }
@@ -974,7 +971,7 @@ final class WindowDiscoveryService {
         stateCache.filePanelWindowIDs.remove(w.windowID)
         // an Open or Save panel floats where its app put it. one AX read, here
         let filePanel = !w.isQuickLookPanel && FloatingAdmissionPolicy.floatsAsFilePanel(
-            switchOn: floatsFilePanels(), rule: verdict, isFilePanel: { w.isFilePanel })
+            rule: verdict, isFilePanel: { w.isFilePanel })
         if filePanel { stateCache.filePanelWindowIDs.insert(w.windowID) }
         if let reason = FloatingAdmissionPolicy.reason(
             rule: verdict,
@@ -1000,7 +997,7 @@ final class WindowDiscoveryService {
                         + (popup ? "; a pop-up, hover leaves it alone" : ""))
             } else if reason == .filePanel {
                 hyprLog(.notice, .discovery, "auto-float open or save panel: '\(title ?? "?")' (\(w.windowID))"
-                        + " \(bundleID ?? "pid \(w.ownerPID)") — Float Open and Save panels is on")
+                        + " \(bundleID ?? "pid \(w.ownerPID)")")
             } else if reason == .floatRule, let rule = verdict?.rule {
                 hyprLog(.notice, .discovery, "auto-float float rule: \(w.windowID) \(rule.bundleID)"
                         + " \(rule.matchDescription)")

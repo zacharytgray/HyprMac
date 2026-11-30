@@ -12,7 +12,7 @@ enum FloatingAdmissionPolicy {
         case floatRule = "float rule"
         case fixedSize = "window is not resizable"
         case quickLook = "quick look preview"
-        /// an app's Open or Save panel, with the Experimental switch on
+        /// an app's Open or Save panel
         case filePanel = "open or save panel"
     }
 
@@ -25,9 +25,8 @@ enum FloatingAdmissionPolicy {
     /// Why a window floats on admission, or nil when it tiles. A rule
     /// decides before the size check, but a tile rule can't make a window
     /// HyprMac can't resize take a tile: that one still floats.
-    /// `isFilePanel` is an Open or Save panel with "Float Open and Save
-    /// panels" on (`floatsAsFilePanel`). It floats unless a tile rule
-    /// names it by title.
+    /// `isFilePanel` is an Open or Save panel (`floatsAsFilePanel`). It
+    /// floats unless a tile rule names it by title.
     static func reason(rule: FloatingRuleVerdict?, isSizeSettable: Bool?,
                        isQuickLookPanel: Bool = false, isFilePanel: Bool = false) -> Reason? {
         // a preview always floats: it sizes itself to each file
@@ -44,12 +43,10 @@ enum FloatingAdmissionPolicy {
     }
 
     /// Whether a window floats as its app's Open or Save panel. Asked once,
-    /// at first sight. `isFilePanel` is an AX read, so it is skipped with
-    /// the switch off and when a rule already decides by title or floats
-    /// the window anyway.
-    static func floatsAsFilePanel(switchOn: Bool, rule: FloatingRuleVerdict?,
-                                  isFilePanel: () -> Bool) -> Bool {
-        guard switchOn, rule?.isWindowKind != true, rule?.floats != true else { return false }
+    /// at first sight. `isFilePanel` is an AX read, so it is skipped when a
+    /// rule already decides by title or floats the window anyway.
+    static func floatsAsFilePanel(rule: FloatingRuleVerdict?, isFilePanel: () -> Bool) -> Bool {
+        guard rule?.isWindowKind != true, rule?.floats != true else { return false }
         return isFilePanel()
     }
 
@@ -342,10 +339,6 @@ final class FloatingWindowController {
     private let focusController: FocusStateController
     private let focusBorder: FocusBorder
     private let dimmingOverlay: DimmingOverlay
-
-    /// The Experimental switch "Float Open and Save panels". A seam so a
-    /// test can set it.
-    var floatsFilePanels: () -> Bool = { ExperimentalSettings.shared.isOn(.floatFilePanels) }
 
     // closure handles for WM-side helpers used by toggle/cycle/raise.
     var retile: ((@escaping () -> Void) -> Void)?
@@ -1247,7 +1240,6 @@ final class FloatingWindowController {
         let rule = tiledByHand ? nil : window.floatingVerdict(book)
         // marked at first sight; Hypr+T on one keeps it tiled
         let filePanel = !tiledByHand && stateCache.filePanelWindowIDs.contains(window.windowID)
-            && floatsFilePanels()
         return FloatingAdmissionPolicy.reason(
             rule: rule,
             isSizeSettable: isWindowSizeSettable(window),
