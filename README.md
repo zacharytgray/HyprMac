@@ -329,9 +329,8 @@ an app, always float or always tile. A rule for one kind of window beats a rule 
 Make one from the window itself with **Hypr + I**: a small panel over the focused window offers
 to always float or tile all of the app's windows, always float or tile
 windows whose title is or contains text you trim from this window's title (for meeting windows
-whose title carries the meeting's name), or forget the rule that covers it. The menu bar's
-"Focused window" section has the app rules and opens the same panel. Windows that stay on top of
-others, like picture in picture, are never tiled and need no rule.
+whose title carries the meeting's name), or forget the rule that covers it. Windows that stay on
+top of others, like picture in picture, are never tiled and need no rule.
 
 You always win: **Hypr + T** floats or tiles a window by hand whatever the rules say, Never tile
 included, and the rules leave that window alone until it closes. Only a window that can't take a

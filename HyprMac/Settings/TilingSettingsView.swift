@@ -88,7 +88,7 @@ struct TilingSettingsView: View {
     // MARK: float and tile rules
 
     // one list for every rule: an app in Never tile, an app tile rule, and
-    // the rules for one kind of window, made from the menu bar or an action
+    // the rules for one kind of window, made from Hypr+I or an action
     private var rulesCard: some View {
         SettingsCard("Float and tile rules",
                      footer: "A rule for one kind of window beats a rule for its app.") {

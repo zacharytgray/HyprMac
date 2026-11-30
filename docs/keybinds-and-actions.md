@@ -397,13 +397,6 @@ rule set here for a window also drops the user's hand choice for it: it is the
 newest word. Hypr+I is added for existing configs by `mergeNewDefaults` only
 when the chord is free; no `ConfigMigration` step is involved.
 
-**The menu bar's "Focused window" section** takes the window that had focus
-when the menu opened, and acts on it whatever hover does while the menu is up
-(hover focus is paused while a HyprMac panel is open). It shows the rule that
-covers it, "Edit rule for this window…" (the overlay), "Always float all
-<App> windows", "Always tile all <App> windows", and "Forget rule for this
-window". Rows wrap to two lines.
-
 **After a failed tile.** When HyprMac tried to tile a new window, failed, and
 floated it in place (`AdmissionRecovery`), it offers once per app, a moment
 later: "<App> window couldn't tile. Always float windows like this?" with
@@ -907,7 +900,7 @@ Synced over iCloud when sync is on.
 | `keepCursorOnWorkspaceSwitch` | boolean | — | `false` | Mouse → Pointer |
 | `keepFloatingWindowsInFront` | boolean | — | `false`; onboarding preselects it on, 0.29.0's What's New offered Turn On | Tiling → Floating windows |
 | `excludedBundleIDs` | array of bundle IDs | — | `com.apple.FaceTime`, `com.apple.systempreferences` | Tiling → Float and tile rules (Always float an app) |
-| `floatingRules` | array of rules | see "Float and tile rules" | none | Tiling → Float and tile rules, the menu bar, Hypr+I |
+| `floatingRules` | array of rules | see "Float and tile rules" | none | Tiling → Float and tile rules, Hypr+I |
 | `windowRules` | array of rules | see "Window rules" | none | Workspaces → Pin apps |
 | `scratchpads` | array of `{id, name}` | see "Custom scratchpads (config)" | none | Workspaces → Scratchpads |
 | `workspaceNames` | object, `"1"`…`"10"` → name | non-empty names | none | Workspaces → Names |

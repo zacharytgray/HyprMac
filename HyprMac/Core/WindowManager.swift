@@ -4279,21 +4279,6 @@ class WindowManager {
             known: stateCache.knownWindowIDs)
         guard floatingController.rulesChanged(windows: windows) != nil else { return }
         statusPresenter.updateMenuBarState()
-        updateFocusedWindowRuleInfo()
-    }
-
-    /// Fill the menu bar's "Focused window" section when the menu opens.
-    /// The window is fixed then: the rows act on it, whatever hover does
-    /// while the menu is up.
-    func refreshFocusedWindowRuleInfo() {
-        let id = isRunning ? focusResolver.currentFocusedWindow()?.windowID : nil
-        MenuBarState.shared.focusedWindowRule = id.flatMap(floatingRuleCommands.info(for:))
-    }
-
-    /// After a rule change: the same window, its new rule. nil once it's gone.
-    private func updateFocusedWindowRuleInfo() {
-        guard let id = MenuBarState.shared.focusedWindowRule?.windowID else { return }
-        MenuBarState.shared.focusedWindowRule = floatingRuleCommands.info(for: id)
     }
 
     /// The once-per-app offer after a new window couldn't tile. Asked a

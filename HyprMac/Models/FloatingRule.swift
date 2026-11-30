@@ -281,8 +281,8 @@ extension UserConfig {
         floatingRules = rules
     }
 
-    /// Settings' "Always float an app" and the menu's "Always float all
-    /// <App> windows": Never tile for the app, and its app tile rule gone.
+    /// Settings' "Always float an app": Never tile for the app, and its app
+    /// tile rule gone.
     func addAlwaysFloatApp(_ bundleID: String) {
         addFloatingRule(FloatingRule(bundleID: bundleID, action: .float))
     }

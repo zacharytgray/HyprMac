@@ -1,12 +1,11 @@
-// What the window rules overlay, the menu bar's focused-window section and
-// the failed-tile prompt do to one window. They act on the window they were
+// What the window rules overlay and the failed-tile prompt do to one window. They act on the window they were
 // opened for, never on whatever has focus when the user clicks. Edits the
 // config only: WindowManager watches the rule lists and re-applies a change.
 
 import Cocoa
 import Combine
 
-/// One window as the menu bar and the overlay show it, taken when they open.
+/// One window as the overlay shows it, taken when it opens.
 struct FocusedWindowRuleInfo: Equatable {
     let windowID: CGWindowID
     let appName: String

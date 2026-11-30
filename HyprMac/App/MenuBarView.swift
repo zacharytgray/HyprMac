@@ -22,7 +22,6 @@ struct MenuBarView: View {
         VStack(alignment: .leading, spacing: HyprSpacing.md) {
             header
             workspacePanel
-            focusedWindowPanel
             actions
         }
         .padding(HyprSpacing.md)
@@ -30,53 +29,6 @@ struct MenuBarView: View {
         .background(Color.hyprBackground)
         // hover focus pauses while this panel is open (OwnPanelTracker)
         .background(HostingWindowReader { OwnPanelTracker.shared.track($0) })
-        .onAppear { appDelegate.windowManager?.refreshFocusedWindowRuleInfo() }
-    }
-
-    // MARK: focused window
-
-    /// The window that had focus when the menu opened, and its rules. The
-    /// rows act on that window, whatever hover does while the menu is up.
-    /// Settings lists every rule.
-    @ViewBuilder
-    private var focusedWindowPanel: some View {
-        if config.enabled, let info = menuBarState.focusedWindowRule {
-            HyprPanel("Focused window: \(info.appName)") {
-                VStack(spacing: 1) {
-                    Text(info.currentRule ?? "No rule: HyprMac decides")
-                        .font(.hyprMonoXs)
-                        .foregroundStyle(Color.hyprTextTertiary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, HyprSpacing.md)
-                        .padding(.vertical, HyprSpacing.xs)
-                    MenuBarRow("Edit rule for this window…", icon: "slider.horizontal.3") {
-                        appDelegate.windowManager?.showWindowRules(for: info.windowID)
-                    } trailing: {
-                        if let binding = config.keybinds.first(where: { $0.action == .showWindowRules }) {
-                            KeybadgeView(bind: binding, fontSize: 11)
-                        }
-                    }
-                    if !info.appFloats {
-                        MenuBarRow("Always float all \(info.appName) windows", icon: "rectangle.on.rectangle") {
-                            appDelegate.windowManager?.floatingRuleCommands.setAppRule(info.windowID, action: .float)
-                        }
-                    }
-                    if !info.appTiles {
-                        MenuBarRow("Always tile all \(info.appName) windows", icon: "rectangle.split.2x1") {
-                            appDelegate.windowManager?.floatingRuleCommands.setAppRule(info.windowID, action: .tile)
-                        }
-                    }
-                    if info.currentRule != nil {
-                        MenuBarRow("Forget rule for this window", icon: "xmark.circle") {
-                            appDelegate.windowManager?.floatingRuleCommands.forget(info.windowID)
-                        }
-                    }
-                }
-                .padding(.vertical, HyprSpacing.xs)
-            }
-        }
     }
 
     // MARK: header
@@ -354,9 +306,6 @@ class MenuBarState: ObservableObject {
     @Published var scratchpadCount = 0
     /// Whether the scratchpad layer is currently summoned (filled mark).
     @Published var scratchpadVisible = false
-    /// The focused window's rule state, read when the menu opens. nil hides
-    /// the section.
-    @Published var focusedWindowRule: FocusedWindowRuleInfo?
 }
 
 struct MenuBarMonitorSnapshot: Equatable, Identifiable {
