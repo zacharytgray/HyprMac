@@ -133,6 +133,9 @@ enum OffSpaceStanding: Equatable {
     case behindFullScreen
     /// its display shows another desktop Space
     case onOtherDesktop
+    /// it is in native full screen on its own Space, and its display shows
+    /// another Space. no desktop slot is its while it stays there
+    case onHiddenFullScreen
 }
 
 /// The window server's answer for some missing windows.
@@ -150,6 +153,8 @@ enum WindowSpaces {
         let current: UInt64
         let currentIsFullScreen: Bool
         let spaces: Set<UInt64>
+        /// the native full-screen Spaces among `spaces`
+        var fullScreenSpaces: Set<UInt64> = []
     }
 
     /// SkyLight's type for a native full-screen Space.
@@ -162,6 +167,9 @@ enum WindowSpaces {
         let current = Set(displays.map(\.current))
         guard current.isDisjoint(with: windowSpaces) else { return nil }
         guard let display = displays.first(where: { !$0.spaces.isDisjoint(with: windowSpaces) }) else { return nil }
+        // a full-screen window lives on a Space of its own; it is not
+        // behind anything, and the desktop it left has no slot for it
+        if Set(windowSpaces).isSubset(of: display.fullScreenSpaces) { return .onHiddenFullScreen }
         return display.currentIsFullScreen ? .behindFullScreen : .onOtherDesktop
     }
 
@@ -211,11 +219,14 @@ enum WindowSpaces {
     private static func display(from entry: [String: Any]) -> Display? {
         guard let current = entry["Current Space"] as? [String: Any],
               let currentID = (current["ManagedSpaceID"] as? NSNumber)?.uint64Value else { return nil }
-        let spaces = (entry["Spaces"] as? [[String: Any]] ?? [])
+        let entries = entry["Spaces"] as? [[String: Any]] ?? []
+        let spaces = entries.compactMap { ($0["ManagedSpaceID"] as? NSNumber)?.uint64Value }
+        let fullScreen = entries.filter { ($0["type"] as? NSNumber)?.intValue == fullScreenSpaceType }
             .compactMap { ($0["ManagedSpaceID"] as? NSNumber)?.uint64Value }
         let type = (current["type"] as? NSNumber)?.intValue
         return Display(current: currentID, currentIsFullScreen: type == fullScreenSpaceType,
-                       spaces: Set(spaces).union([currentID]))
+                       spaces: Set(spaces).union([currentID]),
+                       fullScreenSpaces: Set(fullScreen).union(type == fullScreenSpaceType ? [currentID] : []))
     }
 }
 

@@ -714,9 +714,18 @@ final class WindowDiscoveryService {
         // the full-screen window itself, leaving full screen: its app lists
         // nothing for a moment and AX reads it as closed. held like a window
         // its app still lists, so a close still ends after the hold
-        let leavingFullScreen = missing.intersection(inFullScreenIDs)
+        // one still in full screen on its own Space, desktop shown: not
+        // leaving, so no hold. held, its leaf kept a slot and the tile
+        // beside it shrank for five seconds on every return to the desktop
+        let onOwnFullScreenSpace = Set(offSpace.filter { $0.value == .onHiddenFullScreen }.keys)
+            .intersection(missing)
+        if !onOwnFullScreenSpace.isEmpty {
+            hyprLog(.notice, .discovery, "on their own full-screen Space: \(onOwnFullScreenSpace.sorted())"
+                    + " — hidden from the desktop now, not held")
+        }
+        let leavingFullScreen = missing.intersection(inFullScreenIDs).subtracting(onOwnFullScreenSpace)
         let listed = listedButOffScreen(missing.subtracting(unreadable).subtracting(switched)
-                                            .subtracting(behindFullScreen),
+                                            .subtracting(behindFullScreen).subtracting(onOwnFullScreenSpace),
                                         runningPIDs: runningPIDs, state: hiddenState,
                                         leavingFullScreen: leavingFullScreen)
         let leaving = listed.intersection(leavingFullScreen).subtracting(heldListedIDs)

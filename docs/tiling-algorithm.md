@@ -999,6 +999,12 @@ A tiled window in native full screen (the green button, Ctrl-Cmd-F, Split
 View) is never written. It stands at the display's frame, and a size write
 takes it out of full screen (issue #104). It keeps its leaf, so its
 neighbours keep their slots, and its tile is there when it comes back.
+That holds while its Space is shown. When the user goes back to the desktop
+and the window stays in full screen, discovery hides it at once, slot
+reserved, and the desktop is laid out without it: its neighbours are not
+shrunk around a slot nobody on the desktop can see. Its Space shown again,
+it returns to its remembered slot while the desktop tiles are held, so
+nothing is written to them.
 
 - **Drift.** A drifted reading asks `AXFullScreen` before it counts. One in
   full screen ends its episode and asks for nothing. Only a drifted window is

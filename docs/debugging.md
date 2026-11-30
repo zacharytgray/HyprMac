@@ -1737,6 +1737,24 @@ window, and a window its app put back on screen was moved with `drift: …
 full screen, macOS pulls its other windows from the park corner onto the
 screen of their Space; on the way back `park repair: '<title>' (<id>) on
 hidden ws<N> reads visible — re-parking` puts each back, which is expected.
+The full-screen window itself, back on the desktop while it stays in full
+screen on its own Space, logs
+
+```
+on their own full-screen Space: [36088] — hidden from the desktop now, not held
+window hidden: 36088 (<bundle>) — on another Space, reserved
+```
+
+in the poll that shows the desktop again. It keeps its workspace and comes
+back as `window returned` (no reopen) when its Space is shown, with
+`slot restored: … back beside […]`, while the desktop tiles are held and
+written nothing. Before this, it was held five seconds as `leaving native
+full screen` on every return to the desktop. Its leaf kept a slot, so the
+`held windows readable again — retiling` pass wrote the tile beside it
+(often the focused one) at half size, and that tile grew back when the hold
+ran out. The window server tells the two apart: a window really leaving
+full screen is on no hidden Space, while one still in full screen is on a
+full-screen Space (type 4) the display does not show.
 The full-screen window itself, on its way out of full screen, logs
 
 ```

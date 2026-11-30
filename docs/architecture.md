@@ -415,7 +415,11 @@ also asked of the window server (`WindowSpaces.answers`, SkyLight): one on
 a Space its display does not show is not a close. Behind a native
 full-screen Space it is held for as long as that Space is in front; on
 another desktop Space it gets the five-second hold and is then hidden with
-its slot reserved. Either way it comes back as the same window: no
+its slot reserved. A window in native full screen on its own Space, with
+the desktop shown, gets no hold: it is hidden with its slot reserved in the
+poll that shows the desktop, so its leaf is gone before the desktop tiles are
+written again (`OffSpaceStanding.onHiddenFullScreen`, from the Space type
+SkyLight reports). Either way it comes back as the same window: no
 reopen, no drift, its slot and hand choice kept. The full-screen window
 itself has a gap of its own: leaving full screen, its app lists none of its
 windows for up to a few seconds while the window is on no hidden Space, so

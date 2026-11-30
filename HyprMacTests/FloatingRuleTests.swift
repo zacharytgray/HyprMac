@@ -783,7 +783,7 @@ final class ReopenedWindowRuleTests: XCTestCase {
         let tile = FloatingRule(bundleID: mail, action: .tile)
         let float = FloatingRule(bundleID: mail, action: .float)
         let late = FloatingRule(bundleID: mail, action: .float, match: .titleContains("Meeting"))
-        for standing: OffSpaceStanding in [.behindFullScreen, .onOtherDesktop] {
+        for standing: OffSpaceStanding in [.behindFullScreen, .onOtherDesktop, .onHiddenFullScreen] {
             let label = String(describing: standing)
             let (handFloated, r1) = hideAndReturn(.absent, before: [tile], after: [tile],
                                                   floating: true, handChoice: true, offSpace: standing)
