@@ -47,7 +47,7 @@ enum WhatsNewFeatures {
         WhatsNewFeature(
             icon: "testtube.2",
             title: "Experimental Switches",
-            description: "Two changes to try: focus returns to the window you left on a workspace, and Hypr+Shift+arrow swaps across monitors. On in betas.",
+            description: "Three changes to try: focus returns to the window you left on a workspace, Hypr+Shift+arrow swaps across monitors, and Open and Save panels float instead of taking a tile. On in betas.",
             credit: "nasrullo-m and gtkatakura",
             action: openExperimental()
         ),

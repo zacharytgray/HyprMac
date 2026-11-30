@@ -82,9 +82,10 @@ class HyprWindow: Equatable, Hashable {
     /// this is the only sign a tiled window is the system file panel.
     static let filePanelIdentifiers: Set<String> = ["open-panel", "save-panel"]
 
-    /// `true` for an app's open or save panel. Read the first time a
-    /// refusal asks, so discovery pays nothing for it, and kept once the
-    /// app has answered. A busy app reads as no and is asked again.
+    /// `true` for an app's open or save panel. Read the first time
+    /// something asks: admission with "Float Open and Save panels" on, else
+    /// a refusal. Kept once the app has answered. A busy app reads as no
+    /// and is asked again.
     var isFilePanel: Bool {
         get {
             if let filePanelAnswer { return filePanelAnswer }
