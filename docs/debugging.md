@@ -1695,6 +1695,18 @@ hold, resets the hotkey state, clears a stuck Dock flag, ends menu tracking
 and hides the scratchpad. So display
 sleep on its own does all of that as well.
 
+### No displays at all
+
+With every display off or unplugged (a closed laptop with nothing attached),
+`DisplayManager.screenUnderCursor()` returns nil and its callers do nothing:
+the focus catch-all after a poll, Hypr+Tab, cycling floaters, new-window
+placement on the cursor's monitor, and workspace switches. Only a switch
+logs it, `[notice] [workspace]`:
+
+```
+switch to 3 skipped: no screens
+```
+
 ### A window vanished for a poll and came back somewhere else
 
 Two kinds of missing window are held rather than judged: kept known, on

@@ -34,7 +34,7 @@ final class WorkspaceOrchestrator {
     /// instead of sitting assigned, visible and in no tree.
     var noteAdmission: (TilingEngine.AdmissionResult) -> Void = { _ in }
 
-    var screenUnderCursor: () -> NSScreen = { NSScreen.main! }
+    var screenUnderCursor: () -> NSScreen? = { NSScreen.main }
     var currentFocusedWindow: () -> HyprWindow? = { nil }
     var actualFocusedWindow: () -> HyprWindow? = { nil }
     var focusTransferredWindow: (HyprWindow) -> Void = { $0.focusWithoutRaise() }
@@ -419,6 +419,11 @@ final class WorkspaceOrchestrator {
     /// for the warp when AX has not caught up with that write yet.
     func switchWorkspace(_ number: Int, preferredWindowID: CGWindowID? = nil,
                          preferredFrame: CGRect? = nil) {
+        // no displays at all: nowhere to switch to
+        guard let currentScreen = screenUnderCursor() else {
+            hyprLog(.notice, .workspace, "switch to \(number) skipped: no screens")
+            return
+        }
         // hold polls off for the duration of the transition. Tahoe AX
         // writes lag, so a poll mid-transition reads stale frames and
         // drift detection can falsely reassign windows. tagged as the
@@ -430,8 +435,6 @@ final class WorkspaceOrchestrator {
         suppressions.suppress(.mouseFocus, for: SuppressionDelay.mouseFocus)
         switchesInFlight += 1
         defer { switchesInFlight -= 1 }
-
-        let currentScreen = screenUnderCursor()
 
         // announce the switch before the AX sweep below. homeScreenForWorkspace
         // is a pure function of the workspace and the live screen layout, so

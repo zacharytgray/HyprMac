@@ -49,7 +49,7 @@ final class FocusResolver {
     /// → AX's reported focused window → `nil`. Each candidate must be
     /// selectable in the cursor's current workspace.
     func currentFocusedWindow() -> HyprWindow? {
-        let screen = displayManager.screenUnderCursor()
+        guard let screen = displayManager.screenUnderCursor() else { return nil }
         let workspace = workspaceManager.workspaceForScreen(screen)
         let wsWindows = workspaceManager.windowIDs(onWorkspace: workspace)
         let bid = focusBorder.trackedWindowID ?? 0
@@ -133,7 +133,7 @@ final class FocusResolver {
             return
         }
 
-        let screen = displayManager.screenUnderCursor()
+        guard let screen = displayManager.screenUnderCursor() else { return }
         let workspace = workspaceManager.workspaceForScreen(screen)
         let wsWindows = workspaceManager.windowIDs(onWorkspace: workspace)
 

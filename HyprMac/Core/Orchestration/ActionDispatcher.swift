@@ -164,7 +164,7 @@ final class ActionDispatcher {
     /// A floater started or stopped filling the display. A tile's change
     /// comes from the engine.
     var onFloaterMaximizeChanged: (_ screen: NSScreen, _ isOn: Bool) -> Void = { _, _ in }
-    var screenUnderCursor: () -> NSScreen = { NSScreen.main! }
+    var screenUnderCursor: () -> NSScreen? = { NSScreen.main }
     // closures used by applyChanges
     var applyForgottenIDCleanup: (CGWindowID) -> Void = { _ in }
     var retile: ([HyprWindow]) -> [TilingEngine.AdmissionResult] = { _ in [] }
@@ -494,7 +494,7 @@ final class ActionDispatcher {
             changes.newWindows.filter { !changes.newOnDisabledMonitor.contains($0.windowID) }
                 + pinnedReopens.filter { homeScratchpad(for: $0) == nil } + cursorReopens,
             reopenedIDs: reopenedIDs,
-            onScreen: cursorMoves.mapValues { _ in cursorScreen },
+            onScreen: cursorScreen.map { screen in cursorMoves.mapValues { _ in screen } } ?? [:],
             fullyForgottenIDs: changes.fullyForgottenIDs
         )
         // a move the capacity plan spilled elsewhere is no move
@@ -512,8 +512,7 @@ final class ActionDispatcher {
             !changes.newOnDisabledMonitor.contains($0.windowID)
                 && !(workspaceManager.workspaceFor($0.windowID).map(ScratchpadID.isScratchpad) ?? false)
         } + changes.returned.filter { changes.reopenedAfterClose.contains($0.windowID) }
-        guard !candidates.isEmpty else { return [:] }
-        let cursorScreen = screenUnderCursor()
+        guard !candidates.isEmpty, let cursorScreen = screenUnderCursor() else { return [:] }
         let cursorEnabled = !workspaceManager.isMonitorDisabled(cursorScreen)
         let target = workspaceManager.workspaceForScreen(cursorScreen)
         let batch = Set((changes.newWindows + changes.returned).map(\.windowID))
@@ -790,8 +789,8 @@ final class ActionDispatcher {
         var groups: [(workspace: Int, windows: [HyprWindow])] = []
         var openedOn: [CGWindowID: Int] = [:]
         for window in windows where admittedIDs.contains(window.windowID) {
-            let screen = chosen[window.windowID] ?? displayManager.screen(for: window) ?? screenUnderCursor()
-            guard !workspaceManager.isMonitorDisabled(screen) else { continue }
+            guard let screen = chosen[window.windowID] ?? displayManager.screen(for: window) ?? screenUnderCursor(),
+                  !workspaceManager.isMonitorDisabled(screen) else { continue }
             let screenWorkspace = workspaceManager.workspaceForScreen(screen)
             var workspace = screenWorkspace
             if let pinned = pinnedWorkspace(for: window) {
@@ -870,7 +869,7 @@ final class ActionDispatcher {
                     let frameDesc = window.frame.map { "(\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))×\(Int($0.height)))" } ?? "nil"
                     let physicalName = physical?.localizedName ?? "nil"
                     let homeName = workspaceManager.homeScreenForWorkspace(workspace)?.localizedName ?? "nil"
-                    hyprLog(.notice, .orchestration, "assignNewWindow: '\(window.title ?? "?")' (\(window.windowID)) frame=\(frameDesc) physical=\(physicalName) cursor=\(cursor.localizedName) → ws\(workspace) home=\(homeName)")
+                    hyprLog(.notice, .orchestration, "assignNewWindow: '\(window.title ?? "?")' (\(window.windowID)) frame=\(frameDesc) physical=\(physicalName) cursor=\(cursor?.localizedName ?? "none") → ws\(workspace) home=\(homeName)")
                     // measurement only, see DeclaredSizeLimits
                     let declared = DeclaredSizeLimits.read(windowID)
                     hyprLog(.notice, .tiling, "declared limits: wid=\(windowID) bundle=\(window.bundleID ?? "none") \(declared?.logText ?? "none")")
@@ -958,8 +957,8 @@ final class ActionDispatcher {
             }
             return
         }
-        let screen = screenUnderCursor()
-        guard !workspaceManager.isMonitorDisabled(screen) else { return }
+        // no screens (every display off or unplugged): nothing to focus
+        guard let screen = screenUnderCursor(), !workspaceManager.isMonitorDisabled(screen) else { return }
         let workspace = workspaceManager.workspaceForScreen(screen)
         let wsWindows = workspaceManager.windowIDs(onWorkspace: workspace)
             .subtracting(stateCache.hiddenWindowIDs)
@@ -1340,7 +1339,7 @@ final class ActionDispatcher {
     /// would. Workspaces on other monitors are skipped — the cycle stays on
     /// the current screen.
     private func cycleOccupiedWorkspace(delta: Int) {
-        let screen = screenUnderCursor()
+        guard let screen = screenUnderCursor() else { return }
         let current = workspaceManager.workspaceForScreen(screen)
         let screenSID = workspaceManager.screenID(for: screen)
 
