@@ -130,17 +130,17 @@ final class InterfaceSnapshotTests: XCTestCase {
         #endif
     }
 
-    // the Full strip at 4x: none, one and two parked, the scratchpad up,
-    // full screen, and the menu panel's mark, dark and light
+    // the Full strip at 4x: nothing parked, windows parked, the scratchpad
+    // up, full screen, and the menu panel's marks, dark and light
     func testRenderMenuBarStrip() throws {
         let entries = MenuBarPresentation.workspaceNumberEntries(active: [2], occupied: [1, 2, 4, 10])
         let cases: [(String, NSImage?)] = [
             ("no scratchpad", MenuBarPresentation.numbersImage(entries)),
-            ("1 parked", MenuBarPresentation.numbersImage(entries, scratchpadCount: 1)),
-            ("2 parked", MenuBarPresentation.numbersImage(entries, scratchpadCount: 2)),
-            ("up, 2", MenuBarPresentation.numbersImage(entries, scratchpadCount: 2, scratchpadVisible: true)),
-            ("full screen, 1", MenuBarPresentation.numbersImage(entries, scratchpadCount: 1, fullscreen: true)),
-            ("panel marks", MenuBarPresentation.numbersImage([], scratchpadCount: 1)),
+            ("parked", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true)),
+            ("up", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true, scratchpadVisible: true)),
+            ("full screen", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true, fullscreen: true)),
+            ("panel, parked", MenuBarPresentation.scratchpadMarkImage(visible: false)),
+            ("panel, up", MenuBarPresentation.scratchpadMarkImage(visible: true)),
         ]
         let strip = VStack(alignment: .leading, spacing: 16) {
             ForEach(Array(cases.enumerated()), id: \.offset) { _, item in

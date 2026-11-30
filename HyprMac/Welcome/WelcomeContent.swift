@@ -54,7 +54,7 @@ enum WhatsNewFeatures {
         WhatsNewFeature(
             icon: "menubar.rectangle",
             title: "Menu Bar Numbers",
-            description: "The Full style shows plain numbers, and a circled S marks the scratchpad. Floating windows have no marks. Window rules moved to Hypr+I.",
+            description: "The Full style shows plain numbers, and an S in a square marks the scratchpad. Floating windows have no marks. Window rules moved to Hypr+I.",
             credit: "nasrullo-m"
         ),
         WhatsNewFeature(

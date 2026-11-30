@@ -58,12 +58,12 @@ struct MenuBarView: View {
             indicatorEnabled: true,
             hasData: menuBarState.hasData,
             monitors: menuBarState.monitors,
-            scratchpadCount: menuBarState.scratchpadCount) {
+            scratchpadHasWindows: menuBarState.scratchpadHasWindows) {
             HyprPanel("Workspaces") {
                 ForEach(menuBarState.monitors) { monitor in
                     monitorRow(monitor)
                 }
-                if menuBarState.scratchpadCount > 0 {
+                if menuBarState.scratchpadHasWindows {
                     Rectangle()
                         .fill(Color.hyprSeparator)
                         .frame(height: 0.5)
@@ -72,10 +72,12 @@ struct MenuBarView: View {
                             visible: menuBarState.scratchpadVisible))
                             .renderingMode(.template)
                             .resizable()
-                            .frame(width: 12, height: 12)
-                            .accessibilityLabel(menuBarState.scratchpadVisible ? "Scratchpad, shown" : "Scratchpad")
-                        Text("\(menuBarState.scratchpadCount) stashed")
+                            .scaledToFit()
+                            .frame(height: 12)
+                            .accessibilityHidden(true)
+                        Text("Scratchpad")
                             .font(.hyprMonoXs)
+                            .accessibilityLabel(menuBarState.scratchpadVisible ? "Scratchpad, shown" : "Scratchpad")
                         Spacer()
                     }
                     .foregroundStyle(Color.overlaySecondary)
@@ -302,8 +304,8 @@ class MenuBarState: ObservableObject {
     /// on the cursor's screen. nil with no screens.
     @Published var compactWorkspace: MenuBarCompactWorkspace?
     @Published var hasData = false
-    /// Number of windows in the scratchpad (0 = hide the scratchpad mark).
-    @Published var scratchpadCount = 0
+    /// Whether the main scratchpad holds windows (false = no scratchpad mark).
+    @Published var scratchpadHasWindows = false
     /// Whether the scratchpad layer is currently summoned (filled mark).
     @Published var scratchpadVisible = false
 }
@@ -399,11 +401,10 @@ enum MenuBarPresentation {
     }
 
     /// The Numbers image's VoiceOver label: the strip, then the scratchpad.
-    static func numbersAccessibilityLabel(numbersText: String, scratchpadCount: Int,
+    static func numbersAccessibilityLabel(numbersText: String, scratchpadHasWindows: Bool,
                                           scratchpadVisible: Bool = false) -> String {
-        guard scratchpadCount > 0 else { return numbersText }
-        let stash = "\(scratchpadCount) \(scratchpadCount == 1 ? "window" : "windows") in the scratchpad"
-            + (scratchpadVisible ? ", shown" : "")
+        guard scratchpadHasWindows else { return numbersText }
+        let stash = "Windows in the scratchpad" + (scratchpadVisible ? ", shown" : "")
         return numbersText.isEmpty ? stash : "\(numbersText). \(stash)"
     }
 
@@ -419,13 +420,15 @@ enum MenuBarPresentation {
     static let numbersFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .medium)
     static let numbersBadgeHeight: CGFloat = 15
     static let numbersGap: CGFloat = 4
+    static let numbersBadgeRadius: CGFloat = 3.5
+    // a shown badge is this much wider than its number; a plain number 2
+    static let numbersBadgePadding: CGFloat = 8
+    static let numbersPlainPadding: CGFloat = 2
 
-    // the scratchpad mark is a badge-high circle with an S in the numbers'
-    // font. the ring is about as thick as the digits' strokes. its count is
-    // a small raised figure, so "S 2 1 4" doesn't read as workspace 2
+    // the scratchpad mark is an S in a badge the same size and corner as
+    // the shown workspace's. the outline is about as thick as the digits'
+    // strokes. the wider gap after it keeps "S 2 4" from reading as one row
     static let scratchpadMarkLineWidth: CGFloat = 1.3
-    static let scratchpadCountFont = NSFont.systemFont(ofSize: 9, weight: .semibold)
-    static let scratchpadCountGap: CGFloat = 1
     static let numbersStripGap: CGFloat = 8
     // the fullscreen icon that stands in for the numbers, at a menu bar symbol's size
     static let fullscreenSymbolConfig = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
@@ -434,11 +437,11 @@ enum MenuBarPresentation {
     /// label draws text in the menu bar's own font and ignores a set one.
     /// A shown workspace is a filled rounded badge with its number cut out,
     /// like the shown workspace in the menu's grid. A label also keeps only
-    /// one image, so the scratchpad mark and its count past one come first in
-    /// it, and the fullscreen icon takes the numbers' place while a window
-    /// fills a shown display. nil when there is nothing to draw.
+    /// one image, so the scratchpad mark comes first in it, and the
+    /// fullscreen icon takes the numbers' place while a window fills a shown
+    /// display. nil when there is nothing to draw.
     static func numbersImage(_ entries: [MenuBarNumberEntry],
-                             scratchpadCount: Int = 0,
+                             scratchpadHasWindows: Bool = false,
                              scratchpadVisible: Bool = false,
                              fullscreen: Bool = false) -> NSImage? {
         let arrow = fullscreen
@@ -446,22 +449,14 @@ enum MenuBarPresentation {
                       accessibilityDescription: nil)?.withSymbolConfiguration(fullscreenSymbolConfig)
             : nil
         let entries = arrow == nil ? entries : []
-        let hasMark = scratchpadCount > 0
+        let hasMark = scratchpadHasWindows
         guard !entries.isEmpty || arrow != nil || hasMark else { return nil }
-        let attrs: [NSAttributedString.Key: Any] = [.font: numbersFont, .foregroundColor: NSColor.black]
-        let strings = entries.map { NSAttributedString(string: "\($0.id)", attributes: attrs) }
+        let strings = entries.map { numbersText("\($0.id)") }
         let widths = zip(entries, strings).map { entry, text in
-            ceil(text.size().width) + (entry.isActive ? 8 : 2)
+            ceil(text.size().width) + (entry.isActive ? numbersBadgePadding : numbersPlainPadding)
         }
-        let count = hasMark && scratchpadCount > 1
-            ? NSAttributedString(string: "\(scratchpadCount)",
-                                 attributes: [.font: scratchpadCountFont, .foregroundColor: NSColor.black])
-            : nil
-        var markWidth: CGFloat = 0
-        if hasMark {
-            markWidth = numbersBadgeHeight
-            if let count { markWidth += scratchpadCountGap + ceil(count.size().width) }
-        }
+        let mark = numbersText("S")
+        let markWidth = hasMark ? badgeWidth(mark) : 0
         let stripWidth = arrow.map { ceil($0.size.width) }
             ?? widths.reduce(0, +) + numbersGap * CGFloat(max(entries.count - 1, 0))
         let gap = markWidth > 0 && stripWidth > 0 ? numbersStripGap : 0
@@ -471,13 +466,9 @@ enum MenuBarPresentation {
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             var x: CGFloat = 0
             if hasMark {
-                let mark = NSRect(x: 0, y: (height - numbersBadgeHeight) / 2,
-                                  width: numbersBadgeHeight, height: numbersBadgeHeight)
-                drawScratchpadMark(in: mark, visible: scratchpadVisible, context: context)
-                if let count {
-                    let size = count.size()
-                    count.draw(at: NSPoint(x: mark.maxX + scratchpadCountGap, y: height - size.height))
-                }
+                let slot = NSRect(x: 0, y: (height - numbersBadgeHeight) / 2,
+                                  width: markWidth, height: numbersBadgeHeight)
+                drawBadge(mark, in: slot, style: scratchpadVisible ? .filled : .outlined, context: context)
                 x = markWidth + gap
             }
             if let arrow {
@@ -485,21 +476,9 @@ enum MenuBarPresentation {
                                       width: arrow.size.width, height: arrow.size.height))
             }
             for (index, entry) in entries.enumerated() {
-                let text = strings[index]
-                let size = text.size()
                 let slot = NSRect(x: x, y: (height - numbersBadgeHeight) / 2,
                                   width: widths[index], height: numbersBadgeHeight)
-                let origin = NSPoint(x: slot.midX - size.width / 2, y: slot.midY - size.height / 2)
-                if entry.isActive {
-                    NSColor.black.setFill()
-                    NSBezierPath(roundedRect: slot, xRadius: 3.5, yRadius: 3.5).fill()
-                    context.saveGState()
-                    context.setBlendMode(.destinationOut)
-                    text.draw(at: origin)
-                    context.restoreGState()
-                } else {
-                    text.draw(at: origin)
-                }
+                drawBadge(strings[index], in: slot, style: entry.isActive ? .filled : .plain, context: context)
                 x += widths[index] + numbersGap
             }
             return true
@@ -510,37 +489,54 @@ enum MenuBarPresentation {
 
     /// The scratchpad mark alone, for the menu's Workspaces panel.
     static func scratchpadMarkImage(visible: Bool) -> NSImage {
-        let side = numbersBadgeHeight
-        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+        let mark = numbersText("S")
+        let size = NSSize(width: badgeWidth(mark), height: numbersBadgeHeight)
+        let image = NSImage(size: size, flipped: false) { rect in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            drawScratchpadMark(in: rect, visible: visible, context: context)
+            drawBadge(mark, in: rect, style: visible ? .filled : .outlined, context: context)
             return true
         }
         image.isTemplate = true
         return image
     }
 
-    // a circle with an S, centered the way a number sits in its badge.
-    // outlined while windows wait in the scratchpad; filled with the S cut
-    // out while it is up, like the shown workspace
-    private static func drawScratchpadMark(in rect: NSRect, visible: Bool, context: CGContext) {
-        let letter = NSAttributedString(string: "S", attributes: [.font: numbersFont,
-                                                                  .foregroundColor: NSColor.black])
-        let size = letter.size()
-        let origin = NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2)
+    private static func numbersText(_ string: String) -> NSAttributedString {
+        NSAttributedString(string: string, attributes: [.font: numbersFont, .foregroundColor: NSColor.black])
+    }
+
+    // a shown workspace's badge width, which the scratchpad mark shares
+    static func badgeWidth(_ text: NSAttributedString) -> CGFloat {
+        ceil(text.size().width) + numbersBadgePadding
+    }
+
+    private enum BadgeStyle { case plain, outlined, filled }
+
+    // one slot of the strip. plain is the bare number; filled is the shown
+    // workspace, its text cut out; outlined is the same badge as a ring.
+    // every style centers the text the same way, so baselines line up
+    private static func drawBadge(_ text: NSAttributedString, in slot: NSRect,
+                                  style: BadgeStyle, context: CGContext) {
+        let size = text.size()
+        let origin = NSPoint(x: slot.midX - size.width / 2, y: slot.midY - size.height / 2)
         NSColor.black.set()
-        if visible {
-            NSBezierPath(ovalIn: rect).fill()
+        switch style {
+        case .plain:
+            text.draw(at: origin)
+        case .filled:
+            NSBezierPath(roundedRect: slot, xRadius: numbersBadgeRadius, yRadius: numbersBadgeRadius).fill()
             context.saveGState()
             context.setBlendMode(.destinationOut)
-            letter.draw(at: origin)
+            text.draw(at: origin)
             context.restoreGState()
-        } else {
+        case .outlined:
+            // inset by half the line so the outer edge matches the filled badge
             let inset = scratchpadMarkLineWidth / 2
-            let ring = NSBezierPath(ovalIn: rect.insetBy(dx: inset, dy: inset))
+            let radius = numbersBadgeRadius - inset
+            let ring = NSBezierPath(roundedRect: slot.insetBy(dx: inset, dy: inset),
+                                    xRadius: radius, yRadius: radius)
             ring.lineWidth = scratchpadMarkLineWidth
             ring.stroke()
-            letter.draw(at: origin)
+            text.draw(at: origin)
         }
     }
 
@@ -551,9 +547,9 @@ enum MenuBarPresentation {
 
     static func showsWorkspaceState(enabled: Bool, indicatorEnabled: Bool,
                                     hasData: Bool, monitors: [MenuBarMonitorSnapshot],
-                                    scratchpadCount: Int) -> Bool {
+                                    scratchpadHasWindows: Bool) -> Bool {
         enabled && indicatorEnabled && hasData
-            && (!monitors.isEmpty || scratchpadCount > 0)
+            && (!monitors.isEmpty || scratchpadHasWindows)
     }
 
     /// The menu's update row: a plain check, or the pending update.
@@ -706,13 +702,13 @@ struct WorkspaceIndicatorLabel: View {
                   // a label keeps one image, so the scratchpad mark is drawn into the numbers
                   let image = MenuBarPresentation.numbersImage(
                     state.numberEntries,
-                    scratchpadCount: state.scratchpadCount,
+                    scratchpadHasWindows: state.scratchpadHasWindows,
                     scratchpadVisible: state.scratchpadVisible,
                     fullscreen: state.isFullscreen) {
             Image(nsImage: image)
                 .accessibilityLabel(MenuBarPresentation.numbersAccessibilityLabel(
                     numbersText: state.isFullscreen ? "Full screen" : state.numbersText,
-                    scratchpadCount: state.scratchpadCount,
+                    scratchpadHasWindows: state.scratchpadHasWindows,
                     scratchpadVisible: state.scratchpadVisible))
                 .help(MenuBarPresentation.monitorSummary(state.monitors, names: config.workspaceNames))
         } else {

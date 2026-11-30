@@ -105,7 +105,7 @@ final class WorkspaceStatusPresenter {
                 id: workspace,
                 isMaximized: maximized.contains(workspace))
         }
-        let scratchpadCount = scratchpad.members(of: .main).count
+        let scratchpadHasWindows = !scratchpad.members(of: .main).isEmpty
         // the menu bar box means main only
         let scratchpadVisible = scratchpad.activeID == .main
 
@@ -117,7 +117,7 @@ final class WorkspaceStatusPresenter {
             if state.isFullscreen != isFullscreen { state.isFullscreen = isFullscreen }
             if state.monitors != monitors { state.monitors = monitors }
             if state.compactWorkspace != compactWorkspace { state.compactWorkspace = compactWorkspace }
-            if state.scratchpadCount != scratchpadCount { state.scratchpadCount = scratchpadCount }
+            if state.scratchpadHasWindows != scratchpadHasWindows { state.scratchpadHasWindows = scratchpadHasWindows }
             if state.scratchpadVisible != scratchpadVisible { state.scratchpadVisible = scratchpadVisible }
             if !state.hasData { state.hasData = true }
         }

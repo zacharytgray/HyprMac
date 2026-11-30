@@ -15,17 +15,17 @@ final class MenuBarPresentationTests: XCTestCase {
 
     func testNumbersAccessibilityLabelAddsTheScratchpad() {
         let strip = "Workspaces 1, 4, showing 4"
-        XCTAssertEqual(MenuBarPresentation.numbersAccessibilityLabel(numbersText: strip, scratchpadCount: 0),
+        XCTAssertEqual(MenuBarPresentation.numbersAccessibilityLabel(numbersText: strip, scratchpadHasWindows: false),
                        strip)
-        XCTAssertEqual(MenuBarPresentation.numbersAccessibilityLabel(numbersText: strip, scratchpadCount: 1),
-                       "Workspaces 1, 4, showing 4. 1 window in the scratchpad")
-        XCTAssertEqual(MenuBarPresentation.numbersAccessibilityLabel(numbersText: "", scratchpadCount: 2),
-                       "2 windows in the scratchpad")
-        XCTAssertEqual(MenuBarPresentation.numbersAccessibilityLabel(numbersText: strip, scratchpadCount: 2,
+        XCTAssertEqual(MenuBarPresentation.numbersAccessibilityLabel(numbersText: strip, scratchpadHasWindows: true),
+                       "Workspaces 1, 4, showing 4. Windows in the scratchpad")
+        XCTAssertEqual(MenuBarPresentation.numbersAccessibilityLabel(numbersText: "", scratchpadHasWindows: true),
+                       "Windows in the scratchpad")
+        XCTAssertEqual(MenuBarPresentation.numbersAccessibilityLabel(numbersText: strip, scratchpadHasWindows: true,
                                                                      scratchpadVisible: true),
-                       "Workspaces 1, 4, showing 4. 2 windows in the scratchpad, shown")
+                       "Workspaces 1, 4, showing 4. Windows in the scratchpad, shown")
         // the label never names the old tray
-        XCTAssertFalse(MenuBarPresentation.numbersAccessibilityLabel(numbersText: "", scratchpadCount: 1)
+        XCTAssertFalse(MenuBarPresentation.numbersAccessibilityLabel(numbersText: "", scratchpadHasWindows: true)
             .lowercased().contains("tray"))
     }
 
@@ -46,35 +46,53 @@ final class MenuBarPresentationTests: XCTestCase {
         XCTAssertNil(MenuBarPresentation.numbersImage([]))
     }
 
-    // a menu bar label keeps one image, so the scratchpad mark and its count are drawn in
-    func testNumbersImageDrawsTheScratchpadMarkAndCount() throws {
+    // a menu bar label keeps one image, so the scratchpad mark is drawn in.
+    // it has no count, and its badge is a shown workspace's badge
+    func testNumbersImageDrawsTheScratchpadMark() throws {
         let entries = MenuBarPresentation.workspaceNumberEntries(active: [4], occupied: [1])
         let plain = try XCTUnwrap(MenuBarPresentation.numbersImage(entries))
-        let marked = try XCTUnwrap(MenuBarPresentation.numbersImage(entries, scratchpadCount: 1))
-        let counted = try XCTUnwrap(MenuBarPresentation.numbersImage(entries, scratchpadCount: 2))
-        XCTAssertGreaterThan(marked.size.width, plain.size.width)
-        XCTAssertGreaterThan(counted.size.width, marked.size.width)
-        XCTAssertTrue(counted.isTemplate)
+        let marked = try XCTUnwrap(MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true))
+        let shown = try XCTUnwrap(MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true,
+                                                                   scratchpadVisible: true))
+        let mark = MenuBarPresentation.scratchpadMarkImage(visible: false)
+        XCTAssertEqual(marked.size.width,
+                       plain.size.width + mark.size.width + MenuBarPresentation.numbersStripGap)
+        XCTAssertEqual(shown.size, marked.size)
+        XCTAssertTrue(marked.isTemplate)
         // the mark is as high as a number badge
         XCTAssertEqual(marked.size.height, MenuBarPresentation.numbersBadgeHeight)
-        // a scratchpad alone still draws
-        XCTAssertNotNil(MenuBarPresentation.numbersImage([], scratchpadCount: 1, scratchpadVisible: true))
+        // a scratchpad alone still draws, and nothing parked draws no mark
+        XCTAssertNotNil(MenuBarPresentation.numbersImage([], scratchpadHasWindows: true, scratchpadVisible: true))
+        XCTAssertNil(MenuBarPresentation.numbersImage([], scratchpadHasWindows: false))
+    }
+
+    // the S badge is the shown workspace's badge: same width as a one-digit
+    // badge, same height
+    func testScratchpadMarkMatchesTheShownWorkspaceBadge() throws {
+        let mark = MenuBarPresentation.scratchpadMarkImage(visible: true)
+        let one = try XCTUnwrap(MenuBarPresentation.numbersImage([MenuBarNumberEntry(id: 4, isActive: true)]))
+        XCTAssertEqual(mark.size, one.size)
+        // a filled S badge and a filled 4 badge carry about the same ink
+        let markInk = try inkFraction(mark)
+        let oneInk = try inkFraction(one)
+        XCTAssertEqual(markInk, oneInk, accuracy: 0.1)
     }
 
     // outlined while windows are parked, filled with the S cut out while it is up
     func testScratchpadMarkFillsWhileTheScratchpadIsUp() throws {
         let parked = MenuBarPresentation.scratchpadMarkImage(visible: false)
         let shown = MenuBarPresentation.scratchpadMarkImage(visible: true)
-        let side = MenuBarPresentation.numbersBadgeHeight
-        XCTAssertEqual(parked.size, NSSize(width: side, height: side))
+        XCTAssertEqual(parked.size, shown.size)
+        XCTAssertEqual(parked.size.height, MenuBarPresentation.numbersBadgeHeight)
         XCTAssertTrue(parked.isTemplate)
         XCTAssertTrue(shown.isTemplate)
         let parkedInk = try inkFraction(parked)
         let shownInk = try inkFraction(shown)
         XCTAssertGreaterThan(parkedInk, 0.1)
         XCTAssertGreaterThan(shownInk, parkedInk + 0.2)
-        // the S is cut out, so the filled mark is not a solid disc
-        XCTAssertLessThan(shownInk, 0.7)
+        // the S is cut out, so the filled mark is not a solid square
+        // (only the rounded corners would miss ink then, about 2%)
+        XCTAssertLessThan(shownInk, 0.9)
     }
 
     // a window filling a shown display swaps the numbers for the fullscreen icon
@@ -84,7 +102,7 @@ final class MenuBarPresentationTests: XCTestCase {
         let fewFull = try XCTUnwrap(MenuBarPresentation.numbersImage(few, fullscreen: true))
         let manyFull = try XCTUnwrap(MenuBarPresentation.numbersImage(many, fullscreen: true))
         XCTAssertEqual(fewFull.size, manyFull.size)
-        let withMark = try XCTUnwrap(MenuBarPresentation.numbersImage(many, scratchpadCount: 1, fullscreen: true))
+        let withMark = try XCTUnwrap(MenuBarPresentation.numbersImage(many, scratchpadHasWindows: true, fullscreen: true))
         XCTAssertGreaterThan(withMark.size.width, manyFull.size.width)
     }
 
@@ -123,22 +141,22 @@ final class MenuBarPresentationTests: XCTestCase {
 
         XCTAssertTrue(MenuBarPresentation.showsWorkspaceState(
             enabled: true, indicatorEnabled: true, hasData: true,
-            monitors: monitors, scratchpadCount: 0))
+            monitors: monitors, scratchpadHasWindows: false))
         XCTAssertFalse(MenuBarPresentation.showsWorkspaceState(
             enabled: false, indicatorEnabled: true, hasData: true,
-            monitors: monitors, scratchpadCount: 0))
+            monitors: monitors, scratchpadHasWindows: false))
         XCTAssertFalse(MenuBarPresentation.showsWorkspaceState(
             enabled: true, indicatorEnabled: false, hasData: true,
-            monitors: monitors, scratchpadCount: 0))
+            monitors: monitors, scratchpadHasWindows: false))
         XCTAssertFalse(MenuBarPresentation.showsWorkspaceState(
             enabled: true, indicatorEnabled: true, hasData: false,
-            monitors: monitors, scratchpadCount: 0))
+            monitors: monitors, scratchpadHasWindows: false))
         XCTAssertFalse(MenuBarPresentation.showsWorkspaceState(
             enabled: true, indicatorEnabled: true, hasData: true,
-            monitors: [], scratchpadCount: 0))
+            monitors: [], scratchpadHasWindows: false))
         XCTAssertTrue(MenuBarPresentation.showsWorkspaceState(
             enabled: true, indicatorEnabled: true, hasData: true,
-            monitors: [], scratchpadCount: 2))
+            monitors: [], scratchpadHasWindows: true))
     }
 
     func testCompactSymbolCoversWorkspaceOneAndTen() {
