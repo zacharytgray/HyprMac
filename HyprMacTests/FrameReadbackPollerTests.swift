@@ -595,6 +595,35 @@ final class FrameReadbackPollerTests: XCTestCase {
         XCTAssertTrue(result.accepted.isEmpty)
     }
 
+    /// an accept is what lowers a remembered floor and the app's hint, so a
+    /// readback that never settles must not produce one
+    func testAnUnstableReadbackAcceptsNothing() {
+        let window = makeWindow(id: 67)
+        let target = CGRect(x: 0, y: 0, width: 300, height: 400)
+        var reads = 0
+        var time: TimeInterval = 0
+        let io = FrameSizingIO(
+            setMessagingTimeout: { _, _ in .success },
+            writeSize: { _, _, _ in .success },
+            writePosition: { _, _, _ in .success },
+            readPosition: { _, _ in (.success, CGPoint.zero) },
+            readSize: { _, _ in
+                reads += 1
+                return (.success, CGSize(width: reads.isMultiple(of: 2) ? 300 : 340, height: 400))
+            },
+            now: { time }, sleep: { time += $0 }, currentGeneration: { 1 }
+        )
+        let result = FrameReadbackPoller(generation: { 1 }, ioFactory: { _, _ in io })
+            .applyLayout([(window, target)],
+                         usableFrame: CGRect(x: 0, y: 0, width: 1000, height: 800),
+                         gap: 8, generation: 1)
+
+        XCTAssertNotEqual(result.verdict, .accepted)
+        XCTAssertFalse(result.progress.readbackStable)
+        XCTAssertTrue(result.accepted.isEmpty)
+        XCTAssertTrue(result.observations.isEmpty)
+    }
+
     func testIOFailureAfterPartialSamplesTeachesNothing() {
         let oversized = makeWindow(id: 65)
         let unreadable = makeWindow(id: 66)

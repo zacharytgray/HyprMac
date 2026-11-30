@@ -566,4 +566,82 @@ final class MinSizeMemoryTests: XCTestCase {
                        MinSizeMemory.Entry(size: CGSize(width: 829, height: 0), provenance: .observed),
                        "a refusal the window made itself is proof; the declared value is not")
     }
+
+    // MARK: - accepted sizes lower the hint (Zed's main window, 659 pt)
+
+    func testAWindowWithNoEntryLowersTheAppsHintToWhatItTook() {
+        let memory = MinSizeMemory()
+        zedRefusal(memory, from: zedWindow(180))
+        // never primed: the 2026-11-30 main window had no entry of its own
+        let main = zedWindow(181)
+
+        memory.lowerIfAccepted(main, actual: CGSize(width: 659, height: 900))
+
+        XCTAssertNil(memory.entry(for: 181), "an accept creates no entry")
+        let next = zedWindow(182)
+        memory.prime([next])
+        XCTAssertEqual(memory.minimumSize(for: next), CGSize(width: 659, height: 0))
+    }
+
+    func testASeededWindowsAcceptAlsoLowersTheAppsHint() {
+        let memory = MinSizeMemory()
+        // primed before the hint existed, so its entry is only a guess
+        let seeded = zedWindow(184)
+        seeded.observedMinSize = CGSize(width: 500, height: 300)
+        memory.prime([seeded])
+        XCTAssertEqual(memory.entry(for: 184)?.provenance, .seeded)
+        zedRefusal(memory, from: zedWindow(183))
+
+        memory.lowerIfAccepted(seeded, actual: CGSize(width: 659, height: 900))
+
+        let next = zedWindow(186)
+        memory.prime([next])
+        XCTAssertEqual(memory.minimumSize(for: next), CGSize(width: 659, height: 0),
+                       "the guess is nobody's evidence, but the size it took is")
+        XCTAssertEqual(memory.entry(for: 184)?.provenance, .seeded)
+    }
+
+    func testAnAcceptedSizeNeverRaisesTheAppsHint() {
+        let memory = MinSizeMemory()
+        zedRefusal(memory, from: zedWindow(187))
+        let wide = zedWindow(188)
+
+        memory.lowerIfAccepted(wide, actual: CGSize(width: 1200, height: 900))
+        // inside the delta is not a smaller size either
+        memory.lowerIfAccepted(wide, actual: CGSize(width: 829 - TilingConfig.lowerMinSizeAcceptedDeltaPx,
+                                                    height: 900))
+
+        let next = zedWindow(189)
+        memory.prime([next])
+        XCTAssertEqual(memory.minimumSize(for: next), CGSize(width: 829, height: 0),
+                       "the height the hint said nothing about stays unknown too")
+    }
+
+    func testAFilePanelsAcceptLeavesTheAppsHintAlone() {
+        let memory = MinSizeMemory()
+        zedRefusal(memory, from: zedWindow(190))
+        let panel = zedWindow(191)
+        panel.isFilePanel = true
+
+        memory.lowerIfAccepted(panel, actual: CGSize(width: 600, height: 400))
+        memory.prime([panel])
+        memory.adoptOwnEvidence(panel, accepted: CGSize(width: 600, height: 400))
+
+        let next = zedWindow(192)
+        memory.prime([next])
+        XCTAssertEqual(memory.minimumSize(for: next), CGSize(width: 829, height: 0))
+        XCTAssertEqual(memory.minimumSize(for: panel), CGSize(width: 600, height: 0),
+                       "the panel's own entry still comes down")
+    }
+
+    func testAWindowOfAnotherAppDoesNotLowerTheHint() {
+        let memory = MinSizeMemory()
+        zedRefusal(memory, from: zedWindow(193))
+
+        memory.lowerIfAccepted(outlookWindow(194), actual: CGSize(width: 400, height: 400))
+
+        let next = zedWindow(195)
+        memory.prime([next])
+        XCTAssertEqual(memory.minimumSize(for: next), CGSize(width: 829, height: 0))
+    }
 }
