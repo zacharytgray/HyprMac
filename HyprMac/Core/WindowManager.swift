@@ -628,6 +628,7 @@ class WindowManager {
             self?.mouseTracker.livePopup(in: windows, frontmostPID: front)
         }
         floatingController.drawnFrame = { $0.onScreenFrame() }
+        floatingController.axFrame = { $0.frame }
         floatingController.restoreFrame = { [weak self] w, frame in
             guard let self else { return }
             // exactly where it was, past a screen edge too: no clamp
@@ -653,7 +654,15 @@ class WindowManager {
             guard let self, let frame = w.onScreenFrame()
                     ?? self.stateCache.cachedWindows[w.windowID]?.frame else { return }
             self.focusBorder.flashError(around: frame, windowID: w.windowID,
-                                        message: FloatToTileRejectionMessage.text(for: reason))
+                                        message: FloatToTileRejectionMessage.text(
+                                            for: reason,
+                                            toggleChord: self.config.keybinds
+                                                .first { $0.action == .toggleFloating }?.chordText))
+        }
+        floatingController.refuseFloatToTile = { [weak self] w, message in
+            guard let self, let frame = w.onScreenFrame()
+                    ?? self.stateCache.cachedWindows[w.windowID]?.frame else { return }
+            self.focusBorder.flashError(around: frame, windowID: w.windowID, message: message)
         }
 
         // the restore must not lift the tile back over the floater it just raised
