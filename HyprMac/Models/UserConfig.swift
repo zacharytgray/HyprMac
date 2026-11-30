@@ -352,8 +352,9 @@ class UserConfig: ObservableObject {
         self.externalControlEnabled = monitorConfig?.externalControlEnabled ?? false
 
         if let saved = savedConfig {
-            let keybinds = Self.mergeNewDefaults(saved: saved.keybinds,
-                                                 fromVersion: ConfigMigration.schemaVersion(of: saved))
+            let keybinds = Self.mergeDefaults(saved: saved.keybinds,
+                                              offered: saved.offeredDefaultKeys.map(Set.init),
+                                              fromVersion: ConfigMigration.schemaVersion(of: saved))
             self.keybinds = keybinds
             self.gapSize = saved.gapSize
             self.outerPadding = saved.outerPadding
@@ -469,13 +470,26 @@ class UserConfig: ObservableObject {
         store.startFileWatcher()
     }
 
-    // inject any default keybinds whose action doesn't exist in the saved set.
-    // handles upgrades where new actions are added (e.g. focusFloating).
-    // never inject onto a chord the user already bound — the injected bind
-    // would silently shadow (or be shadowed by) the user's, and neither is
-    // discoverable. the user can bind the new action manually in Settings.
+    // the keybinds for a config with no offered list: a file from before
+    // 0.30.0, or a read-only one. every missing default goes in on a free chord
     static func mergeNewDefaults(saved: [Keybind],
                                  fromVersion version: Int = ConfigMigration.currentVersion) -> [Keybind] {
+        mergeDefaults(saved: saved, offered: nil, fromVersion: version)
+    }
+
+    // offer each default the config hasn't been offered yet (`offered`, the
+    // file's offeredDefaultKeys). one it has been offered is the user's call
+    // now: kept, moved or deleted, it stays. a new one goes in only when no
+    // bind has its action and its chord is free. a bind on the user's chord
+    // would silently shadow (or be shadowed by) the user's, and neither is
+    // discoverable. the next save lists every default as offered, added or
+    // not, so a skipped one isn't retried; Restore Default Keys adds it.
+    // nil offers everything missing, as before the list. so does an empty
+    // keybind list, so a file whose binds all failed to decode isn't left
+    // with none
+    static func mergeDefaults(saved: [Keybind], offered: Set<String>?,
+                              fromVersion version: Int = ConfigMigration.currentVersion) -> [Keybind] {
+        let offered = saved.isEmpty ? nil : offered
         let toggleMigrated = ConfigMigration.migrateToggleFloating(saved: saved)
         let floatingMigrated = ConfigMigration.migrateFocusFloating(saved: toggleMigrated)
         let saved = ConfigMigration.migrateHyprFToMaximize(saved: floatingMigrated, fromVersion: version)
@@ -483,6 +497,7 @@ class UserConfig: ObservableObject {
         let takenChords = Set(saved.map { "\($0.modifiers.rawValue)-\($0.keyCode)" })
         var merged = saved
         for bind in Keybind.defaults {
+            if let offered, offered.contains(bind.action.defaultKeyName) { continue }
             guard !savedActions.contains("\(bind.action)") else { continue }
             guard !takenChords.contains("\(bind.modifiers.rawValue)-\(bind.keyCode)") else {
                 hyprLog(.notice, .config, "default keybind for \(bind.action) not injected — chord already bound by user")
@@ -491,6 +506,34 @@ class UserConfig: ObservableObject {
             merged.append(bind)
         }
         return merged
+    }
+
+    /// What Restore Default Keys would do to `binds`: each default whose
+    /// action has no bind goes back on its chord when the chord is free. A
+    /// taken one is left out, with the bind that holds its chord.
+    static func restoreDefaultKeysPlan(for binds: [Keybind]) -> DefaultKeysRestore {
+        let actions = Set(binds.map { "\($0.action)" })
+        var added: [Keybind] = []
+        var blocked: [DefaultKeysRestore.Blocked] = []
+        for bind in Keybind.defaults where !actions.contains("\(bind.action)") {
+            if let holder = binds.conflict(with: bind, editing: nil) {
+                blocked.append(.init(bind: bind, holder: holder))
+            } else {
+                added.append(bind)
+            }
+        }
+        return DefaultKeysRestore(added: added, blocked: blocked)
+    }
+
+    /// Settings → Keys → Restore Default Keys. Keeps every bind the user has
+    /// and adds the missing defaults whose chords are free.
+    @discardableResult
+    func restoreDefaultKeys() -> DefaultKeysRestore {
+        let plan = Self.restoreDefaultKeysPlan(for: keybinds)
+        hyprLog(.notice, .config,
+                "restore default keys: \(plan.added.count) added, \(plan.blocked.count) left out (chord in use)")
+        if !plan.added.isEmpty { keybinds += plan.added }
+        return plan
     }
 
     static let defaultExcludedBundleIDs: [String] = [
@@ -578,7 +621,11 @@ class UserConfig: ObservableObject {
             animateFocusIndicator: animateFocusIndicator,
             focusBorderFlash: focusBorderFlash,
             doubleTapHyprTogglesCapsLock: doubleTapHyprTogglesCapsLock,
-            scratchpads: scratchpads.isEmpty ? nil : scratchpads)
+            scratchpads: scratchpads.isEmpty ? nil : scratchpads,
+            // every default has been offered once a load is done. names a
+            // newer build added aren't kept: an older build drops their binds,
+            // and the newer one should offer them again
+            offeredDefaultKeys: Keybind.defaultKeyNames.sorted())
     }
 
     // one update: one save and one runtime signal, like resetAppearanceToDefaults.
@@ -791,8 +838,9 @@ class UserConfig: ObservableObject {
         }
 
         isReloading = true
-        keybinds = Self.mergeNewDefaults(saved: saved.keybinds,
-                                                 fromVersion: ConfigMigration.schemaVersion(of: saved))
+        keybinds = Self.mergeDefaults(saved: saved.keybinds,
+                                      offered: saved.offeredDefaultKeys.map(Set.init),
+                                      fromVersion: ConfigMigration.schemaVersion(of: saved))
         gapSize = saved.gapSize
         outerPadding = saved.outerPadding
         enabled = saved.enabled
@@ -1071,5 +1119,45 @@ extension UserConfig {
         }
         if rules != windowRules { windowRules = rules }
         return true
+    }
+}
+
+/// What Restore Default Keys adds, and the defaults it can't add because
+/// another bind holds their chord.
+struct DefaultKeysRestore: Equatable {
+    struct Blocked: Equatable {
+        let bind: Keybind
+        let holder: Keybind
+    }
+    let added: [Keybind]
+    let blocked: [Blocked]
+
+    var changesAnything: Bool { !added.isEmpty }
+
+    /// "Focus Next Window (Hypr+]), Close Window (Hypr+W)". Past five it
+    /// names four and counts the rest, so the dialog stays short
+    var addedList: String {
+        let names = added.map { "\($0.actionDescription) (\($0.chordText))" }
+        guard names.count > 5 else { return names.joined(separator: ", ") }
+        return names.prefix(4).joined(separator: ", ") + " and \(names.count - 4) more"
+    }
+
+    /// One sentence per default left out, like "Focus Next Window wasn't
+    /// added: Hypr+] is used by Retile All Spaces." Empty when none were.
+    var blockedText: String {
+        blocked.map {
+            "\($0.bind.actionDescription) wasn't added: \($0.bind.chordText) is used by \($0.holder.actionDescription)."
+        }.joined(separator: " ")
+    }
+
+    /// What the Keys tab says after a restore, or when there is nothing to add.
+    var resultText: String {
+        let head: String
+        switch added.count {
+        case 0: head = blocked.isEmpty ? "Every default key is already here." : "No default keys were added."
+        case 1: head = "Added 1 default key."
+        default: head = "Added \(added.count) default keys."
+        }
+        return blockedText.isEmpty ? head : head + " " + blockedText
     }
 }
