@@ -95,6 +95,10 @@ struct FrameReadbackPoller {
     /// across passes spends the same time they do.
     var now: TimeInterval { ioFactory([:], generation).now() }
 
+    /// Wait on the io's own clock, so a budget measured across passes
+    /// counts the wait.
+    func pause(_ interval: TimeInterval) { ioFactory([:], generation).sleep(interval) }
+
     /// The same poller with its deadline capped at `remaining`, what is
     /// left of the attempt's whole budget. Every budget this pass may grow
     /// by stays under the cap too.

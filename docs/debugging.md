@@ -1482,6 +1482,13 @@ runs under the scale-change budget. Once the drop's 2.5-second budget is
 spent, the longer try is cut instead: `frame attempt AX timeout recovery
 skipped: phase=<…> reason=<trace> ids=[…] — the drop's time budget is spent`.
 
+A verified layout whose window arriving from another screen times out logs
+`verified layout AX timeout retry: reason=<trace> pause=150ms ids=[…]`, then
+`… retry accepted` or `… retry refused: reason=<trace> off=[…]` before the
+rollback. A rollback that times out logs `verified layout rollback AX
+timeout: reason=<trace> — once more in 150ms`, then `verified layout
+rollback retry accepted` or `… refused: reason=<trace>`.
+
 ### Tab detach followed by a false restoration warning
 
 A tab detach during a drag can fail the release read and the restoration, then
