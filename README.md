@@ -371,9 +371,9 @@ sidebar. Most are saved as JSON at
 copied to `config.json.unreadable` before a save overwrites it.
 
 HyprMac lives in the menu bar and stays out of the Dock. Settings → General → Menu bar and Dock can add a
-Dock icon and pick the menu bar style. Full shows every workspace in use. Its Workspace glyphs
-choice draws them as Squares (the default, empty workspaces as dots) or as Numbers (only the
-workspaces in use, the shown one as a filled badge, with no floating-window marks). Compact shows one
+Dock icon and pick the menu bar style. Full shows every workspace in use by number, the shown one
+as a filled badge. A circled S before them means windows are parked in the scratchpad, with a
+small count past one; it fills while the scratchpad is up. Compact shows one
 workspace: the one you just switched to, then the focused window's workspace. With nothing
 focused, it shows the workspace on the monitor under the pointer. The badge shows the workspace
 number, or its name from Workspace names when that is one Latin letter or digit (SF Symbols has

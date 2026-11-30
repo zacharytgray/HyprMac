@@ -115,9 +115,13 @@ struct MenuBarView: View {
                     Rectangle()
                         .fill(Color.hyprSeparator)
                         .frame(height: 0.5)
-                    HStack(spacing: 3) {
-                        Image(systemName: "tray")
-                            .font(.system(size: 10))
+                    HStack(spacing: 4) {
+                        Image(nsImage: MenuBarPresentation.scratchpadMarkImage(
+                            visible: menuBarState.scratchpadVisible))
+                            .renderingMode(.template)
+                            .resizable()
+                            .frame(width: 12, height: 12)
+                            .accessibilityLabel(menuBarState.scratchpadVisible ? "Scratchpad, shown" : "Scratchpad")
                         Text("\(menuBarState.scratchpadCount) stashed")
                             .font(.hyprMonoXs)
                         Spacer()
@@ -154,7 +158,6 @@ struct MenuBarView: View {
                             .frame(width: 25, height: 23)
                             .background(RoundedRectangle(cornerRadius: 4).fill(workspace.isActive ? Color.overlayPrimary : (workspace.isOccupied ? Color.overlaySecondary.opacity(0.24) : Color.white.opacity(0.06))))
                             .foregroundStyle(workspace.isActive ? Color.hyprBackground : Color.hyprTextPrimary)
-                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(workspace.hasFloatingWindows ? config.resolvedFloatingColor : Color.clear, lineWidth: 1.5))
                     }.buttonStyle(.plain).disabled(!config.enabled).help("Switch to \(UserConfig.workspaceDisplayName(workspace.id, names: config.workspaceNames, fallback: "workspace \(workspace.id)"))")
                 }
             }
@@ -337,20 +340,19 @@ enum SettingsWindow {
 // WorkspaceIndicatorLabel observes it.
 class MenuBarState: ObservableObject {
     static let shared = MenuBarState()
-    @Published var labelText = ""
     /// The Numbers strip in words, for VoiceOver ("Workspaces 1, 4, showing 4").
     @Published var numbersText = ""
     @Published var numberEntries: [MenuBarNumberEntry] = []
-    /// A window fills a display showing now. The label swaps the glyphs for one icon.
+    /// A window fills a display showing now. The label swaps the numbers for one icon.
     @Published var isFullscreen = false
     @Published var monitors: [MenuBarMonitorSnapshot] = []
     /// The compact style's one badge: the focused workspace, else the one
     /// on the cursor's screen. nil with no screens.
     @Published var compactWorkspace: MenuBarCompactWorkspace?
     @Published var hasData = false
-    /// Number of windows in the scratchpad (0 = hide the tray glyph).
+    /// Number of windows in the scratchpad (0 = hide the scratchpad mark).
     @Published var scratchpadCount = 0
-    /// Whether the scratchpad layer is currently summoned (filled tray).
+    /// Whether the scratchpad layer is currently summoned (filled mark).
     @Published var scratchpadVisible = false
     /// The focused window's rule state, read when the menu opens. nil hides
     /// the section.
@@ -384,13 +386,11 @@ struct MenuBarWorkspaceBadge: Equatable, Identifiable {
     let id: Int
     let isActive: Bool
     let isOccupied: Bool
-    let hasFloatingWindows: Bool
 }
 
 /// The workspace the Compact style shows, and what its badge marks.
 struct MenuBarCompactWorkspace: Equatable {
     let id: Int
-    let hasFloatingWindows: Bool
     let isMaximized: Bool
 }
 
@@ -430,44 +430,11 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
     }
 }
 
-/// How the Full style draws the workspace strip. Per Mac, kept in UserDefaults.
-enum MenuBarGlyphStyle: String, CaseIterable, Identifiable {
-    /// every workspace up to the last one in use, empty ones as dots
-    case squares
-    /// only the workspaces in use, by number, the shown one a filled badge
-    case numbers
-
-    var id: Self { self }
-
-    var displayName: String {
-        switch self {
-        case .squares: return "Squares"
-        case .numbers: return "Numbers"
-        }
-    }
-}
-
 enum MenuBarPresentation {
     static func workspaceBadgeRows(_ badges: [MenuBarWorkspaceBadge]) -> [[MenuBarWorkspaceBadge]] {
         stride(from: 0, to: badges.count, by: 5).map { start in
             Array(badges[start..<min(start + 5, badges.count)])
         }
-    }
-
-    static func workspaceGlyphs(active: Set<Int>, occupied: Set<Int>,
-                                floating: Set<Int>) -> String {
-        let lastWorkspace = max(active.max() ?? 1, occupied.max() ?? 1)
-        return (1...lastWorkspace).map { workspace in
-            if active.contains(workspace) {
-                return floating.contains(workspace)
-                    ? HyprGlyph.workspaceShownFloating : HyprGlyph.workspaceShown
-            }
-            if occupied.contains(workspace) {
-                return floating.contains(workspace)
-                    ? HyprGlyph.workspaceWaitingFloating : HyprGlyph.workspaceWaiting
-            }
-            return HyprGlyph.workspaceEmpty
-        }.joined(separator: " ")
     }
 
     /// The Numbers strip in words, for VoiceOver: "Workspaces 1, 4, showing 4".
@@ -483,9 +450,11 @@ enum MenuBarPresentation {
     }
 
     /// The Numbers image's VoiceOver label: the strip, then the scratchpad.
-    static func numbersAccessibilityLabel(numbersText: String, scratchpadCount: Int) -> String {
+    static func numbersAccessibilityLabel(numbersText: String, scratchpadCount: Int,
+                                          scratchpadVisible: Bool = false) -> String {
         guard scratchpadCount > 0 else { return numbersText }
         let stash = "\(scratchpadCount) \(scratchpadCount == 1 ? "window" : "windows") in the scratchpad"
+            + (scratchpadVisible ? ", shown" : "")
         return numbersText.isEmpty ? stash : "\(numbersText). \(stash)"
     }
 
@@ -502,57 +471,69 @@ enum MenuBarPresentation {
     static let numbersBadgeHeight: CGFloat = 15
     static let numbersGap: CGFloat = 4
 
-    // the tray matches the SF Symbol a menu bar label draws. its count is a
-    // small raised figure, so "tray 2 1 4" doesn't read as workspace 2
-    static let numbersTrayConfig = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
-    static let numbersTrayCountFont = NSFont.systemFont(ofSize: 9, weight: .semibold)
-    static let numbersTrayGap: CGFloat = 1
+    // the scratchpad mark is a badge-high circle with an S in the numbers'
+    // font. the ring is about as thick as the digits' strokes. its count is
+    // a small raised figure, so "S 2 1 4" doesn't read as workspace 2
+    static let scratchpadMarkLineWidth: CGFloat = 1.3
+    static let scratchpadCountFont = NSFont.systemFont(ofSize: 9, weight: .semibold)
+    static let scratchpadCountGap: CGFloat = 1
     static let numbersStripGap: CGFloat = 8
+    // the fullscreen icon that stands in for the numbers, at a menu bar symbol's size
+    static let fullscreenSymbolConfig = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
 
     /// The Numbers strip drawn as one template image in SF Mono: a menu bar
     /// label draws text in the menu bar's own font and ignores a set one.
     /// A shown workspace is a filled rounded badge with its number cut out,
     /// like the shown workspace in the menu's grid. A label also keeps only
-    /// one image, so a scratchpad tray, and its count past one, are drawn in
-    /// too, first, where Squares shows the tray. nil when there is nothing to draw.
+    /// one image, so the scratchpad mark and its count past one come first in
+    /// it, and the fullscreen icon takes the numbers' place while a window
+    /// fills a shown display. nil when there is nothing to draw.
     static func numbersImage(_ entries: [MenuBarNumberEntry],
                              scratchpadCount: Int = 0,
-                             scratchpadVisible: Bool = false) -> NSImage? {
-        let tray = scratchpadCount > 0
-            ? NSImage(systemSymbolName: scratchpadVisible ? "tray.fill" : "tray",
-                      accessibilityDescription: nil)?.withSymbolConfiguration(numbersTrayConfig)
+                             scratchpadVisible: Bool = false,
+                             fullscreen: Bool = false) -> NSImage? {
+        let arrow = fullscreen
+            ? NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right",
+                      accessibilityDescription: nil)?.withSymbolConfiguration(fullscreenSymbolConfig)
             : nil
-        guard !entries.isEmpty || tray != nil else { return nil }
+        let entries = arrow == nil ? entries : []
+        let hasMark = scratchpadCount > 0
+        guard !entries.isEmpty || arrow != nil || hasMark else { return nil }
         let attrs: [NSAttributedString.Key: Any] = [.font: numbersFont, .foregroundColor: NSColor.black]
         let strings = entries.map { NSAttributedString(string: "\($0.id)", attributes: attrs) }
         let widths = zip(entries, strings).map { entry, text in
             ceil(text.size().width) + (entry.isActive ? 8 : 2)
         }
-        let count = tray != nil && scratchpadCount > 1
+        let count = hasMark && scratchpadCount > 1
             ? NSAttributedString(string: "\(scratchpadCount)",
-                                 attributes: [.font: numbersTrayCountFont, .foregroundColor: NSColor.black])
+                                 attributes: [.font: scratchpadCountFont, .foregroundColor: NSColor.black])
             : nil
-        var trayWidth: CGFloat = 0
-        if let tray {
-            trayWidth = ceil(tray.size.width)
-            if let count { trayWidth += numbersTrayGap + ceil(count.size().width) }
+        var markWidth: CGFloat = 0
+        if hasMark {
+            markWidth = numbersBadgeHeight
+            if let count { markWidth += scratchpadCountGap + ceil(count.size().width) }
         }
-        let stripWidth = widths.reduce(0, +) + numbersGap * CGFloat(max(entries.count - 1, 0))
-        let gap = trayWidth > 0 && !entries.isEmpty ? numbersStripGap : 0
-        let height = max(numbersBadgeHeight, ceil(tray?.size.height ?? 0))
-        let width = trayWidth + gap + stripWidth
+        let stripWidth = arrow.map { ceil($0.size.width) }
+            ?? widths.reduce(0, +) + numbersGap * CGFloat(max(entries.count - 1, 0))
+        let gap = markWidth > 0 && stripWidth > 0 ? numbersStripGap : 0
+        let height = max(numbersBadgeHeight, ceil(arrow?.size.height ?? 0))
+        let width = markWidth + gap + stripWidth
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             var x: CGFloat = 0
-            if let tray {
-                tray.draw(in: NSRect(x: 0, y: (height - tray.size.height) / 2,
-                                     width: tray.size.width, height: tray.size.height))
+            if hasMark {
+                let mark = NSRect(x: 0, y: (height - numbersBadgeHeight) / 2,
+                                  width: numbersBadgeHeight, height: numbersBadgeHeight)
+                drawScratchpadMark(in: mark, visible: scratchpadVisible, context: context)
                 if let count {
                     let size = count.size()
-                    count.draw(at: NSPoint(x: ceil(tray.size.width) + numbersTrayGap,
-                                           y: height - size.height))
+                    count.draw(at: NSPoint(x: mark.maxX + scratchpadCountGap, y: height - size.height))
                 }
-                x = trayWidth + gap
+                x = markWidth + gap
+            }
+            if let arrow {
+                arrow.draw(in: NSRect(x: x, y: (height - arrow.size.height) / 2,
+                                      width: arrow.size.width, height: arrow.size.height))
             }
             for (index, entry) in entries.enumerated() {
                 let text = strings[index]
@@ -576,6 +557,42 @@ enum MenuBarPresentation {
         }
         image.isTemplate = true
         return image
+    }
+
+    /// The scratchpad mark alone, for the menu's Workspaces panel.
+    static func scratchpadMarkImage(visible: Bool) -> NSImage {
+        let side = numbersBadgeHeight
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            drawScratchpadMark(in: rect, visible: visible, context: context)
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    // a circle with an S, centered the way a number sits in its badge.
+    // outlined while windows wait in the scratchpad; filled with the S cut
+    // out while it is up, like the shown workspace
+    private static func drawScratchpadMark(in rect: NSRect, visible: Bool, context: CGContext) {
+        let letter = NSAttributedString(string: "S", attributes: [.font: numbersFont,
+                                                                  .foregroundColor: NSColor.black])
+        let size = letter.size()
+        let origin = NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2)
+        NSColor.black.set()
+        if visible {
+            NSBezierPath(ovalIn: rect).fill()
+            context.saveGState()
+            context.setBlendMode(.destinationOut)
+            letter.draw(at: origin)
+            context.restoreGState()
+        } else {
+            let inset = scratchpadMarkLineWidth / 2
+            let ring = NSBezierPath(ovalIn: rect.insetBy(dx: inset, dy: inset))
+            ring.lineWidth = scratchpadMarkLineWidth
+            ring.stroke()
+            letter.draw(at: origin)
+        }
     }
 
     static func monitorSummary(_ monitors: [MenuBarMonitorSnapshot], names: [String: String]) -> String {
@@ -640,10 +657,6 @@ enum MenuBarPresentation {
         }
     }
 
-    static func showsIndicator(hasData: Bool, labelText: String, scratchpadCount: Int) -> Bool {
-        hasData && (!labelText.isEmpty || scratchpadCount > 0)
-    }
-
     /// The symbol glyph for a one-character name: a Latin (ASCII) letter or
     /// a digit, lowercased as symbol names are (`w.square` draws a capital W).
     /// nil for any other name: SF Symbols has letter badges only for a–z.
@@ -661,14 +674,13 @@ enum MenuBarPresentation {
         guard let glyph = name.isEmpty ? String(workspace.id) : badgeGlyph(name) else {
             return .name(name, fullscreen: workspace.isMaximized)
         }
-        // square, circle with floaters, filled when maximized
-        let shape = workspace.hasFloatingWindows ? "circle" : "square"
-        return .symbol("\(glyph).\(shape)\(workspace.isMaximized ? ".fill" : "")")
+        // filled when maximized
+        return .symbol("\(glyph).square\(workspace.isMaximized ? ".fill" : "")")
     }
 
     // 17 pt medium is about the size of the icons next to it
     static let compactPointSize: CGFloat = 17
-    // square is 20x18 and circle 20x20 at that size, so draw both into one box
+    // the square is 20x18 at that size; the box keeps the item's width and height
     static let compactCanvasSize = NSSize(width: 20, height: 20)
 
     // swiftui sizing is ignored in a menu bar label, so size the image itself
@@ -687,8 +699,8 @@ enum MenuBarPresentation {
     }
 }
 
-/// The fullscreen icon, then the text, for the Full glyphs and a Compact
-/// name; the HStack around it spaces them.
+/// The fullscreen icon, then the text, for a Compact name; the HStack
+/// around it spaces them.
 struct MenuBarLabelText: View {
     let fullscreen: Bool
     let text: String
@@ -709,7 +721,6 @@ struct WorkspaceIndicatorLabel: View {
     @ObservedObject private var config = UserConfig.shared
     @ObservedObject private var state = MenuBarState.shared
     @AppStorage(UserConfig.menuBarStyleKey) private var style: MenuBarStyle = .full
-    @AppStorage(UserConfig.menuBarGlyphStyleKey) private var glyphStyle: MenuBarGlyphStyle = .squares
     @Environment(\.openWindow) private var openWindow
 
     @ObservedObject private var updateState = UpdateState.shared
@@ -723,10 +734,6 @@ struct WorkspaceIndicatorLabel: View {
             }
         }
         .onAppear { SettingsWindow.openWindow = openWindow }
-    }
-
-    private var stripText: String {
-        glyphStyle == .numbers ? state.numbersText : state.labelText
     }
 
     @ViewBuilder private var content: some View {
@@ -746,34 +753,19 @@ struct WorkspaceIndicatorLabel: View {
                 }
             }
             .help(MenuBarPresentation.monitorSummary(state.monitors, names: config.workspaceNames))
-        } else if style != .compact, MenuBarPresentation.showsIndicator(
-            hasData: state.hasData,
-            labelText: stripText,
-            scratchpadCount: state.scratchpadCount) {
-            HStack(spacing: 5) {
-                // a label keeps one image, so the tray is drawn into the numbers
-                if glyphStyle == .numbers, !state.isFullscreen,
-                   let image = MenuBarPresentation.numbersImage(
+        } else if style != .compact, state.hasData,
+                  // a label keeps one image, so the scratchpad mark is drawn into the numbers
+                  let image = MenuBarPresentation.numbersImage(
                     state.numberEntries,
                     scratchpadCount: state.scratchpadCount,
-                    scratchpadVisible: state.scratchpadVisible) {
-                    Image(nsImage: image)
-                        .accessibilityLabel(MenuBarPresentation.numbersAccessibilityLabel(
-                            numbersText: state.numbersText, scratchpadCount: state.scratchpadCount))
-                } else {
-                    // the icon stands in for the glyphs
-                    MenuBarLabelText(fullscreen: state.isFullscreen,
-                                     text: state.isFullscreen ? "" : stripText)
-                    if state.scratchpadCount > 0 {
-                        Image(systemName: state.scratchpadVisible ? "tray.fill" : "tray")
-                        if state.scratchpadCount > 1 {
-                            Text("\(state.scratchpadCount)")
-                                .font(.system(size: 11, weight: .medium))
-                        }
-                    }
-                }
-            }
-            .help(MenuBarPresentation.monitorSummary(state.monitors, names: config.workspaceNames))
+                    scratchpadVisible: state.scratchpadVisible,
+                    fullscreen: state.isFullscreen) {
+            Image(nsImage: image)
+                .accessibilityLabel(MenuBarPresentation.numbersAccessibilityLabel(
+                    numbersText: state.isFullscreen ? "Full screen" : state.numbersText,
+                    scratchpadCount: state.scratchpadCount,
+                    scratchpadVisible: state.scratchpadVisible))
+                .help(MenuBarPresentation.monitorSummary(state.monitors, names: config.workspaceNames))
         } else {
             Image(systemName: "rectangle.split.2x2")
         }

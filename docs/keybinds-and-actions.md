@@ -467,9 +467,9 @@ A set name replaces the number in the switch HUD, the menu bar panel
 keys still switch by number) and its search matches it. The Compact
 menu bar style puts a name that is one Latin letter or digit (SF Symbols
 has badge symbols only for those) in the badge in place of the number
-(`w.square`, filled and circled as the number would be). Any other name
+(`w.square`, filled as the number would be). Any other name
 replaces the badge with text, in full, beside the fullscreen icon while
-the workspace has a maximized window. The Full menu bar glyphs, the
+the workspace has a maximized window. The Full menu bar numbers, the
 keybind list and log lines keep the number. All readers go through
 `UserConfig.workspaceDisplayName`; a missing or blank name falls back to
 the number. Keys other than "1"…"10" and empty names are dropped on load,
@@ -965,7 +965,6 @@ live there too.
 | --- | --- | --- | --- | --- |
 | `showDockIcon` | boolean | — | `false` | General → Menu bar and Dock → Show in Dock |
 | `menuBarStyle` | string | `full`, `compact`, `hidden` | `full` | General → Menu bar and Dock → Menu bar item |
-| `menuBarGlyphStyle` | string | `squares`, `numbers` | `squares` | General → Menu bar and Dock → Workspace glyphs (Full style only) |
 | `HyprMacVerboseLogging` | boolean | — | `false` | Advanced → Files and logging → Detailed logging. Never reset |
 | `HyprMacUpdatesManagedExternally` | boolean | — | `false` | `defaults` only; read at launch. `true` turns off the in-app updater for a copy something else updates (see README) |
 

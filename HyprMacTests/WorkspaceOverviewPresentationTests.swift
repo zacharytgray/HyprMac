@@ -70,7 +70,7 @@ final class WorkspaceOverviewPresentationTests: XCTestCase {
     func testSearchFindsAppNameWhenNeitherTitleNorBundleContainsIt() {
         let conversation = WorkspaceWindowSnapshot(
             id: 33, title: "Weekend plans", bundleID: "com.apple.MobileSMS", appName: "Messages",
-            normalizedFrame: .zero, isFloating: false)
+            normalizedFrame: .zero)
         XCTAssertTrue(WorkspaceOverviewPresentation.windowMatches(conversation, query: "messages"))
         XCTAssertFalse(WorkspaceOverviewPresentation.windowMatches(conversation, query: "Safari"))
     }
@@ -315,7 +315,6 @@ final class WorkspaceOverviewPresentationTests: XCTestCase {
     private func window(_ id: CGWindowID, _ title: String, _ bundle: String) -> WorkspaceWindowSnapshot {
         WorkspaceWindowSnapshot(id: id, title: title, bundleID: bundle,
                                 appName: bundle.components(separatedBy: ".").last ?? bundle,
-                                normalizedFrame: CGRect(x: 0, y: 0, width: 1, height: 1),
-                                isFloating: false)
+                                normalizedFrame: CGRect(x: 0, y: 0, width: 1, height: 1))
     }
 }
