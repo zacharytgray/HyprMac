@@ -1162,7 +1162,7 @@ bound gets invented.
 is another window of the same app's `observed` bound, carried across.
 Fit checks read all three the same way; the state dump and the logs print
 the source. A bypass keys on `observed`, and an explicit user request — a
-float→tile, a move, the fit diagnostic — sets an `appHint` aside as well,
+float→tile, a move, the fit diagnostic, a tiled drag — sets an `appHint` aside as well,
 because a hint is somebody else's evidence and the window it is refusing has
 never been asked. Real evidence *replaces* a `seeded` guess rather than
 merging with it, so the axis a readback did not refuse goes back to unknown
@@ -1178,7 +1178,12 @@ never feeds the app's hint, which only real refusals raise.
 **Per-app hints.** Every `observed` bound also raises a per-bundle-id hint,
 the per-axis max of what that app's windows have refused. One exception
 is a bound read back from a position-first window (a reveal from the hide
-corner): it stays with that window and does not raise the hint. The other is
+corner): it stays with that window and does not raise the hint. Another is
+an open or save panel (`HyprWindow.isFilePanel`, AppKit's `open-panel` and
+`save-panel` identifiers): the panel reports `AXStandardWindow`, so it can
+tile, but its floor is sized for its file browser and says nothing about the
+app's other windows. Zed's Open panel refused 829 pt and every Zed window
+then started there. The last is
 `adoptOwnEvidence`, which creates an `observed` entry without raising the hint. A new window of
 that app with no entry of its own is primed from the hint, marked `appHint`,
 so the structural fit check can refuse it before a single frame is written —
@@ -1187,6 +1192,15 @@ its own visible resize. The hint outranks the `AXMinimumSize` seed: one of
 the app's own windows really refused that size, while the seed is a number
 the app published without being asked. An empty bundle id names no app and
 gets no hint.
+
+A window's own declared floor (`DeclaredSizeLimits`, from WindowServer)
+caps a hint it borrows, per axis: Zed's main window declares 360 pt, so a
+sibling's 829 cannot hold it wider. The cap only lowers. A declared floor
+is not proof, so it never raises a hint or creates an entry, and an axis
+declared as 0 or 1 pt keeps the hint. A declared value often arrives after
+the window does, so every prime caps a borrowed entry again and logs
+`min-size app hint capped: wid=<id> old=<w>x<h> new=<w>x<h> source=declared`
+when it comes down.
 
 A hint is session-only, it moves both ways, and the user can always step
 past it:
@@ -1204,7 +1218,12 @@ past it:
   ignore an `observed` bound, so the window is probed for real instead of
   being refused on a sibling's word. When that attempt is accepted the entry
   becomes the window's own `observed` record at the size it took, and the
-  app's hint comes down with it. Without this a hinted window could never
+  app's hint comes down with it. A tiled drag (resize or drop) reads a
+  borrowed `appHint` as zero too (`dragMinimumSize`). An accepted drop lowers
+  each borrowed entry, and the app's hint, to the size the window took, and
+  keeps it `appHint`, so the next drag can still go smaller and the next
+  ordinary pass does not pull the tile back out. A drop the app refuses is
+  restored like any refused drop; the drag path records no minimum. Without this a hinted window could never
   get back into a tree — the recovery floats it, and a floating window never
   reaches the code that would lower anything.
 - **It is gone on restart**, because a floor depends on the UI state the

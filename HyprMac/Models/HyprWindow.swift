@@ -77,6 +77,34 @@ class HyprWindow: Equatable, Hashable {
     /// it and always floats (`FloatingAdmissionPolicy`).
     var isQuickLookPanel = false
 
+    /// AppKit's identifiers for `NSOpenPanel` and `NSSavePanel`. They are
+    /// not localized and the panel reports subrole `AXStandardWindow`, so
+    /// this is the only sign a tiled window is the system file panel.
+    static let filePanelIdentifiers: Set<String> = ["open-panel", "save-panel"]
+
+    /// `true` for an app's open or save panel. Read the first time a
+    /// refusal asks, so discovery pays nothing for it, and kept once the
+    /// app has answered. A busy app reads as no and is asked again.
+    var isFilePanel: Bool {
+        get {
+            if let filePanelAnswer { return filePanelAnswer }
+            var value: AnyObject?
+            switch AXUIElementCopyAttributeValue(element, kAXIdentifierAttribute as CFString, &value) {
+            case .success:
+                let answer = (value as? String).map(Self.filePanelIdentifiers.contains) ?? false
+                filePanelAnswer = answer
+                return answer
+            case .noValue, .attributeUnsupported:
+                filePanelAnswer = false
+                return false
+            default:
+                return false
+            }
+        }
+        set { filePanelAnswer = newValue }
+    }
+    private var filePanelAnswer: Bool?
+
     init(element: AXUIElement, windowID: CGWindowID, ownerPID: pid_t) {
         self.element = element
         self.windowID = windowID

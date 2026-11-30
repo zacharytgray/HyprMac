@@ -320,7 +320,9 @@ size-first window staged on the screen it leaves logs
 carries a window back across screens logs `write order: ... phase=restoration`
 and writes it the same way. A min-size refusal read from a
 position-first window stays that window's: its `min-size record:` line ends in
-`shared=false` and the app hint does not move.
+`shared=false` and the app hint does not move. An open or save panel's
+refusal stays the panel's the same way, and its line ends
+`shared=false filePanel=true`.
 
 With `defaults write <bundle id> HyprMacFrameWriteTrace -bool YES` (off by
 default in every build, since the reads run inside the write deadline), each
@@ -424,6 +426,9 @@ time since the previous setter to the same window.
   size below it, which is the app saying one window's floor is not the
   app's. Hints are session-only and move both ways; an empty bundle id
   never gets one.
+- `min-size app hint capped: wid=<id> old=<w>x<h> new=<w>x<h>
+  source=declared` (`.notice`) — the window has declared a floor of its own
+  below the hint it borrowed, so the borrowed entry came down to it.
 - `min-size record: wid=<id> old=<w>x<h> new=<w>x<h> actual=<w>x<h>
   source=own-measurement was=appHint` — an explicit request set the app's
   hint aside, the attempt was accepted, and the entry became this window's
@@ -574,9 +579,11 @@ AppKit tells WindowServer each window's min, max and preferred frame size.
 `DeclaredSizeLimits.read` (`PrivateAPI/SkyLightFunctions.swift`) reads it
 with `SLSWindowQueryWindows`, `SLSWindowQueryResultCopyWindows`,
 `SLSWindowIteratorAdvance` and `SLSWindowIteratorGetConstraints`, all looked
-up with `dlsym` at first use. It is logged only, to measure how far the
-declared floor can be trusted. No fit check, layout or `MinSizeMemory`
-reads it. Six `[notice] [tiling]` lines:
+up with `dlsym` at first use. It is logged, to measure how far the
+declared floor can be trusted. Its one use is to cap a hint a window borrows
+from another window of its app (`MinSizeMemory.declaredMinimum`, see
+`docs/tiling-algorithm.md`); it never raises a bound or refuses a slot on
+its own. Six `[notice] [tiling]` lines:
 
 ```
 declared limits: wid=<id> bundle=<id> min=<w>x<h> max=<w>x<h> pref=<w>x<h>
