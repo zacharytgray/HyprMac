@@ -209,7 +209,7 @@ live for the entire app lifetime. The process-wide singletons are
 | `ScreenshotPickerWatcher` | Says when macOS's screenshot picker is open, from the `screencaptureui` launch, or a fork of an app that runs `screencapture` itself (CleanShot), and the picker's overlay in the window list. The dim stays down until it closes. |
 | `WindowCornerRadius` | The one global window corner radius for borders and dim cutouts. |
 | `StatusExporter` | Off by default. Writes `state.json` and runs the optional hook (`docs/status-bar.md`). |
-| `WindowAdmissionFilter` | Decides which AX windows discovery keeps (see "Quick Look previews"). |
+| `WindowAdmissionFilter` | Decides which AX windows discovery keeps, and which float as pop-ups (see "Pop-ups" and "Quick Look previews"). |
 | `TabSwitchPairing` | Pairs a window that left with one of the same app that took its frame: a native tab switch. Discovery reports it in `WindowChanges.tabSwitches`, and `TilingEngine.handOverLeaf` hands the leaf over (`docs/tiling-algorithm.md`, "Native tabs"). |
 | `DestroyRecheck` | Bounded re-poll after a destroy notification whose poll saw nothing gone: up to 2 more polls, 0.35 s apart. |
 | `KeyConflict`, `SystemShortcuts` | The check every chord recorder runs before Save (the scratchpad key sheet, the Keys tab, the app launcher). A taken chord can't be saved, and the caption names its holder: a HyprMac bind or a macOS shortcut. `SystemShortcuts` reads the macOS list. See "Shortcut conflicts" in `docs/keybinds-and-actions.md`. |
@@ -970,6 +970,80 @@ ratchet the floor down.
 
 See `docs/tiling-algorithm.md` for the full algorithm walkthrough.
 
+## Pop-ups
+
+Only standard windows of regular apps tile. Every other real window is a
+pop-up and floats, so a dialog can't end up buried behind a tile.
+`WindowAdmissionFilter.classify` (`Core/Discovery`) decides, with plain
+values in:
+
+- **Standard** (tiles as always): role `AXWindow`, subrole
+  `AXStandardWindow` or none, not modal, and its app is regular.
+- **Pop-up** (always floats): any other `AXWindow`. That covers dialogs
+  and alerts (`AXDialog`, modal or not), Open and Save panels run with
+  `runModal()` (they report `AXDialog` and `AXModal`, unlike the
+  non-modal ones), palettes (`AXFloatingWindow`), system dialogs, and
+  every window of an app that is not regular, such as About This Mac
+  (System Information running as a UI element, `AXStandardWindow`).
+- **Kept out**: roles other than `AXWindow` (sheets, menus, popovers,
+  help tags); subroles in `deniedSubroles` (`AXUnknown`, which helper and
+  overlay windows report, and `AXSiriUIAffordance`); and any pop-up whose
+  own CG window, found by `_AXUIElementGetWindow` and never by position,
+  is missing, invisible (alpha 0.01 or less), smaller than 40 pt on a side
+  (Chrome and Word keep a 52x20 one on screen), or on a layer pop-ups
+  don't use.
+
+Layers (`popUpLayers`): a regular app's pop-up may sit on layer 0, the
+floating layer 3 (a palette while its app is active) or the modal panel
+layer 8 (a modal dialog while its app is active; it drops to 0 when the
+app isn't). A non-regular app's only on layer 0, so launchers, banners,
+Spotlight and capture overlays, which sit higher, stay out.
+
+The walk (`AccessibilityManager.getAllWindows`) asks regular apps as
+before, and an app that is not regular only when the window list shows it
+owning a visible layer-0 window at least 40 pt on a side
+(`isWalkedOtherApp`). Most menu bar apps own none, so the walk asks them
+nothing. A pop-up is matched by its own id, claimed before the position
+fallback, like a Quick Look panel. Its kind goes on
+`HyprWindow.popUp` (subrole, modal, layer).
+
+As a floater a pop-up:
+
+- floats where its app put it: admission writes no frame
+  (`FloatingAdmissionPolicy` reason `.popUp`), and no rule tiles it,
+  title tile rules included. Startup and Retile All keep it floating;
+- stays in front of the tiles like any floater (raise-behind, stand-ins);
+- is left alone by hover, like a #114 pop-up (`MouseTrackingManager`'s
+  `isPopupWindow`), but is not put in `popupWindowIDs`, which would also
+  keep it out of the keep-in-front logic;
+- is forgotten when it closes, not kept as a ghost, and is never paired as
+  a native tab. When the focused one closes there is no refocus under the
+  cursor: macOS already gave the keyboard to the window it chose, and the
+  focus record and border follow that window with no focus write
+  (`WindowChanges.focusedPopUpGone`, `followFocusAfterPopUp`);
+- takes the focus record and border when it opens only if macOS made it
+  key (`adoptFocusedNewcomer`); admission itself writes no focus;
+- tiles with Hypr+T when it is a plain dialog on layer 0. A modal one or a
+  palette (`PopUp.staysAbove`) is refused up front with the red shake,
+  since it sits above every tile while its app is active.
+
+Modal dialogs and focus. While a modal dialog is up, macOS gives its app's
+keyboard to the dialog and refuses its other windows, but an AX raise of
+one of them still makes it main and key under the modal session. So
+`HyprWindow.modalHolder` (wired to `WindowManager.modalPopUp(holding:)`)
+names the modal pop-up that holds a window's app, after one AX read that
+it is still modal. Every focus primitive (`focus`, `focusWithoutRaise`,
+`raise`, `makeMain`, `makeFrontAndKeyWithoutRaise`, the synthetic click)
+then writes nothing to the held window; it only activates the app when the
+app is not active, as a click on the window would, and macOS puts its
+dialog in front. Keyboard focus (`ActionDispatcher.keyboardFocusTarget`)
+lands on the dialog, or does nothing when the dialog has the focus
+already: no shake, no retry. A workspace switch's focus pick
+(`WorkspaceOrchestrator.modalHolder`) lands on the dialog the same way.
+Hover onto a held window does nothing and records nothing.
+Another app's windows are never held, so focus moves off a modal dialog to
+another app's tile as usual. Admitting a pop-up never moves focus.
+
 ## Quick Look previews
 
 A Quick Look preview (select a file, press Space) is a `QLPreviewPanel`.
@@ -1050,6 +1124,8 @@ startup and Retile All (`autoFloatReason`) keep it floating without asking
 the app again. A title tile rule beats the panel float, as does the late
 title re-check; an app tile rule does not name the panel, so it floats.
 Hypr+T tiles one as usual, and the hand choice then keeps it tiled.
+A panel run modally (Word's Cmd-O) reports `AXDialog` and `AXModal`; it
+is a pop-up (see "Pop-ups"), so no rule tiles it and Hypr+T refuses it.
 
 `FloatingRuleSync` routes changes. An edit on this Mac (Settings, the menu,
 an action) reaches `FloatingWindowController.rulesChanged`, which measures from

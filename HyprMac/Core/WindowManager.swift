@@ -580,7 +580,13 @@ class WindowManager {
         mouseTracker.primaryScreenHeight = { [weak self] in self?.displayManager.primaryScreenHeight ?? 0 }
         mouseTracker.screenAt = { [weak self] pt in self?.displayManager.screen(at: pt) }
         mouseTracker.floatingWindowIDs = { [weak self] in self?.stateCache.floatingWindowIDs ?? [] }
-        mouseTracker.isPopupWindow = { [weak self] wid in self?.stateCache.popupWindowIDs.contains(wid) ?? false }
+        mouseTracker.modalHolder = { [weak self] w in self?.modalPopUp(holding: w) }
+        // hover never focuses an app's pop-up (#114), a dialog or a palette
+        mouseTracker.isPopupWindow = { [weak self] wid in
+            guard let self else { return false }
+            return self.stateCache.popupWindowIDs.contains(wid)
+                || self.stateCache.cachedWindows[wid]?.isPopUpWindow == true
+        }
         mouseTracker.isWindowVisible = { [weak self] wid in self?.focusResolver.isInteractive(wid) ?? false }
         // our own panels sit over other windows; hover must not reach through them
         mouseTracker.isOwnUIOpen = { OwnPanelTracker.shared.isAnyOpen }
@@ -683,6 +689,9 @@ class WindowManager {
         tiledFocusRouter.noteActivation = { [weak self] pid in self?.suppressions.expectActivation(of: pid) }
         // every focus HyprMac asks a window for, whichever path asks
         HyprWindow.activationObserver = { [weak self] pid in self?.suppressions.expectActivation(of: pid) }
+        // a modal dialog keeps the keyboard in its app; no focus write fights it
+        HyprWindow.modalHolder = { [weak self] w in self?.modalPopUp(holding: w) }
+        workspaceOrchestrator.modalHolder = { [weak self] w in self?.modalPopUp(holding: w) }
         // the usual path can lift the tile over a floater
         let usualFocus = tiledFocusRouter.usualFocus
         tiledFocusRouter.usualFocus = { [weak self] window, fallback in
@@ -778,6 +787,7 @@ class WindowManager {
         actionDispatcher.focusWindow = { [weak self] w, reason in
             self?.tiledFocusRouter.focus(w, reason: reason, fallback: .activate)
         }
+        actionDispatcher.modalHolder = { [weak self] w in self?.modalPopUp(holding: w) }
         actionDispatcher.toggleScratchpad = { [weak self] in self?.scratchpad.toggle(.main) }
         actionDispatcher.moveToScratchpad = { [weak self] in self?.scratchpad.sendFocusedWindow() }
         actionDispatcher.toggleCustomScratchpad = { [weak self] id in self?.scratchpad.pressKey(id) }
@@ -1820,9 +1830,32 @@ class WindowManager {
         // while the scratchpad is up, hovering the dimmed tiles behind it
         // must not steal focus — the layer is quasimodal
         if scratchpad.isVisible && !scratchpad.isSummoned(window.windowID) { return }
+
         suppressions.suppress(.activationSwitch, for: SuppressionDelay.activationSwitch)
         tiledFocusRouter.focus(window, reason: "ffm", fallback: .activateAndClick)
         updateFocusBorder(for: window)
+    }
+
+    /// The modal pop-up of `window`'s app that holds it, if one is up: a
+    /// known, shown window admitted as a modal pop-up that AX still calls
+    /// modal. nil for the modal window itself. One AX read per candidate.
+    func modalPopUp(holding window: HyprWindow) -> HyprWindow? {
+        guard window.popUp?.isModal != true else { return nil }
+        return Self.modalHolder(of: window, among: stateCache.cachedWindows.values,
+                                known: stateCache.knownWindowIDs, hidden: stateCache.hiddenWindowIDs,
+                                isStillModal: { $0.isStillModal })
+    }
+
+    /// Pure half of `modalPopUp(holding:)`, for tests.
+    static func modalHolder<S: Sequence>(of window: HyprWindow, among windows: S,
+                                         known: Set<CGWindowID>, hidden: Set<CGWindowID>,
+                                         isStillModal: (HyprWindow) -> Bool) -> HyprWindow?
+    where S.Element == HyprWindow {
+        guard window.popUp?.isModal != true else { return nil }
+        return windows.filter {
+            $0.ownerPID == window.ownerPID && $0.windowID != window.windowID && $0.popUp?.isModal == true
+                && known.contains($0.windowID) && !hidden.contains($0.windowID)
+        }.sorted { $0.windowID > $1.windowID }.first(where: isStillModal)
     }
 
     /// `true` when a fullscreen window is currently driving the active Space.

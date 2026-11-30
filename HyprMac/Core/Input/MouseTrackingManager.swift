@@ -139,6 +139,8 @@ class MouseTrackingManager {
     var floatingWindowIDs: () -> Set<CGWindowID> = { [] }
     // floaters that are an app's pop-up (WindowStateCache.popupWindowIDs)
     var isPopupWindow: (CGWindowID) -> Bool = { _ in false }
+    // the modal pop-up of the window's app that holds it, if one is up
+    var modalHolder: (HyprWindow) -> HyprWindow? = { _ in nil }
     var isWindowVisible: (CGWindowID) -> Bool = { _ in false }
     var cachedWindow: (CGWindowID) -> HyprWindow? = { _ in nil }
     var tiledPositions: () -> [CGWindowID: CGRect] = { [:] }
@@ -209,9 +211,17 @@ class MouseTrackingManager {
         blockedThisMove = false
         let target = determineFocusTarget(at: cgPoint)
         if !blockedThisMove { clearBlocked() }
-        guard let target else { return }
+        guard let target, !isHeldByModal(target.window) else { return }
         recordFocus(target.windowID, target.reason)
         onFocusForFFM(target.window)
+    }
+
+    /// Its app's modal dialog has the keyboard: hover would only land on the
+    /// dialog, and hover never focuses a pop-up. Nothing is recorded either.
+    private func isHeldByModal(_ window: HyprWindow) -> Bool {
+        guard let holder = modalHolder(window) else { return false }
+        hyprLog(.debug, .mouse, "ffm-bail: \(window.windowID) held by modal \(holder.windowID)")
+        return true
     }
 
     /// `true` when FFM should react to the current mouse event.
@@ -489,6 +499,7 @@ class MouseTrackingManager {
     }
 
     private func refocus(_ target: HyprWindow) {
+        if isHeldByModal(target) { return }
         recordFocus(target.windowID, "refocus-under-cursor")
         if isFocusFollowsMouseEnabled() {
             onFocusForFFM(target)

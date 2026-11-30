@@ -2011,22 +2011,68 @@ AX observer attach gave up for pid=812 after 5 tries (create err -25211) — rec
 window 4630 AX subscriptions incomplete after 5 tries (destroy err 0, miniaturized err -25207, deminiaturized err 0) — its close or minimize may wait for the reconcile poll
 ```
 
-### "Why isn't this window managed?" (filtered windows, Quick Look)
+### "Why isn't this window managed?" (filtered windows, pop-ups, Quick Look)
 
-Discovery keeps only what `WindowAdmissionFilter` admits: standard windows
-and Quick Look panels, which always float. Everything else is dropped
-before it can claim a CG id. Each dropped window logs once per window id
-per launch, `[notice] [discovery]`:
+Discovery keeps only what `WindowAdmissionFilter` admits: standard windows,
+pop-ups (dialogs, alerts, palettes, windows of apps that are not regular),
+which always float, and Quick Look panels, which always float too.
+Everything else is dropped before it can claim a CG id. Each dropped window
+logs once per window id per launch, `[notice] [discovery]`:
 
 ```
-AX filter dropped: wid=4811 pid=512 bundle=com.apple.finder reason=subrole role=AXWindow subrole=AXDialog roleDesc=dialog ident=nil modal=false title='…' frame=(400,200,265,480) cg=layer0 alpha=1.00
+AX filter dropped: wid=19142 pid=29181 bundle=com.google.Chrome reason=tooSmall role=AXWindow subrole=AXDialog roleDesc=dialog ident=_NS:8 modal=false title='Window' frame=(308,204,52,20) cg=layer0 alpha=1.00 size=52x20
 ```
 
-`reason` is `role`, `subrole` or `modal`. It can also be `fullScreen` or
-`noVisibleWindow` for a Quick Look-subrole window whose own id could not be
-read. `cg` is the window's own CG entry, or `none` when it has none on
-layer 0 or 3. Minimized windows are skipped before the filter and do not
-log.
+`reason` is one of:
+
+- `role`: not an `AXWindow` (a sheet, menu, popover, help tag);
+- `subrole`: `AXUnknown` (helper and overlay windows; TextEdit keeps a
+  display-sized one) or `AXSiriUIAffordance`;
+- `noVisibleWindow`: a pop-up or Quick Look panel with no own CG window on
+  screen, or one at alpha 0;
+- `tooSmall`: a pop-up under 40 pt on a side (Chrome and Word keep a 52x20
+  `Window`);
+- `layer`: a pop-up above the layers it may use: 0, 3 or 8 for a regular
+  app, 0 for any other;
+- `modal` or `fullScreen`: a Quick Look panel only.
+
+`cg` is the window's own CG entry with its size, or `none` when it has none
+on layer 0, 3 or 8. Minimized windows are skipped before the filter and do
+not log.
+
+A pop-up logs its admission once per window id per launch, then its float,
+both `[notice] [discovery]`. `app=notRegular` marks an app that is not
+regular (About This Mac):
+
+```
+pop-up admitted: wid=20540 pid=19026 bundle=local.example subrole=AXDialog modal=true layer=8 frame=(830,217,260,204) — floats
+auto-float pop-up: '' (20540) local.example subrole=AXDialog modal=true — floats where its app put it
+pop-up gone: 20540 (local.example) — forgotten with its floating state, no ghost
+```
+
+When the focused pop-up closes, `[notice] [focus]` says HyprMac left the
+keyboard where macOS put it instead of refocusing under the cursor:
+
+```
+focused pop-up 20540 gone — focus left to macOS
+pop-up closed: following macOS to 20539
+```
+
+While a modal pop-up is up, a focus HyprMac asks of another window of the
+same app writes nothing to that window, `[notice] [focus]`. `app
+activated` means the app was not active and HyprMac activated it, as a
+click would, so macOS fronts its dialog. Keyboard focus lands on the
+dialog, or does nothing when the dialog has it:
+
+```
+focusWithoutRaise(20539) left to macOS: modal 20546 holds pid 19026; app activated
+focusInDirection: held by modal 20546 — focusing the modal
+focusInDirection: 20539 held by modal 20546, which has the focus — nothing to do
+```
+
+Hypr+T on a modal pop-up or a palette logs `float→tile refused up front:
+<id> (A modal dialog stays floating until it closes)` or `(This panel stays
+above other windows, so it stays floating)` at `[notice] [floating]`.
 
 A window with the Quick Look subrole and a readable id logs its verdict
 instead, when the verdict changes, so once per opening while it stays

@@ -14,6 +14,9 @@ enum FloatingAdmissionPolicy {
         case quickLook = "quick look preview"
         /// an app's Open or Save panel
         case filePanel = "open or save panel"
+        /// a dialog, alert, palette, or a window of an app that is not
+        /// regular (`WindowAdmissionFilter`)
+        case popUp = "pop-up"
     }
 
     static func reason(isExcluded: Bool, isSizeSettable: Bool?,
@@ -26,11 +29,15 @@ enum FloatingAdmissionPolicy {
     /// decides before the size check, but a tile rule can't make a window
     /// HyprMac can't resize take a tile: that one still floats.
     /// `isFilePanel` is an Open or Save panel (`floatsAsFilePanel`). It
-    /// floats unless a tile rule names it by title.
+    /// floats unless a tile rule names it by title. `isPopUp` is a window
+    /// the admission filter took as a pop-up; only standard windows tile,
+    /// so no rule tiles one.
     static func reason(rule: FloatingRuleVerdict?, isSizeSettable: Bool?,
-                       isQuickLookPanel: Bool = false, isFilePanel: Bool = false) -> Reason? {
+                       isQuickLookPanel: Bool = false, isFilePanel: Bool = false,
+                       isPopUp: Bool = false) -> Reason? {
         // a preview always floats: it sizes itself to each file
         if isQuickLookPanel { return .quickLook }
+        if isPopUp { return .popUp }
         switch rule {
         case let .float(decider)?:
             return decider == nil ? .excludedApp : .floatRule
@@ -73,13 +80,22 @@ enum FloatingAdmissionPolicy {
 
     static let quickLookTileMessage = "Quick Look previews stay floating"
     static let notResizableTileMessage = "This window can't be resized, so it stays floating"
+    static let modalTileMessage = "A modal dialog stays floating until it closes"
+    static let raisedTileMessage = "This panel stays above other windows, so it stays floating"
 
     /// Why Hypr+T refuses a floater before anything moves, or nil to try.
     /// A size AX can't set never takes a slot: the size write fails, and
     /// the attempt only moves the window and its neighbours for nothing.
-    /// An unreadable answer still tries.
-    static func tileRefusal(isQuickLookPanel: Bool, isSizeSettable: Bool?) -> String? {
+    /// An unreadable answer still tries. A modal pop-up or a palette sits
+    /// above every tile while its app is active, so a tile would cover its
+    /// neighbours; a plain dialog on the normal layer can tile.
+    static func tileRefusal(isQuickLookPanel: Bool, isSizeSettable: Bool?,
+                            popUp: HyprWindow.PopUp? = nil) -> String? {
         if isQuickLookPanel { return quickLookTileMessage }
+        if let popUp {
+            if popUp.isModal { return modalTileMessage }
+            if popUp.staysAbove { return raisedTileMessage }
+        }
         if isSizeSettable == false { return notResizableTileMessage }
         return nil
     }
@@ -494,7 +510,8 @@ final class FloatingWindowController {
         // a preview, or a window whose size can't be set, never takes a
         // slot. say so before anything moves: no retile, no frame write
         if wasFloating, let message = FloatingAdmissionPolicy.tileRefusal(
-            isQuickLookPanel: window.isQuickLookPanel, isSizeSettable: isWindowSizeSettable(window)) {
+            isQuickLookPanel: window.isQuickLookPanel, isSizeSettable: isWindowSizeSettable(window),
+            popUp: window.popUp) {
             hyprLog(.notice, .floating, "float→tile refused up front: \(window.windowID) (\(message))")
             refuseFloatToTile?(window, message)
             return
@@ -1145,7 +1162,7 @@ final class FloatingWindowController {
         for window in windows {
             let id = window.windowID
             guard stateCache.knownWindowIDs.contains(id), !stateCache.hiddenWindowIDs.contains(id),
-                  !window.isQuickLookPanel, manualChoices[id] == nil,
+                  !window.isQuickLookPanel, !window.isPopUpWindow, manualChoices[id] == nil,
                   let workspace = workspaceManager.workspaceFor(id),
                   !ScratchpadID.isScratchpad(workspace),
                   !(displayManager.screen(for: window).map(workspaceManager.isMonitorDisabled) ?? false)
@@ -1240,11 +1257,13 @@ final class FloatingWindowController {
         let rule = tiledByHand ? nil : window.floatingVerdict(book)
         // marked at first sight; Hypr+T on one keeps it tiled
         let filePanel = !tiledByHand && stateCache.filePanelWindowIDs.contains(window.windowID)
+        // a pop-up tiled by hand stays tiled, like any hand choice
         return FloatingAdmissionPolicy.reason(
             rule: rule,
             isSizeSettable: isWindowSizeSettable(window),
             isQuickLookPanel: window.isQuickLookPanel,
-            isFilePanel: filePanel
+            isFilePanel: filePanel,
+            isPopUp: !tiledByHand && window.isPopUpWindow
         )
     }
 

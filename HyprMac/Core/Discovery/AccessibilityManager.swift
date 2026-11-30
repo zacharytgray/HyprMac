@@ -37,6 +37,10 @@ class AccessibilityManager {
         let alpha: CGFloat
         let name: String?
         let layer: Int
+
+        var facts: WindowAdmissionFilter.CGWindowFacts {
+            .init(layer: layer, alpha: alpha, size: bounds.size)
+        }
     }
 
     // short-lived cache for CGWindowListCopyWindowInfo — avoids duplicate
@@ -54,6 +58,8 @@ class AccessibilityManager {
     // windows the AX filter dropped that have been logged once this launch.
     // keyed by window id, or by pid+role+subrole when the id is unreadable.
     private var loggedDrops: Set<String> = []
+    // pop-ups whose admission has been logged this launch
+    private var loggedPopUps: Set<CGWindowID> = []
     // last logged verdict per quick look panel id, so a panel logs when it
     // is admitted or refused, not on every poll
     private var quickLookVerdicts: [CGWindowID: String] = [:]
@@ -133,13 +139,14 @@ class AccessibilityManager {
             return result
         }
         for info in windowList {
-            // layer 0 for ordinary windows. a quick look panel also sits at
-            // the floating layer while its app is active; getAllWindows keeps
-            // those entries for that panel alone.
+            // layer 0 for ordinary windows. a quick look panel or a palette
+            // also sits at the floating layer while its app is active, and a
+            // modal dialog at the modal panel layer; getAllWindows matches
+            // those entries by the window's own id alone.
             guard let pid = info[kCGWindowOwnerPID as String] as? pid_t,
                   let wid = info[kCGWindowNumber as String] as? CGWindowID,
                   let layer = info[kCGWindowLayer as String] as? Int,
-                  WindowAdmissionFilter.quickLookLayers.contains(layer),
+                  WindowAdmissionFilter.walkedLayers.contains(layer),
                   let boundsDict = info[kCGWindowBounds as String] as? [String: CGFloat] else { continue }
 
             let alpha = info[kCGWindowAlpha as String] as? CGFloat ?? 1.0
@@ -214,7 +221,10 @@ class AccessibilityManager {
         let roleDescription = stringAttribute(element, kAXRoleDescriptionAttribute) ?? "nil"
         let identifier = stringAttribute(element, kAXIdentifierAttribute) ?? "nil"
         let cg = wid.flatMap { id in cgEntries.first { $0.windowID == id } }
-        let cgText = cg.map { String(format: "layer%d alpha=%.2f", $0.layer, Double($0.alpha)) } ?? "none"
+        let cgText = cg.map {
+            String(format: "layer%d alpha=%.2f size=%dx%d", $0.layer, Double($0.alpha),
+                   Int($0.bounds.width), Int($0.bounds.height))
+        } ?? "none"
         // a role drop skipped the subrole and modal reads; the log reads them
         let subroleText = reason == .role ? stringAttribute(element, kAXSubroleAttribute) : subrole
         let modal = reason == .role ? (boolAttribute(element, kAXModalAttribute) ?? false) : isModal
@@ -223,6 +233,17 @@ class AccessibilityManager {
                 + "subrole=\(subroleText ?? "nil") roleDesc=\(roleDescription) ident=\(identifier) "
                 + "modal=\(modal) title='\(title)' frame=\(Self.text(axFrame(for: element))) cg=\(cgText)")
         return wid
+    }
+
+    /// Log a pop-up's admission once per window id per launch: the line says
+    /// what kind it is, for a report of a window that floats unexpectedly.
+    private func notePopUpAdmitted(_ windowID: CGWindowID, pid: pid_t, bundle: String,
+                                   popUp: HyprWindow.PopUp, frame: CGRect, cg: CGWindowInfo,
+                                   isRegularApp: Bool) {
+        guard loggedPopUps.insert(windowID).inserted else { return }
+        hyprLog(.notice, .discovery, "pop-up admitted: wid=\(windowID) pid=\(pid) bundle=\(bundle)"
+                + " subrole=\(popUp.subrole ?? "nil") modal=\(popUp.isModal) layer=\(cg.layer)"
+                + (isRegularApp ? "" : " app=notRegular") + " frame=\(Self.text(frame)) — floats")
     }
 
     /// Log a Quick Look panel's verdict when it changes: on the first pass
@@ -235,7 +256,7 @@ class AccessibilityManager {
         switch verdict {
         case .quickLookPanel: key = "admitted"
         case .dropped(let reason): key = reason.rawValue
-        case .standard: return
+        case .standard, .popUp: return
         }
         guard quickLookVerdicts[windowID] != key else { return }
         quickLookVerdicts[windowID] = key
@@ -392,6 +413,21 @@ class AccessibilityManager {
         policy == .regular && pid != ownPID && !excludedBundleIDs.contains(bundleID ?? "")
     }
 
+    /// Whether discovery asks an app that is not regular (an accessory or
+    /// background app) for its windows: only when the window server shows
+    /// it owning a visible window on the normal layer big enough to be a
+    /// pop-up. Most such apps own none, so the walk asks nothing more of
+    /// them than before. Their windows only ever float.
+    static func isWalkedOtherApp(policy: NSApplication.ActivationPolicy, pid: pid_t, bundleID: String?,
+                                 excludedBundleIDs: Set<String>, windows: [WindowAdmissionFilter.CGWindowFacts],
+                                 ownPID: pid_t = getpid()) -> Bool {
+        guard policy != .regular, pid != ownPID, !excludedBundleIDs.contains(bundleID ?? "") else { return false }
+        let side = WindowAdmissionFilter.minimumPopUpSide
+        return windows.contains {
+            $0.layer == 0 && $0.alpha > 0.01 && $0.size.width >= side && $0.size.height >= side
+        }
+    }
+
     /// Whether an AX read failed because the app did not answer, not
     /// because the element has no such value or is already gone. A read
     /// past the messaging timeout fails with `cannotComplete` (-25204).
@@ -440,9 +476,14 @@ class AccessibilityManager {
             "com.apple.QuickLookDaemon",
         ]
 
+        // regular apps, plus any other app the window server shows with a
+        // window on the normal layer (System Information's About This Mac)
         let running = NSWorkspace.shared.runningApplications.filter {
             Self.isWalked(policy: $0.activationPolicy, pid: $0.processIdentifier,
                           bundleID: $0.bundleIdentifier, excludedBundleIDs: excludedBundleIDs)
+                || Self.isWalkedOtherApp(policy: $0.activationPolicy, pid: $0.processIdentifier,
+                                         bundleID: $0.bundleIdentifier, excludedBundleIDs: excludedBundleIDs,
+                                         windows: (cgWindows[$0.processIdentifier] ?? []).map(\.facts))
         }
         // apps the last walk's budget left out go first
         let byPID = Dictionary(running.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
@@ -460,6 +501,7 @@ class AccessibilityManager {
         for app in apps {
             let pid = app.processIdentifier
             let bundle = app.bundleIdentifier ?? "pid \(pid)"
+            let isRegular = app.activationPolicy == .regular
             // layer-0 entries feed ordinary matching. the
             // floating layer is only ever matched to a quick look panel, by
             // that panel's own id.
@@ -522,11 +564,13 @@ class AccessibilityManager {
             }
 
             // collect the AX windows discovery keeps. WindowAdmissionFilter
-            // decides: standard windows, plus quick look panels (which always
-            // float). sheets, dialogs and other panels stay out and never
-            // claim a CG id.
+            // decides: standard windows, plus quick look panels and pop-ups
+            // (which always float). sheets, menus and helper windows stay out
+            // and never claim a CG id.
             var axEntries: [(element: AXUIElement, frame: CGRect, spiID: CGWindowID?)] = []
             var quickLookEntries: [(element: AXUIElement, windowID: CGWindowID, frame: CGRect)] = []
+            var popUpEntries: [(element: AXUIElement, windowID: CGWindowID, frame: CGRect,
+                                popUp: HyprWindow.PopUp)] = []
             // every quick look panel's own id, admitted or not. none of them
             // may be handed to another window by the position fallback.
             var quickLookOwnIDs: Set<CGWindowID> = []
@@ -563,11 +607,19 @@ class AccessibilityManager {
                 let ownID = isQuickLook ? windowID(for: axWin) : nil
                 let ownCG = ownID.flatMap { id in cgEntries.first { $0.windowID == id } }
                 if let ownID { quickLookOwnIDs.insert(ownID) }
+                // a pop-up too, read only when the filter asks
+                var popUpID: CGWindowID?
+                var popUpCG: CGWindowInfo?
 
                 let verdict = WindowAdmissionFilter.classify(
-                    role: role, subrole: subrole, isModal: isModal,
+                    role: role, subrole: subrole, isModal: isModal, isRegularApp: isRegular,
                     isFullScreen: { self.boolAttribute(axWin, "AXFullScreen") == true },
-                    cgWindow: { ownCG.map { .init(layer: $0.layer, alpha: $0.alpha) } }
+                    cgWindow: {
+                        if isQuickLook { return ownCG?.facts }
+                        popUpID = self.windowID(for: axWin)
+                        popUpCG = popUpID.flatMap { id in cgEntries.first { $0.windowID == id } }
+                        return popUpCG?.facts
+                    }
                 )
 
                 switch verdict {
@@ -598,6 +650,15 @@ class AccessibilityManager {
                     noteQuickLookVerdict(verdict, windowID: id, pid: pid, bundle: bundle,
                                          frame: { frame }, cg: ownCG)
                     quickLookEntries.append((element: axWin, windowID: id, frame: frame))
+                case .popUp:
+                    guard let id = popUpID, let cg = popUpCG, let frame = axFrame(for: axWin) else {
+                        frameDropCount += 1
+                        continue
+                    }
+                    let popUp = HyprWindow.PopUp(subrole: subrole, isModal: isModal, layer: cg.layer)
+                    notePopUpAdmitted(id, pid: pid, bundle: bundle, popUp: popUp, frame: frame, cg: cg,
+                                      isRegularApp: isRegular)
+                    popUpEntries.append((element: axWin, windowID: id, frame: frame, popUp: popUp))
                 case .dropped(let reason):
                     let answered = Self.isFilterAnswer(reason, roleError: roleError)
                     if !answered {
@@ -610,8 +671,11 @@ class AccessibilityManager {
                                              frame: { self.axFrame(for: axWin) }, cg: ownCG)
                     } else if let id = logDropOnce(axWin, pid: pid, bundle: bundle, role: role,
                                                    subrole: subrole, isModal: isModal, reason: reason,
-                                                   cgEntries: cgEntries), answered {
-                        // a role read that timed out is no answer: leave it unknown
+                                                   cgEntries: cgEntries), answered,
+                              reason != .noVisibleWindow {
+                        // a role read that timed out is no answer: leave it
+                        // unknown. so is a dialog not on screen yet: its
+                        // window can still show up for a follow-up poll
                         filtered.insert(id)
                     }
                 }
@@ -641,6 +705,16 @@ class AccessibilityManager {
                 usedIDs.insert(entry.windowID)
             }
             usedIDs.formUnion(quickLookOwnIDs)
+            // pop-ups the same way: their own id, claimed before the fallback
+            for entry in popUpEntries where !usedIDs.contains(entry.windowID) {
+                let hw = HyprWindow(element: entry.element, windowID: entry.windowID, ownerPID: pid)
+                hw.popUp = entry.popUp
+                hw.bundleID = app.bundleIdentifier
+                hw.cachedFrame = entry.frame
+                hw.seedMinimumSize(bundleIdentifier: app.bundleIdentifier)
+                windows.append(hw)
+                usedIDs.insert(entry.windowID)
+            }
 
             // an id the SPI names is real when the window server knows it
             // for this app, on screen or off

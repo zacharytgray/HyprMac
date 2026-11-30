@@ -340,6 +340,11 @@ final class AXNotificationService {
         retryAttaches()
         retryAppSubscriptions()
         let refcon = Unmanaged.passUnretained(self).toOpaque()
+        // an app that is not regular has no observer from launch; its first
+        // admitted pop-up attaches one, so its close is an event, not a poll
+        for window in snapshot where window.isPopUpWindow && entries[window.ownerPID] == nil {
+            attach(pid: window.ownerPID)
+        }
         for window in snapshot {
             guard let entry = entries[window.ownerPID] else { continue }
             let wid = window.windowID

@@ -181,6 +181,8 @@ final class ActionDispatcher {
     var focusWindow: (HyprWindow, String) -> Void = { window, _ in
         window.focusWithoutRaise()
     }
+    // the modal pop-up of a window's app that holds it (WindowManager.modalPopUp)
+    var modalHolder: (HyprWindow) -> HyprWindow? = { _ in nil }
     var toggleScratchpad: () -> Void = {}
     var moveToScratchpad: () -> Void = {}
     // a custom scratchpad's key
@@ -364,6 +366,8 @@ final class ActionDispatcher {
         // handleMouseMove only fires on actual mouse movement.
         if changes.focusedWindowGone {
             refocusUnderCursor()
+        } else if changes.focusedPopUpGone {
+            followFocusAfterPopUp()
         }
 
         finishDiscoveryPass(pinFollow: pinFollow,
@@ -911,10 +915,27 @@ final class ActionDispatcher {
               scratchpadLayer() == nil, !isMenuTracking(),
               let focused = accessibility.getFocusedWindow(),
               newWindowIDs.contains(focused.windowID),
-              results.contains(where: { $0.publishedIDs.contains(focused.windowID) }),
-              stateCache.tiledPositions[focused.windowID] != nil,
               let window = stateCache.cachedWindows[focused.windowID] else { return }
-        focusController.recordFocus(window.windowID, reason: "new-window")
+        let tiled = results.contains(where: { $0.publishedIDs.contains(focused.windowID) })
+            && stateCache.tiledPositions[focused.windowID] != nil
+        // a dialog macOS made key: the record and border follow it. nothing
+        // is written, so a pop-up macOS left in the background stays there
+        let popUp = window.isPopUpWindow && stateCache.floatingWindowIDs.contains(window.windowID)
+        guard tiled || popUp else { return }
+        focusController.recordFocus(window.windowID, reason: popUp ? "new-pop-up" : "new-window")
+        updateFocusBorder(window)
+    }
+
+    /// The focused pop-up closed and macOS gave the keyboard to the window
+    /// it chose, usually the dialog's own app window. The record and border
+    /// follow that window; no focus is written.
+    private func followFocusAfterPopUp() {
+        guard scratchpadLayer() == nil, !isMenuTracking(),
+              let focused = accessibility.getFocusedWindow(),
+              let window = stateCache.cachedWindows[focused.windowID],
+              stateCache.knownWindowIDs.contains(window.windowID) else { return }
+        hyprLog(.notice, .focus, "pop-up closed: following macOS to \(window.windowID)")
+        focusController.recordFocus(window.windowID, reason: "pop-up-closed")
         updateFocusBorder(window)
     }
 
@@ -1041,6 +1062,16 @@ final class ActionDispatcher {
     /// Focus a tile a keyboard key picked: border, app focus and cursor warp,
     /// the same for directional focus and the focus cycle.
     private func landKeyboardFocus(on target: HyprWindow, reason: String) {
+        let holder = modalHolder(target)
+        guard let target = Self.keyboardFocusTarget(target, heldBy: holder,
+                                                    focusedID: focusController.lastFocusedID) else {
+            hyprLog(.notice, .focus, "\(reason): \(target.windowID) held by modal \(holder?.windowID ?? 0),"
+                    + " which has the focus — nothing to do")
+            return
+        }
+        if let holder, target === holder {
+            hyprLog(.notice, .focus, "\(reason): held by modal \(holder.windowID) — focusing the modal")
+        }
         focusController.recordFocus(target.windowID, reason: reason)
         // the indicator first: after focusWindow the app is busy
         // activating, and reading its frame then waited ~140 ms, so the
@@ -1048,6 +1079,17 @@ final class ActionDispatcher {
         updateFocusBorder(target)
         focusWindow(target, reason)
         cursorManager.warpToCenter(of: target)
+    }
+
+    /// Where a keyboard focus move lands. A window its app's modal dialog
+    /// holds can't take the keyboard: macOS puts a click there on the
+    /// dialog, so the move lands on the dialog, or nowhere when the dialog
+    /// has the focus already. Any other window, another app's tile while a
+    /// dialog is up included, takes it as usual.
+    static func keyboardFocusTarget(_ target: HyprWindow, heldBy holder: HyprWindow?,
+                                    focusedID: CGWindowID) -> HyprWindow? {
+        guard let holder else { return target }
+        return holder.windowID == focusedID ? nil : holder
     }
 
     /// Move focus `step` tiles around the focused tree, clockwise for `+1`

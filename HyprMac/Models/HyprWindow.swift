@@ -77,6 +77,63 @@ class HyprWindow: Equatable, Hashable {
     /// it and always floats (`FloatingAdmissionPolicy`).
     var isQuickLookPanel = false
 
+    /// What `WindowAdmissionFilter` read off a pop-up: a dialog, alert,
+    /// palette, or any window of an app that is not regular. A pop-up always
+    /// floats and never tiles by a rule.
+    struct PopUp: Equatable {
+        let subrole: String?
+        /// `AXModal` at admission. A modal window holds its app: macOS keeps
+        /// it key over the app's other windows until it closes
+        let isModal: Bool
+        /// the CG layer it was admitted from
+        let layer: Int
+
+        /// a palette or modal dialog: above the normal layer while its app
+        /// is active
+        var staysAbove: Bool {
+            isModal || layer != 0 || subrole == "AXFloatingWindow" || subrole == "AXSystemFloatingWindow"
+        }
+    }
+
+    /// Set by the walk for a window admitted as a pop-up; nil for a
+    /// standard window and a Quick Look panel.
+    var popUp: PopUp?
+    var isPopUpWindow: Bool { popUp != nil }
+
+    /// Whether AX still calls this window modal. One read; a closed window
+    /// answers no.
+    var isStillModal: Bool {
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(element, kAXModalAttribute as CFString, &value) == .success else {
+            return false
+        }
+        return (value as? NSNumber)?.boolValue ?? false
+    }
+
+    /// The modal pop-up that holds this window's app, if one is up. Set once
+    /// by `WindowManager`. While one is up macOS gives the keyboard to it
+    /// and to no other window of the app, so HyprMac writes no focus, main
+    /// or raise to the others: an AX raise there makes the other window
+    /// main and key under the modal session.
+    static var modalHolder: ((HyprWindow) -> HyprWindow?)?
+
+    /// Leave a focus of this window to macOS when its app's modal pop-up
+    /// holds it: activate the app when it is not active, as a click on the
+    /// window would, and macOS puts its modal window in front.
+    /// - Returns: true when the caller must do nothing more.
+    private func leftToModal(_ what: String) -> Bool {
+        guard let holder = Self.modalHolder?(self) else { return false }
+        let app = NSRunningApplication(processIdentifier: ownerPID)
+        let active = app?.isActive ?? false
+        if !active {
+            Self.activationObserver?(ownerPID)
+            app?.activate(options: [.activateIgnoringOtherApps])
+        }
+        hyprLog(.notice, .focus, "\(what)(\(windowID)) left to macOS: modal \(holder.windowID) holds pid \(ownerPID)"
+                + (active ? "" : "; app activated"))
+        return true
+    }
+
     /// AppKit's identifiers for `NSOpenPanel` and `NSSavePanel`. They are
     /// not localized and the panel reports subrole `AXStandardWindow`, so
     /// this is the only sign a tiled window is the system file panel.
@@ -131,6 +188,7 @@ class HyprWindow: Equatable, Hashable {
             minSizeProvenance = old.minSizeProvenance
         }
         if bundleID == nil { bundleID = old.bundleID }
+        if popUp == nil { popUp = old.popUp }
     }
 
     var title: String? {
@@ -471,6 +529,7 @@ class HyprWindow: Equatable, Hashable {
     /// Used when stacking several windows (scratchpad show) where only
     /// the final one should take focus.
     func raise() {
+        if leftToModal("raise") { return }
         Self.activationObserver?(ownerPID)
         AXUIElementPerformAction(element, kAXRaiseAction as CFString)
     }
@@ -491,6 +550,7 @@ class HyprWindow: Equatable, Hashable {
     /// Make this the app's main window without raising or activating, so
     /// a later activation brings this window forward and not another one.
     func makeMain() {
+        if Self.modalHolder?(self) != nil { return }
         AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
     }
 
@@ -503,6 +563,7 @@ class HyprWindow: Equatable, Hashable {
     /// is unreliable when the app was not already active because the
     /// AX writes can race the activation.
     func focus() {
+        if leftToModal("focus") { return }
         Self.activationObserver?(ownerPID)
         let app = NSRunningApplication(processIdentifier: ownerPID)
         let alreadyActive = app?.isActive ?? false
@@ -553,6 +614,7 @@ class HyprWindow: Equatable, Hashable {
     /// app's main and key windows forward, so a tile covered by a floater
     /// ends up above it.
     func focusWithoutRaise() {
+        if leftToModal("focusWithoutRaise") { return }
         Self.activationObserver?(ownerPID)
         let wid = windowID
 
@@ -589,6 +651,7 @@ class HyprWindow: Equatable, Hashable {
     /// process has no PSN.
     @discardableResult
     func makeFrontAndKeyWithoutRaise() -> String? {
+        if leftToModal("makeFrontAndKey") { return nil }
         guard var psn = processSerialNumber() else { return nil }
         let setFrontRC = _SLPSSetFrontProcessWithOptions(&psn, UInt32(windowID), kCPSUserGenerated)
 
@@ -629,6 +692,8 @@ class HyprWindow: Equatable, Hashable {
     /// Title-bar coordinate (`midX`, `minY + 4`) avoids window controls and any
     /// in-content button. A bare down+up does not start a drag.
     func focusViaSyntheticClick() {
+        // a click on a window a modal holds only beeps
+        if Self.modalHolder?(self) != nil { return }
         Self.activationObserver?(ownerPID)
         // the title bar where it is drawn: a stale AX frame aims the click elsewhere
         guard let frame = onScreenFrame() else {
