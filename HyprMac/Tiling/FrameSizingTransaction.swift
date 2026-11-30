@@ -523,6 +523,9 @@ struct FrameSizingAttempt {
         probe("before")
         let settlePositionBeforeSizing = configuration.positionSettleWindowIDs.contains(target.windowID)
         let staging = settlePositionBeforeSizing ? configuration.stagingOrigins[target.windowID] : nil
+        // the size a position-first window shrinks to before it leaves its
+        // screen. see `FrameSizingConfiguration.crossingSizes`
+        let crossingSize = settlePositionBeforeSizing ? configuration.crossingSizes[target.windowID] : nil
         // where the position-first write sends the window, and where its
         // settle waits for it
         let firstOrigin = staging ?? target.frame.origin
@@ -533,11 +536,14 @@ struct FrameSizingAttempt {
         let inPlaceWrites: [(String, () -> AXError)] = inPlaceStaging.map { origin in
             [("position0", { io.writePosition(target.windowID, origin, configuration.perCallTimeout) })]
         } ?? []
+        let crossingWrites: [(String, () -> AXError)] = crossingSize.map { size in
+            [("size0", { io.writeSize(target.windowID, size, configuration.perCallTimeout) })]
+        } ?? []
         let writes: [(String, () -> AXError)] = settlePositionBeforeSizing
-            ? [
+            ? crossingWrites + [
                 ("position", { io.writePosition(target.windowID, firstOrigin, configuration.perCallTimeout) }),
                 ("size", { io.writeSize(target.windowID, target.frame.size, configuration.perCallTimeout) })
-            ] + (staging == nil ? [] : [
+            ] + (staging == nil && crossingSize == nil ? [] : [
                 ("position2", { io.writePosition(target.windowID, target.frame.origin, configuration.perCallTimeout) })
             ]) + [
                 ("size2", { io.writeSize(target.windowID, target.frame.size, configuration.perCallTimeout) })
@@ -588,7 +594,13 @@ struct FrameSizingAttempt {
                         progress.refusedPositions.remove(target.windowID)
                     }
                 }
-                if label == "position", settlePositionBeforeSizing {
+                // a staged window can cross onto its new screen only on its
+                // second move, when its old size was longer than that
+                // screen. it settles again, so its last size is judged by
+                // the screen it now stands on, not the one it left
+                if settlePositionBeforeSizing, label == "position" || (label == "position2" && staging != nil) {
+                    let settleOrigin = label == "position" ? firstOrigin : target.frame.origin
+                    let settleLabel = label == "position" ? "settle" : "settle2"
                     let settleStarted = io.now()
                     var anchor: CGPoint?
                     var last: CGPoint?
@@ -616,8 +628,8 @@ struct FrameSizingAttempt {
                         }
                         samples += 1
                         last = position
-                        let onTarget = abs(position.x - firstOrigin.x) <= configuration.positionTolerance
-                            && abs(position.y - firstOrigin.y) <= configuration.positionTolerance
+                        let onTarget = abs(position.x - settleOrigin.x) <= configuration.positionTolerance
+                            && abs(position.y - settleOrigin.y) <= configuration.positionTolerance
                         if samples == 1, onTarget,
                            configuration.positionSettleFirstReadWindowIDs.contains(target.windowID) {
                             hyprLog(.debug, .tiling, "position settle: first read on target "
@@ -645,13 +657,14 @@ struct FrameSizingAttempt {
                         }
                     }
                     let waited = io.now() - settleStarted
-                    steps.append("settle:\(settled ? "ok" : "cut")/\(Self.ms(waited))")
+                    steps.append("\(settleLabel):\(settled ? "ok" : "cut")/\(Self.ms(waited))")
                     if !settled {
                         let landed = last.map { "(\(traced($0.x)),\(traced($0.y)))" } ?? "none"
                         hyprLog(.notice, .tiling, "position settle cut short: wid=\(target.windowID) "
                                 + "phase=\(phase.rawValue) after=\(Self.ms(waited)) samples=\(samples) "
                                 + "last=\(landed) "
-                                + "target=(\(traced(firstOrigin.x)),\(traced(firstOrigin.y))) "
+                                + (label == "position" ? "" : "step=\(label) ")
+                                + "target=(\(traced(settleOrigin.x)),\(traced(settleOrigin.y))) "
                                 + "— writing size anyway")
                     }
                 }

@@ -63,6 +63,16 @@ struct FrameSizingConfiguration {
     /// target. Issue #43: a parked Ghostty window moved to a bottom slot hung
     /// below every screen and ignored both size writes.
     var stagingOrigins: [CGWindowID: CGPoint] = [:]
+    /// Position-first windows that stand on a screen and are longer on some
+    /// axis than their target. Each is sized to this first, where it
+    /// stands, so it carries no more than its target across the edge. The
+    /// move then puts it wholly inside its target, on its new screen, and
+    /// its settle comes before the size that grows it. macOS 27 judges a
+    /// size by the screen holding most of the window: a 3424-wide window
+    /// staged at the portrait's left edge was still mostly on the
+    /// ultrawide, was sized there to 1096x1429 against a 1064x1874 target,
+    /// and every swap onto the portrait was refused.
+    var crossingSizes: [CGWindowID: CGSize] = [:]
     /// Windows that stay on their screen and are sized in the default
     /// order, but from here: each moves to this origin first, with no
     /// settle, so that its target size does not hang off the screen and get

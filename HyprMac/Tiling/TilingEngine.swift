@@ -932,8 +932,8 @@ class TilingEngine {
                     snapshot, into: target.drop, pointer: pointer, swapRequested: swapRequested,
                     releaseFrame: releaseFrame, currentContext: currentContext,
                     configuration: target.configuration,
-                    positionFirst: { standing, layouts, rect in
-                        self.positionFirstWindowIDs(standing, layouts: layouts, destination: rect)
+                    crossing: { standing, layouts, rect in
+                        self.crossingWrites(standing, layouts: layouts, destination: rect)
                     })
             }
         } else {
@@ -1760,10 +1760,12 @@ class TilingEngine {
     }
 
     private func runFirstPass(_ attempt: VerifiedAttempt) -> FrameReadbackPoller.Result {
-        let positionFirstIDs = positionFirstWindowIDs(attempt.originalFrames, layouts: attempt.firstLayouts,
-                                                      destination: attempt.rect)
+        let crossing = crossingWrites(attempt.originalFrames, layouts: attempt.firstLayouts,
+                                      destination: attempt.rect)
+        let positionFirstIDs = crossing.positionFirst
         let inPlaceStaging = inPlaceStagingOrigins(attempt.originalFrames, layouts: attempt.firstLayouts,
                                                    destination: attempt.rect)
+            .merging(crossing.inPlaceStaging, uniquingKeysWith: { first, _ in first })
         // the first pass gets the captured originals: a layout every window
         // already stands on is accepted from them, without a write
         return !positionFirstIDs.isEmpty || !inPlaceStaging.isEmpty
@@ -1777,12 +1779,8 @@ class TilingEngine {
                                                                 screens: displayManager.screens.map {
                                                                     displayManager.cgRect(for: $0)
                                                                 }),
-                                                            stagingOrigins: Self.stagingOrigins(
-                                                                originals: attempt.originalFrames,
-                                                                targets: attempt.firstLayouts.filter {
-                                                                    positionFirstIDs.contains($0.0.windowID)
-                                                                }.map { ($0.0.windowID, $0.1) },
-                                                                destination: attempt.rect),
+                                                            stagingOrigins: crossing.staging,
+                                                            crossingSizes: crossing.crossingSizes,
                                                             inPlaceStagingOrigins: inPlaceStaging,
                                                             usableFrame: attempt.rect, gap: gapSize,
                                                             generation: attempt.generation,
@@ -1936,7 +1934,9 @@ class TilingEngine {
         let restored = restorationPoller.applyRestoration(originals, usableFrame: attempt.restorationFrame,
                                                           gap: gapSize, generation: generation,
                                                           positionFirstWindowIDs: order.positionFirst,
-                                                          stagingOrigins: order.staging)
+                                                          stagingOrigins: order.staging,
+                                                          crossingSizes: order.crossingSizes,
+                                                          inPlaceStagingOrigins: order.inPlaceStaging)
         var progress = candidateProgress
         progress.restoration = restored.progress
         progress.restorationOverlaps = restored.overlaps
@@ -1980,11 +1980,17 @@ class TilingEngine {
         // first pass did, or the retry sizes it in place and is clamped
         let standing = Dictionary(originals.map { ($0.0.windowID, $0.1) },
                                   uniquingKeysWith: { first, _ in first })
+        // a window crossing screens goes the way the first pass sent it
+        let crossing = crossingWrites(standing, layouts: firstLayouts, destination: rect)
         let inPlaceStaging = inPlaceStagingOrigins(standing, layouts: firstLayouts, destination: rect)
-        let retry = inPlaceStaging.isEmpty
+            .merging(crossing.inPlaceStaging, uniquingKeysWith: { first, _ in first })
+        let retry = inPlaceStaging.isEmpty && crossing.positionFirst.isEmpty
             ? applyLayout(firstLayouts, usableFrame: rect, generation: generation,
                           poller: relaxedPoller)
-            : reconcile(relaxedPoller.applyWorkspaceReveal(firstLayouts, positionFirstWindowIDs: [],
+            : reconcile(relaxedPoller.applyWorkspaceReveal(firstLayouts,
+                                                           positionFirstWindowIDs: crossing.positionFirst,
+                                                           stagingOrigins: crossing.staging,
+                                                           crossingSizes: crossing.crossingSizes,
                                                            inPlaceStagingOrigins: inPlaceStaging,
                                                            usableFrame: rect, gap: gapSize,
                                                            generation: generation),
@@ -2014,7 +2020,8 @@ class TilingEngine {
         let retryRestoration = relaxedRestorationPoller.applyRestoration(
             originals, usableFrame: attempt.restorationFrame, gap: gapSize,
             generation: generation, positionFirstWindowIDs: order.positionFirst,
-            stagingOrigins: order.staging
+            stagingOrigins: order.staging, crossingSizes: order.crossingSizes,
+            inPlaceStagingOrigins: order.inPlaceStaging
         )
         retryProgress.restoration = retryRestoration.progress
         retryProgress.restorationOverlaps = retryRestoration.overlaps
@@ -2185,27 +2192,116 @@ class TilingEngine {
     /// the pass never wrote still stands on its original.
     private func restorationWriteOrder(_ originals: [(HyprWindow, CGRect)],
                                        sentTo layouts: [(HyprWindow, CGRect)],
-                                       written: Set<CGWindowID>)
-        -> (positionFirst: Set<CGWindowID>, staging: [CGWindowID: CGPoint]) {
+                                       written: Set<CGWindowID>) -> CrossingWrites {
         let sent = Dictionary(layouts.map { ($0.0.windowID, $0.1) }, uniquingKeysWith: { first, _ in first })
-        var ids = Set<CGWindowID>()
-        var staging: [CGWindowID: CGPoint] = [:]
+        var writes = CrossingWrites()
         for (window, original) in originals {
             // only a window the pass sent to another screen than its own
             guard written.contains(window.windowID), let standing = sent[window.windowID],
                   let home = displayManager.screen(containingMostOf: original),
                   let away = displayManager.screen(containingMostOf: standing), away != home else { continue }
-            let destination = displayManager.cgRect(for: home)
-            let crossing = positionFirstWindowIDs([window.windowID: standing], layouts: [(window, original)],
-                                                  destination: destination, phase: .restoration)
-            guard !crossing.isEmpty else { continue }
-            ids.formUnion(crossing)
-            staging.merge(Self.stagingOrigins(originals: [window.windowID: standing],
-                                              targets: [(window.windowID, original)],
-                                              destination: destination),
-                          uniquingKeysWith: { first, _ in first })
+            writes.merge(crossingWrites([window.windowID: standing], layouts: [(window, original)],
+                                        destination: displayManager.cgRect(for: home), phase: .restoration))
         }
-        return (ids, staging)
+        return writes
+    }
+
+    /// How the windows crossing onto `rect` take their frames, decided from
+    /// where each stands: which move first (`positionFirstWindowIDs`), the
+    /// size each shrinks to before it moves (`crossingSizes`), where each is
+    /// staged on the way (`stagingOrigins`, from the size it carries), and
+    /// where a size-first one stands on its own screen while it is sized
+    /// (`crossingInPlaceStagingOrigins`). The candidate, its rollback, the
+    /// timeout retry and a drag across monitors all take it from here.
+    func crossingWrites(_ originals: [CGWindowID: CGRect], layouts: [(HyprWindow, CGRect)],
+                        destination rect: CGRect,
+                        phase: FrameSizingPhase = .candidate) -> CrossingWrites {
+        let ids = positionFirstWindowIDs(originals, layouts: layouts, destination: rect, phase: phase)
+        let sizes = crossingSizes(originals, layouts: layouts, positionFirst: ids)
+        return CrossingWrites(
+            positionFirst: ids,
+            staging: Self.stagingOrigins(originals: Self.carried(originals, sizes),
+                                         targets: layouts.filter { ids.contains($0.0.windowID) }
+                                             .map { ($0.0.windowID, $0.1) },
+                                         destination: rect),
+            crossingSizes: sizes,
+            inPlaceStaging: crossingInPlaceStagingOrigins(originals, layouts: layouts, positionFirst: ids,
+                                                          destination: rect))
+    }
+
+    /// The size each position-first window shrinks to where it stands,
+    /// before it moves: its old length on every axis where that is no
+    /// longer than its target's, its target's on the rest. Only a window
+    /// that stands on a screen and is longer than its target somewhere gets
+    /// one. A parked window keeps its old size until it moves: Ghostty
+    /// ignored a size written while it hung off every screen (issue #43).
+    ///
+    /// Shrunk first, every size write fits the screen the window stands on
+    /// when it goes out. The move puts the window wholly inside its target,
+    /// on its new screen, and the settle comes before the size that grows
+    /// it there. macOS 27 judges a size by the screen holding most of the
+    /// window. A 3424-wide ultrawide window, staged at the portrait's left
+    /// edge with its old width, still stood mostly on the ultrawide. It was
+    /// sized there to 1096x1429 against a 1064x1874 target, crossed only on
+    /// its second move, and its last size went out at once, still judged by
+    /// the ultrawide. Every swap onto the portrait was refused, and so was
+    /// the rollback that sent the other window back.
+    ///
+    /// Decided from where each window stands, never a read made after a
+    /// write: on macOS 27 that read can still show the old frame.
+    private func crossingSizes(_ originals: [CGWindowID: CGRect],
+                               layouts: [(HyprWindow, CGRect)],
+                               positionFirst: Set<CGWindowID>) -> [CGWindowID: CGSize] {
+        var sizes: [CGWindowID: CGSize] = [:]
+        for (window, target) in layouts {
+            guard positionFirst.contains(window.windowID), let original = originals[window.windowID],
+                  case .positionFirst = crossScreenWriteOrder(from: original, targetSize: target.size),
+                  let size = CrossScreenWriteOrder.crossingSize(from: original.size, to: target.size)
+            else { continue }
+            hyprLog(.debug, .tiling, "write order: wid=\(window.windowID) shrinks first "
+                    + String(format: "%gx%g -> %gx%g", Double(original.width), Double(original.height),
+                             Double(size.width), Double(size.height)))
+            sizes[window.windowID] = size
+        }
+        return sizes
+    }
+
+    /// Each window's original with the size it carries across the edge.
+    static func carried(_ originals: [CGWindowID: CGRect],
+                        _ sizes: [CGWindowID: CGSize]) -> [CGWindowID: CGRect] {
+        originals.reduce(into: [:]) { result, entry in
+            result[entry.key] = sizes[entry.key].map { CGRect(origin: entry.value.origin, size: $0) }
+                ?? entry.value
+        }
+    }
+
+    /// Where each size-first window crossing onto `destination` stands on
+    /// its own screen while it is sized, when its target fits that screen
+    /// but would hang off its right or bottom edge from where it stands
+    /// (see `CrossScreenWriteOrder.decideInPlace`). Sized from there, its
+    /// whole target lands before the move. Sized where it stood, it was
+    /// clamped at the edge, and its last size went out right after the move,
+    /// still judged by the screen it left.
+    private func crossingInPlaceStagingOrigins(_ originals: [CGWindowID: CGRect],
+                                               layouts: [(HyprWindow, CGRect)],
+                                               positionFirst: Set<CGWindowID>,
+                                               destination rect: CGRect) -> [CGWindowID: CGPoint] {
+        var origins: [CGWindowID: CGPoint] = [:]
+        for (window, target) in layouts {
+            guard !positionFirst.contains(window.windowID), let original = originals[window.windowID],
+                  !original.isSubstantiallyVisible(on: rect, threshold: 0.5),
+                  let source = writeOrderSource(for: original),
+                  case .sizeFirst = crossScreenWriteOrder(from: original, targetSize: target.size),
+                  let order = inPlaceWriteOrder(from: original, targetSize: target.size) else { continue }
+            let staged = CrossScreenWriteOrder.sourceStagingOrigin(from: original, targetSize: target.size,
+                                                                   source: source.usableFrame)
+            guard staged != original.origin else { continue }
+            hyprLog(.debug, .tiling, "write order: wid=\(window.windowID) \(order) crossing "
+                    + String(format: "target=%gx%g via=(%g,%g)", Double(target.width),
+                             Double(target.height), Double(staged.x), Double(staged.y)))
+            origins[window.windowID] = staged
+        }
+        return origins
     }
 
     /// Where each window that stays on `rect` stands while its size is

@@ -309,7 +309,14 @@ A position-first window whose old size, put at its target origin, would hang
 off the destination screen moves first to the nearest origin where that old
 size stands on the screen, is sized there, then moves to its target. An old
 size longer than the screen stands at that edge. Its
-`steps=` then read `position,settle,size,position2,size2`. A rollback that
+`steps=` then read `position,settle,size,position2,settle2,size2`: it settles
+again once it crosses. A position-first window that stands on a screen and is
+longer than its target shrinks there first. Its `.debug` line is
+`write order: wid=<id> shrinks first 3424x1296 -> 1064x1296`, and its steps
+read `size0,position,settle,size,position2,size2`. A second settle that is
+cut short logs `step=position2` in its `position settle cut short:` line. A
+size-first window staged on the screen it leaves logs
+`write order: ... staged in place ... crossing`. A rollback that
 carries a window back across screens logs `write order: ... phase=restoration`
 and writes it the same way. A min-size refusal read from a
 position-first window stays that window's: its `min-size record:` line ends in

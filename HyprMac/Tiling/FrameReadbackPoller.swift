@@ -123,6 +123,7 @@ struct FrameReadbackPoller {
                               positionFirstWindowIDs: Set<CGWindowID>,
                               firstReadWindowIDs: Set<CGWindowID> = [],
                               stagingOrigins: [CGWindowID: CGPoint] = [:],
+                              crossingSizes: [CGWindowID: CGSize] = [:],
                               inPlaceStagingOrigins: [CGWindowID: CGPoint] = [:],
                               usableFrame: CGRect, gap: CGFloat,
                               generation requestedGeneration: UInt64,
@@ -131,22 +132,27 @@ struct FrameReadbackPoller {
         revealConfiguration.positionSettleWindowIDs = positionFirstWindowIDs
         revealConfiguration.positionSettleFirstReadWindowIDs = firstReadWindowIDs
         revealConfiguration.stagingOrigins = stagingOrigins
+        revealConfiguration.crossingSizes = crossingSizes
         revealConfiguration.inPlaceStagingOrigins = inPlaceStagingOrigins
         return applyLayout(layouts, usableFrame: usableFrame, gap: gap,
                            generation: requestedGeneration, configuration: revealConfiguration,
                            phase: .candidate, originalFrames: originalFrames)
     }
 
-    /// `positionFirstWindowIDs` and `stagingOrigins` are windows going back
-    /// to another screen, written the way a crossing candidate is: see
-    /// `applyWorkspaceReveal`.
+    /// `positionFirstWindowIDs`, `stagingOrigins`, `crossingSizes` and
+    /// `inPlaceStagingOrigins` are windows going back to another screen, written the way a crossing
+    /// candidate is: see `applyWorkspaceReveal`.
     func applyRestoration(_ layouts: [(HyprWindow, CGRect)], usableFrame: CGRect,
                           gap: CGFloat, generation requestedGeneration: UInt64,
                           positionFirstWindowIDs: Set<CGWindowID> = [],
-                          stagingOrigins: [CGWindowID: CGPoint] = [:]) -> Result {
+                          stagingOrigins: [CGWindowID: CGPoint] = [:],
+                          crossingSizes: [CGWindowID: CGSize] = [:],
+                          inPlaceStagingOrigins: [CGWindowID: CGPoint] = [:]) -> Result {
         var strictConfiguration = configuration.restorationStrict
         strictConfiguration.positionSettleWindowIDs = positionFirstWindowIDs
         strictConfiguration.stagingOrigins = stagingOrigins
+        strictConfiguration.crossingSizes = crossingSizes
+        strictConfiguration.inPlaceStagingOrigins = inPlaceStagingOrigins
         // the rollback is the safety net: a refused candidate is undone by
         // it, and a rollback that fails leaves the candidate's frames under
         // the old tree. it returns as soon as its frames read back stable,
@@ -206,7 +212,12 @@ struct FrameReadbackPoller {
                              phase: FrameSizingPhase,
                              originalFrames: [CGWindowID: CGRect]? = nil) -> Result {
         let ids = layouts.map { $0.0.windowID }
+        // a staged position-first window settles twice: see the writes
         let positionFirst = ids.filter { baseConfiguration.positionSettleWindowIDs.contains($0) }.count
+            + ids.filter {
+                baseConfiguration.positionSettleWindowIDs.contains($0)
+                    && baseConfiguration.stagingOrigins[$0] != nil
+            }.count
         let configuration = Self.scaled(baseConfiguration, for: layouts.count,
                                         positionFirst: positionFirst)
         let unstarted = FrameSizingAttempt.Progress(phase: phase, generation: requestedGeneration,

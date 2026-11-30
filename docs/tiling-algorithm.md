@@ -488,6 +488,33 @@ ultrawide was pushed up to the menu bar at y=30. Unstaged, the size made it
 1296 tall there and nothing moved it back down, so the swap was refused 8 pt
 off.
 
+A position-first window that stands on a screen and is longer than its
+target on some axis shrinks first, where it stands, to the shorter of its
+old and target length on each axis (`crossingSizes`, `size0` in the trace).
+Its staging origin is then decided from that size, so it needs none: the
+move puts it wholly inside its target, on its new screen, and it settles
+there before the size that grows it. A last position and size follow. macOS
+27 judges a size by the screen holding most of the window, and only after a
+move has landed. A 3424-wide ultrawide window staged at the portrait's left
+edge with its old width still stood mostly on the ultrawide. It was sized
+there to 1096x1429 against a 1064x1874 target, crossed only on its second
+move, and its last size went out at once, still judged by the ultrawide.
+Every swap onto the portrait was refused, and so was the rollback that sent
+the other window back, which left both on the ultrawide. A parked window
+can't shrink first (issue #43), so a staged one settles again after its
+second move (`settle2`) before its last size.
+
+A size-first window crossing screens whose target fits the screen it stands
+on, but would hang off that screen's right or bottom edge from where it
+stands, is staged on that screen first (`crossingInPlaceStagingOrigins`):
+it moves to a spot there where both its old and target size stand, is sized,
+moves, and is sized again. Sized where it stood, it was clamped at the edge,
+and the last size went out right after the move, still judged by the screen
+it left.
+
+The candidate, its rollback, the AX timeout retry and a tiled drag across
+monitors all take these decisions from `TilingEngine.crossingWrites`.
+
 A rollback writes a window the refused pass sent to another screen the same
 way. Where it stands is where the pass sent it, not a read, and the crossing
 order is decided from there (`restorationWriteOrder`). Sized first on the
