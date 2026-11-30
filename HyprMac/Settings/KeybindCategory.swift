@@ -15,7 +15,7 @@ enum KeybindCategory: String, CaseIterable {
     /// Classify `action` into one of the display categories.
     static func from(_ action: Action) -> KeybindCategory {
         switch action {
-        case .focusDirection, .focusFloating, .focusMenuBar:
+        case .focusDirection, .cycleWindowFocus, .focusFloating, .focusMenuBar:
             return .focusNav
         case .swapDirection, .toggleFloating, .toggleSplit, .toggleMaximize, .closeWindow,
              .toggleScratchpad, .moveToScratchpad, .toggleCustomScratchpad, .resizeDirection,

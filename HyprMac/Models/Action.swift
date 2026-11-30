@@ -48,6 +48,11 @@ enum Action: Equatable {
     /// Cycle through occupied workspaces on the current monitor.
     /// `+1` advances to the next occupied workspace; `-1` rewinds.
     case cycleWorkspace(Int)
+    /// Focus the next (`+1`, clockwise) or previous (`-1`, counterclockwise)
+    /// tile on the focused workspace, going around the tiling area from the
+    /// top-left tile and wrapping at the ends. Floating windows are not in
+    /// the cycle.
+    case cycleWindowFocus(Int)
     /// Toggle the scratchpad layer — summon all scratchpad windows over a
     /// scrim, or park them back.
     case toggleScratchpad
@@ -118,6 +123,7 @@ extension Action: Codable {
         case toggleMaximize
         case closeWindow
         case cycleWorkspace
+        case cycleWindowFocus
         case toggleScratchpad
         case moveToScratchpad
         case toggleCustomScratchpad
@@ -180,6 +186,11 @@ extension Action: Codable {
             self = .moveToWorkspaceAndFollow(try inner.decode(Int.self, forKey: ._0))
         case .cycleWorkspace:
             self = .cycleWorkspace(try inner.decode(Int.self, forKey: ._0))
+        case .cycleWindowFocus:
+            // a hand-edited step keeps its sign. 0 or a bigger number still
+            // means one window
+            let step = try inner.decode(Int.self, forKey: ._0)
+            self = .cycleWindowFocus(step < 0 ? -1 : 1)
         case .launchApp:
             self = .launchApp(bundleID: try inner.decode(String.self, forKey: .bundleID))
         case .toggleFloating: self = .toggleFloating
@@ -254,6 +265,9 @@ extension Action: Codable {
             try p.encode(n, forKey: ._0)
         case .cycleWorkspace(let n):
             var p = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .cycleWorkspace)
+            try p.encode(n, forKey: ._0)
+        case .cycleWindowFocus(let n):
+            var p = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .cycleWindowFocus)
             try p.encode(n, forKey: ._0)
         case .launchApp(let b):
             var p = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .launchApp)

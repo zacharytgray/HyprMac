@@ -38,6 +38,7 @@ While a display transition is pending, a workspace action, `restoreLayout` and
 | `moveToWorkspace?n=3` | send the window to workspace 3 |
 | `moveToWorkspaceAndFollow?n=3` | send the window to workspace 3 and go there |
 | `cycleWorkspace?delta=1` | next occupied workspace on this monitor (`-1` for previous) |
+| `cycleWindowFocus?delta=1` | focus the next tile clockwise on this workspace, wrapping (`-1` for counterclockwise) |
 | `toggleFloating` | float or tile the focused window |
 | `toggleSplit` | flip the split direction |
 | `showKeybinds` | open the keybind list (Hypr+K) |
@@ -82,6 +83,18 @@ open -g 'hyprmac://action/cycleWorkspace?delta=-1'   # swipe right
 
 Move macOS's own swipe between full-screen apps to four fingers, or turn it
 off (System Settings → Trackpad → More Gestures), so both don't fire.
+
+**A mouse wheel or side buttons.** Point a mouse tool's two actions at the
+focus cycle. Scrolling up walks clockwise through the tiles and scrolling
+down walks counterclockwise:
+
+```sh
+open -g 'hyprmac://action/cycleWindowFocus?delta=1'    # wheel up
+open -g 'hyprmac://action/cycleWindowFocus?delta=-1'   # wheel down
+```
+
+A tool that sends keystrokes can use a key bound to Focus Next Window and
+Focus Previous Window in Settings → Keys instead.
 
 **LeaderKey or Raycast.** Give a key sequence or a script command any line
 from the table:

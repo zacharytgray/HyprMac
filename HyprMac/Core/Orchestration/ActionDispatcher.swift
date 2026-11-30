@@ -672,6 +672,8 @@ final class ActionDispatcher {
             closeWindow()
         case .cycleWorkspace(let delta):
             cycleOccupiedWorkspace(delta: delta)
+        case .cycleWindowFocus(let step):
+            cycleWindowFocus(step)
         case .toggleScratchpad:
             toggleScratchpad()
         case .moveToScratchpad:
@@ -728,6 +730,7 @@ final class ActionDispatcher {
         case .toggleMaximize: return "toggleMaximize"
         case .closeWindow:         return "closeWindow"
         case .cycleWorkspace:      return "cycleWorkspace"
+        case .cycleWindowFocus:    return "cycleWindowFocus"
         case .toggleScratchpad:    return "toggleScratchpad"
         case .moveToScratchpad:    return "moveToScratchpad"
         case .toggleCustomScratchpad: return "toggleCustomScratchpad"
@@ -1031,14 +1034,93 @@ final class ActionDispatcher {
         hyprLog(.debug, .orchestration, "focus \(direction): src '\(focused.title ?? "?")' (\(focused.windowID)) intended=\(intended[focused.windowID].map { "\($0)" } ?? "nil") live=\(focused.frame.map { "\($0)" } ?? "nil") screen=\(displayManager.screen(for: focused)?.localizedName ?? "?")")
         if let target = accessibility.windowInDirection(direction, from: focused, among: windows, frameFor: frameFor) {
             hyprLog(.debug, .orchestration, "focus \(direction): -> '\(target.title ?? "?")' (\(target.windowID)) frameFor=\(frameFor(target).map { "\($0)" } ?? "nil") live=\(target.frame.map { "\($0)" } ?? "nil") screen=\(displayManager.screen(for: target)?.localizedName ?? "?")")
-            focusController.recordFocus(target.windowID, reason: "focusInDirection")
-            // the indicator first: after focusWindow the app is busy
-            // activating, and reading its frame then waited ~140 ms, so the
-            // glide started well after a swap's
-            updateFocusBorder(target)
-            focusWindow(target, "focusInDirection")
-            cursorManager.warpToCenter(of: target)
+            landKeyboardFocus(on: target, reason: "focusInDirection")
         }
+    }
+
+    /// Focus a tile a keyboard key picked: border, app focus and cursor warp,
+    /// the same for directional focus and the focus cycle.
+    private func landKeyboardFocus(on target: HyprWindow, reason: String) {
+        focusController.recordFocus(target.windowID, reason: reason)
+        // the indicator first: after focusWindow the app is busy
+        // activating, and reading its frame then waited ~140 ms, so the
+        // glide started well after a swap's
+        updateFocusBorder(target)
+        focusWindow(target, reason)
+        cursorManager.warpToCenter(of: target)
+    }
+
+    /// Move focus `step` tiles around the focused tree, clockwise for `+1`
+    /// and counterclockwise for `-1`, wrapping at the ends (`clockwiseOrder`).
+    /// The tree is the focused window's `(workspace, screen)`, or the
+    /// scratchpad layer's while it is up. Floating windows are not in the
+    /// cycle; from a focused floater next enters at the first tile and
+    /// previous at the last (`cycleTarget`).
+    private func cycleWindowFocus(_ step: Int) {
+        let focused = currentFocusedWindow()
+        let context: (workspace: Int, screen: NSScreen)
+        if let focused, let own = tilingContext(for: focused) {
+            context = own
+        } else if let layer = scratchpadLayer() {
+            context = (layer.id.workspace, layer.screen)
+        } else {
+            guard let screen = screenUnderCursor(), !workspaceManager.isMonitorDisabled(screen) else { return }
+            context = (workspaceManager.workspaceForScreen(screen), screen)
+        }
+        let tiles = swapCandidates(workspace: context.workspace, screen: context.screen)
+        // the tree's rects, not live frames: a maximized window keeps its tile's place
+        let intended = tilingEngine.intendedTileRects()
+        let order = Self.clockwiseOrder(tiles.map { ($0.windowID, Self.knownFrame($0, intended: intended)) })
+        guard let targetID = Self.cycleTarget(in: order, from: focused?.windowID, step: step),
+              let target = tiles.first(where: { $0.windowID == targetID }) else { return }
+        hyprLog(.debug, .orchestration,
+                "focus cycle \(step): \(focused?.windowID ?? 0) -> \(targetID) of \(tiles.count) on ws\(context.workspace)")
+        landKeyboardFocus(on: stateCache.cachedWindows[targetID] ?? target, reason: "cycleWindowFocus")
+    }
+
+    /// Tile ids clockwise around the center of the tiles' bounding box,
+    /// starting from the top-left tile (top edge first, then left edge, in
+    /// whole points). Equal angles go by window id. A tile with no known rect
+    /// goes last, by id. Pure; the rects are CG (y grows down), so a growing
+    /// angle turns clockwise on screen.
+    static func clockwiseOrder(_ tiles: [(id: CGWindowID, rect: CGRect?)]) -> [CGWindowID] {
+        let placed = tiles.compactMap { t in t.rect.map { (id: t.id, rect: $0) } }
+        let unplaced = tiles.filter { $0.rect == nil }.map(\.id).sorted()
+        guard let first = placed.first else { return unplaced }
+        let bounds = placed.dropFirst().reduce(first.rect) { $0.union($1.rect) }
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        func angle(_ r: CGRect) -> Double { atan2(Double(r.midY - center.y), Double(r.midX - center.x)) }
+        let start = placed.min { a, b in
+            (a.rect.minY.rounded(), a.rect.minX.rounded(), a.id) < (b.rect.minY.rounded(), b.rect.minX.rounded(), b.id)
+        }!
+        let startAngle = angle(start.rect)
+        // turn from the start tile, rounded so float noise can't split a tie
+        func turn(_ r: CGRect) -> Double {
+            var a = angle(r) - startAngle
+            while a < 0 { a += 2 * .pi }
+            while a >= 2 * .pi { a -= 2 * .pi }
+            return (a * 1e6).rounded()
+        }
+        let ordered = placed.sorted { a, b in
+            if a.id == start.id || b.id == start.id { return a.id == start.id && b.id != start.id }
+            let ta = turn(a.rect), tb = turn(b.rect)
+            return ta != tb ? ta < tb : a.id < b.id
+        }
+        return ordered.map(\.id) + unplaced
+    }
+
+    /// The tile `step` places after `current` in `order`, wrapping at the
+    /// ends. A `current` outside `order` (a floater, or nothing) enters the
+    /// cycle at its start: next lands on the first tile, previous on the
+    /// last. nil when there is no other tile to go to.
+    static func cycleTarget(in order: [CGWindowID], from current: CGWindowID?, step: Int) -> CGWindowID? {
+        guard !order.isEmpty, step != 0 else { return nil }
+        guard let current, let index = order.firstIndex(of: current) else {
+            return step > 0 ? order.first : order.last
+        }
+        guard order.count > 1 else { return nil }
+        let n = order.count
+        return order[((index + step) % n + n) % n]
     }
 
     /// Swap the focused tile with the nearest tiled window in
@@ -1181,9 +1263,10 @@ final class ActionDispatcher {
         return (workspaceManager.workspaceForScreen(screen), screen)
     }
 
-    /// The tiled windows a keyboard swap may pick on `(workspace, screen)`:
-    /// the tree's own objects, less floaters, hidden windows and the ones
-    /// held because their app did not answer.
+    /// The tiled windows a keyboard swap or the focus cycle may pick on
+    /// `(workspace, screen)`, in leaf order: the tree's own objects, less
+    /// floaters, hidden windows and the ones held because their app did not
+    /// answer.
     private func swapCandidates(workspace: Int, screen: NSScreen) -> [HyprWindow] {
         let held = tilingEngine.heldWindowIDsSource()
         let layer = scratchpadLayer()

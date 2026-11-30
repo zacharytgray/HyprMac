@@ -26,6 +26,7 @@ enum Action: Equatable {
     case toggleMaximize
     case closeWindow
     case cycleWorkspace(Int)
+    case cycleWindowFocus(Int)
     case resizeDirection(Direction)
     case toggleScratchpad
     case moveToScratchpad
@@ -52,9 +53,29 @@ the monitor sharing the most extent with the source on the cross axis.
 Nothing that way beeps and flashes. Defaults are Hypr+Ctrl+arrow. It
 ignores key autorepeat, as do `swapDirection`, `moveToWorkspace`,
 `moveToWorkspaceAndFollow`, `toggleFloating` and `toggleSplit`: holding the
-chord does it once. `focusDirection` and `resizeDirection` still repeat. The
-case was repurposed from the old workspace-to-monitor move, which static
+chord does it once. `focusDirection`, `cycleWindowFocus` and
+`resizeDirection` still repeat. The case was repurposed from the old workspace-to-monitor move, which static
 anchoring made a permanent no-op; its wire key is unchanged (see below).
+
+`cycleWindowFocus(Int)` (issue #124) takes `+1` (Focus Next Window) or `-1`
+(Focus Previous Window). It walks the tiles of the focused window's tree, or
+of the tree on the screen under the cursor, clockwise for next and
+counterclockwise for previous, and wraps at the ends. The order is
+`ActionDispatcher.clockwiseOrder`: the angle of each tile's center around the
+center of the tiles' bounding box, starting from the top-left tile (top edge
+first, then left edge). Equal angles go by window id. The rects are the
+tree's intended rects (`knownFrame`), so a maximized window keeps its tile's
+place. The tree's leaf order is not used: a new window splits the focused
+tile, so leaf order can run counterclockwise on screen (top left, bottom left,
+right in the 2026-11-30 hub check). The candidates are
+`swapCandidates`: floaters, hidden windows and held windows are out, and while
+the scratchpad is up the layer's members are the cycle. From a focused floater
+next enters at the first tile and previous at the last
+(`ActionDispatcher.cycleTarget`). One tile or none is a no-op. It lands like
+`focusDirection` (`landKeyboardFocus`: border, app focus, cursor warp), glides
+as a traversal, and has no default key. The decoder keeps only the sign of a
+hand-edited step, so `0` or `3` reads as `+1`. Don't confuse it with
+`FloatingWindowController.cycleFocus`, which is `focusFloating`.
 
 ## Maximize, dedicated workspace and workspace 10
 
@@ -523,7 +544,8 @@ This pattern generalizes — any future case rename should add an
 alias entry rather than break the wire format.
 
 A case added later is frozen at the key it first shipped with, such as
-`moveToNextEmptyWorkspace`, `moveToWorkspaceAndFollow` or `retileAll`.
+`moveToNextEmptyWorkspace`, `moveToWorkspaceAndFollow`, `retileAll` or
+`cycleWindowFocus`.
 
 The `hyprmac://action/<name>` link names (`ExternalCommand.actionNames`,
 `docs/external-control.md`) are a second frozen list. They use the Swift

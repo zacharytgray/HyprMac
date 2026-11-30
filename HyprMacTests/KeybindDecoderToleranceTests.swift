@@ -142,6 +142,53 @@ final class KeybindDecoderToleranceTests: XCTestCase {
         XCTAssertEqual(kb.action, .cycleWorkspace(-1))
     }
 
+    func testCycleWindowFocusWireFormatDecodes() throws {
+        let next = #"{"action":{"cycleWindowFocus":{"_0":1}},"keyCode":126,"modifiers":3}"#
+        let previous = #"{"action":{"cycleWindowFocus":{"_0":-1}},"keyCode":125,"modifiers":3}"#
+        XCTAssertEqual(try JSONDecoder().decode(Keybind.self, from: Data(next.utf8)).action,
+                       .cycleWindowFocus(1))
+        XCTAssertEqual(try JSONDecoder().decode(Keybind.self, from: Data(previous.utf8)).action,
+                       .cycleWindowFocus(-1))
+    }
+
+    // a hand-edited step keeps its direction and moves one window
+    func testCycleWindowFocusOddStepKeepsItsSign() throws {
+        for (step, expected) in [(3, 1), (0, 1), (-4, -1)] {
+            let json = #"{"action":{"cycleWindowFocus":{"_0":\#(step)}},"keyCode":126,"modifiers":3}"#
+            XCTAssertEqual(try JSONDecoder().decode(Keybind.self, from: Data(json.utf8)).action,
+                           .cycleWindowFocus(expected), json)
+        }
+    }
+
+    // a config with the focus cycle round-trips; one without it is untouched
+    func testCycleWindowFocusRoundTripsThroughSavedConfig() throws {
+        let with = #"{"keybinds":[{"action":{"cycleWindowFocus":{"_0":1}},"keyCode":126,"modifiers":3},"# +
+            #"{"action":{"cycleWindowFocus":{"_0":-1}},"keyCode":125,"modifiers":3},"# +
+            #"{"action":{"focusDirection":{"_0":"left"}},"keyCode":123,"modifiers":1}],"# +
+            #""gapSize":8,"outerPadding":8,"enabled":true}"#
+        let saved = try JSONDecoder().decode(SavedConfig.self, from: Data(with.utf8))
+        let reloaded = try JSONDecoder().decode(SavedConfig.self, from: try JSONEncoder().encode(saved))
+        XCTAssertEqual(reloaded.keybinds.map(\.action),
+                       [.cycleWindowFocus(1), .cycleWindowFocus(-1), .focusDirection(.left)])
+
+        let without = #"{"keybinds":[{"action":{"focusDirection":{"_0":"left"}},"keyCode":123,"modifiers":1}],"# +
+            #""gapSize":8,"outerPadding":8,"enabled":true}"#
+        let plain = try JSONDecoder().decode(SavedConfig.self, from: Data(without.utf8))
+        let replain = try JSONDecoder().decode(SavedConfig.self, from: try JSONEncoder().encode(plain))
+        XCTAssertEqual(replain.keybinds.map(\.action), [.focusDirection(.left)])
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(plain), as: UTF8.self)
+            .contains("cycleWindowFocus"))
+    }
+
+    // a bad focus-cycle bind drops alone; the rest of the config loads
+    func testMalformedCycleWindowFocusDropsOnlyThatBind() throws {
+        let json = #"{"keybinds":[{"action":{"cycleWindowFocus":{"_0":"next"}},"keyCode":126,"modifiers":3},"# +
+            #"{"action":{"focusDirection":{"_0":"left"}},"keyCode":123,"modifiers":1}],"# +
+            #""gapSize":8,"outerPadding":8,"enabled":true}"#
+        let saved = try JSONDecoder().decode(SavedConfig.self, from: Data(json.utf8))
+        XCTAssertEqual(saved.keybinds.map(\.action), [.focusDirection(.left)])
+    }
+
     func testFocusMenuBarWireFormatDecodes() throws {
         let json = #"{"action":{"focusMenuBar":{}},"keyCode":50,"modifiers":1}"#
         let kb = try JSONDecoder().decode(Keybind.self, from: Data(json.utf8))
@@ -373,11 +420,13 @@ final class KeybindDecoderToleranceTests: XCTestCase {
             {"action":{"focusDirection":{"_0":"down"}},"keyCode":125,"modifiers":1},
             {"action":{"toggleFloating":{}},"keyCode":17,"modifiers":1},
             {"action":{"cycleWorkspace":{"_0":-1}},"keyCode":48,"modifiers":3},
-            {"action":{"launchApp":{"bundleID":"com.apple.Terminal"}},"keyCode":36,"modifiers":1}
+            {"action":{"launchApp":{"bundleID":"com.apple.Terminal"}},"keyCode":36,"modifiers":1},
+            {"action":{"cycleWindowFocus":{"_0":-1}},"keyCode":125,"modifiers":3}
         ]
         """
         let kbs = try JSONDecoder().decode([Keybind].self, from: Data(json.utf8))
-        XCTAssertEqual(kbs.count, 4)
+        XCTAssertEqual(kbs.count, 5)
+        XCTAssertEqual(kbs[4].action, .cycleWindowFocus(-1))
         XCTAssertEqual(kbs[0].action, .focusDirection(.down))
         XCTAssertEqual(kbs[1].action, .toggleFloating)
         XCTAssertEqual(kbs[2].action, .cycleWorkspace(-1))

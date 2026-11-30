@@ -38,7 +38,8 @@ final class SwapAutorepeatTests: XCTestCase {
             XCTAssertTrue(HotkeyManager.shouldDispatchAction(action, tilingEnabled: true, isRepeat: false))
         }
         // holding these is the point
-        let held: [Action] = [.focusDirection(.left), .resizeDirection(.left), .cycleWorkspace(1)]
+        let held: [Action] = [.focusDirection(.left), .resizeDirection(.left), .cycleWorkspace(1),
+                              .cycleWindowFocus(1), .cycleWindowFocus(-1)]
         for action in held { XCTAssertFalse(HotkeyManager.ignoresAutorepeat(action), "\(action)") }
     }
 
