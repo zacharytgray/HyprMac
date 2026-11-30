@@ -156,8 +156,11 @@ final class FocusCycleTests: XCTestCase {
         }
     }
 
-    func testNoDefaultKeys() {
-        XCTAssertFalse(Keybind.defaults.contains { if case .cycleWindowFocus = $0.action { return true }; return false })
+    func testDefaultKeysAreHyprBrackets() {
+        let binds = Keybind.defaults.filter { if case .cycleWindowFocus = $0.action { return true }; return false }
+        XCTAssertEqual(binds, [Keybind(keyCode: 30, modifiers: .hypr, action: .cycleWindowFocus(1)),
+                               Keybind(keyCode: 33, modifiers: .hypr, action: .cycleWindowFocus(-1))])
+        XCTAssertEqual(binds.map(\.chordText), ["Hypr+]", "Hypr+["])
     }
 
     func testRowTitles() {

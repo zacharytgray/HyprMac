@@ -26,10 +26,11 @@ let
   # `SavedConfig.init(from:)` strictly requires the four keys after `version`
   # on every load (`HyprMac/Persistence/ConfigStore.swift`); missing optional
   # keys fall back to `UserConfigDefaults`, and missing built-in keybinds are
-  # injected at load time by `UserConfig.mergeNewDefaults`. `version` is the
-  # current schema (`ConfigMigration.currentVersion`). Without it the file
-  # reads as version 1, and the v1 keybind migrations run on every load.
-  # Set `settings.version` to override it.
+  # injected at load time by `UserConfig.mergeNewDefaults`. `version` stays 2
+  # while the app is at 3: the v3 cycle-focus defaults join only a file older
+  # than v3, and a read-only file should get them like any other default.
+  # Without `version` the file reads as version 1, and the v1 keybind
+  # migrations run on every load. Set `settings.version` to override it.
   coreConfigDefaults = {
     version = 2;
     keybinds = [ ];

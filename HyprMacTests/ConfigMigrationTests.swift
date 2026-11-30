@@ -434,6 +434,80 @@ final class ConfigMigrationTests: XCTestCase {
         XCTAssertFalse(merged.contains { $0.action == .moveToNextEmptyWorkspace })
     }
 
+    // MARK: - Hypr+] and Hypr+[ cycle focus (v3)
+
+    private let focusNext = Keybind(keyCode: 30, modifiers: .hypr, action: .cycleWindowFocus(1))
+    private let focusPrevious = Keybind(keyCode: 33, modifiers: .hypr, action: .cycleWindowFocus(-1))
+
+    private func cycleBinds(_ binds: [Keybind]) -> [Keybind] {
+        binds.filter { if case .cycleWindowFocus = $0.action { return true }; return false }
+    }
+
+    func testOlderConfigGainsBothCycleKeysWhenFree() {
+        let unrelated = Keybind(keyCode: 16, modifiers: .command, action: .toggleSplit)
+        for version in [1, 2] {
+            let merged = UserConfig.mergeNewDefaults(saved: [unrelated], fromVersion: version)
+            XCTAssertEqual(cycleBinds(merged), [focusNext, focusPrevious])
+            XCTAssertEqual(merged.count, Set(merged.map(\.id)).count)
+            XCTAssertEqual(UserConfig.mergeNewDefaults(saved: merged, fromVersion: version), merged)
+        }
+    }
+
+    // never take a chord the user bound to something else
+    func testCycleKeyOnATakenChordIsSkipped() {
+        let takenNext = Keybind(keyCode: 30, modifiers: .hypr, action: .showKeybinds)
+        let merged = UserConfig.mergeNewDefaults(saved: [takenNext], fromVersion: 2)
+        XCTAssertEqual(merged.filter { $0.keyCode == 30 && $0.modifiers == .hypr }, [takenNext])
+        XCTAssertEqual(cycleBinds(merged), [focusPrevious])
+
+        let takenBoth = [takenNext, Keybind(keyCode: 33, modifiers: .hypr, action: .toggleSplit)]
+        XCTAssertTrue(cycleBinds(UserConfig.mergeNewDefaults(saved: takenBoth, fromVersion: 2)).isEmpty)
+    }
+
+    func testCycleKeyTheUserAlreadyBoundStaysOnItsChord() {
+        let custom = Keybind(keyCode: 126, modifiers: [.hypr, .option], action: .cycleWindowFocus(1))
+        let merged = UserConfig.mergeNewDefaults(saved: [custom], fromVersion: 2)
+        XCTAssertEqual(cycleBinds(merged), [custom, focusPrevious])
+    }
+
+    // a v3 file had the keys already, so a missing one was deleted
+    func testDeletedCycleKeysStayDeletedAtV3() {
+        let unrelated = Keybind(keyCode: 16, modifiers: .command, action: .toggleSplit)
+        XCTAssertTrue(cycleBinds(UserConfig.mergeNewDefaults(saved: [unrelated], fromVersion: 3)).isEmpty)
+        XCTAssertEqual(cycleBinds(UserConfig.mergeNewDefaults(saved: [focusPrevious], fromVersion: 3)),
+                       [focusPrevious])
+        // other defaults still fill in at v3
+        XCTAssertTrue(UserConfig.mergeNewDefaults(saved: [unrelated], fromVersion: 3)
+            .contains { $0.action == .showKeybinds })
+    }
+
+    func testCycleKeysAddedOnLoadThenDeletionSurvivesARelaunch() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("CycleKeys-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let local = dir.appendingPathComponent("config.json")
+        let makeStore = {
+            ConfigStore(localConfigURL: local, monitorConfigURL: dir.appendingPathComponent("monitor-config.json"),
+                        iCloudRootURL: dir.appendingPathComponent("cloud", isDirectory: true))
+        }
+        try Data(#"{"version":2,"keybinds":[{"keyCode":16,"modifiers":8,"action":{"toggleSplit":{}}}],"gapSize":8,"outerPadding":8,"enabled":true}"#.utf8)
+            .write(to: local)
+
+        let firstStore = makeStore()
+        let first = UserConfig(store: firstStore, iCloudSyncEnabled: false, repairsOnLaunch: false)
+        firstStore.stopFileWatcher()
+        XCTAssertEqual(cycleBinds(first.keybinds), [focusNext, focusPrevious])
+        first.keybinds.removeAll { $0.action == .cycleWindowFocus(1) }
+
+        let written = try JSONDecoder().decode(SavedConfig.self, from: Data(contentsOf: local))
+        XCTAssertEqual(written.version, 3)
+        let secondStore = makeStore()
+        let second = UserConfig(store: secondStore, iCloudSyncEnabled: false, repairsOnLaunch: false)
+        secondStore.stopFileWatcher()
+        XCTAssertEqual(cycleBinds(second.keybinds), [focusPrevious])
+    }
+
     func testWorkspaceTenDefaultsPreserveOccupiedChordsAndCustomBindings() {
         let customZero = Keybind(keyCode: 29, modifiers: .hypr, action: .showKeybinds)
         let customShiftZero = Keybind(keyCode: 29, modifiers: [.hypr, .shift], action: .toggleSplit)

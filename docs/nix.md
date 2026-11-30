@@ -69,6 +69,8 @@ is added at load when your `keybinds` leave that chord free.
 `version = 2`, `keybinds = [ ]`, `gapSize = 8`, `outerPadding = 8` and
 `enabled = true` for any you leave out. Set `settings.version` to override the
 schema version. Missing built-in keybinds are added at load, as for any config.
+At `version = 2` that includes Hypr+] and Hypr+[ (Focus Next and Previous
+Window); set `version = 3` to leave those two out.
 
 `showDockIcon`, `menuBarStyle` and `updatesManagedExternally` are per-Mac
 preferences, not config keys. Nix sets them on every switch, so a change in

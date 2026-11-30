@@ -22,6 +22,13 @@ extension Keybind {
         binds.append(Keybind(keyCode: UInt16(kVK_DownArrow), modifiers: .hypr,
                              action: .focusDirection(.down)))
 
+        // hypr + ] / hypr + [: focus the next or previous tile, clockwise.
+        // existing configs get these once, from a pre-v3 file
+        binds.append(Keybind(keyCode: UInt16(kVK_ANSI_RightBracket), modifiers: .hypr,
+                             action: .cycleWindowFocus(1)))
+        binds.append(Keybind(keyCode: UInt16(kVK_ANSI_LeftBracket), modifiers: .hypr,
+                             action: .cycleWindowFocus(-1)))
+
         // hypr + shift + arrow: swap direction
         binds.append(Keybind(keyCode: UInt16(kVK_LeftArrow), modifiers: [.hypr, .shift],
                              action: .swapDirection(.left)))

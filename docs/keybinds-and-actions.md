@@ -72,8 +72,9 @@ right in the 2026-11-30 hub check). The candidates are
 the scratchpad is up the layer's members are the cycle. From a focused floater
 next enters at the first tile and previous at the last
 (`ActionDispatcher.cycleTarget`). One tile or none is a no-op. It lands like
-`focusDirection` (`landKeyboardFocus`: border, app focus, cursor warp), glides
-as a traversal, and has no default key. The decoder keeps only the sign of a
+`focusDirection` (`landKeyboardFocus`: border, app focus, cursor warp), and glides
+as a traversal. The defaults are Hypr+] for next and Hypr+[ for previous
+(config v3, see Schema versioning). The decoder keeps only the sign of a
 hand-edited step, so `0` or `3` reads as `+1`. Don't confuse it with
 `FloatingWindowController.cycleFocus`, which is `focusFloating`.
 
@@ -627,7 +628,7 @@ layout actions.
 
 ## Schema versioning
 
-`config.json` carries a top-level `version`. The current schema is 2
+`config.json` carries a top-level `version`. The current schema is 3
 (`ConfigMigration.currentVersion`), and every save writes it:
 `UserConfig.makeSavedConfig` sets `version: ConfigMigration.currentVersion`.
 
@@ -640,19 +641,38 @@ Steps gated on the version run only when the loaded file is older:
 - v1 → v2: Hypr+F moved from `moveToNextEmptyWorkspace` to `toggleMaximize`
   (`ConfigMigration.migrateHyprFToMaximize`). It rewrites the bind only while
   Hypr+F is still the shipped default and nothing else is bound to maximize.
-  The next save writes `version: 2`, so it runs once.
+  The next save writes the current version, so it runs once.
+- v2 → v3: Hypr+] (Focus Next Window) and Hypr+[ (Focus Previous Window)
+  joined the defaults. `mergeNewDefaults` adds each one only from a file older
+  than v3 (`ConfigMigration.skipsDefault`), only when the config has no bind for
+  that action, and only onto a free chord. A taken chord is skipped with a
+  `.notice` log and never retried. The next save writes `version: 3`.
+
+The v3 gate is how a deleted default stays deleted. A keybind list can't tell
+"deleted" from "never had it": there is no removed-defaults record, and the
+general `mergeNewDefaults` loop puts back any missing default action on every
+load. A file saved at v3 or later was saved by a build that already had the
+cycle keys, so a missing one was deleted on purpose. Older defaults (Hypr+I,
+Hypr+R and the rest) still come back after a delete.
 
 Other keybind moves (`migrateToggleFloating`, `migrateFocusFloating`) are not
 gated on the version. They run on every load and leave a customized bind alone.
 
 A file without `version` runs the v1 → v2 step on every load until a save
-writes the key. Hand-written and Nix-managed files should set `version = 2`;
-the Nix module adds it when `settings` leaves it out.
+writes the key. The Nix module writes `version = 2` when `settings` leaves it
+out, on purpose: a read-only file is never saved, so the v2 → v3 step adds the
+cycle keys on every load, as it does for every other missing default. Set
+`version = 3` in a hand-written or Nix file to leave them out.
 
 An older build that predates the bump reads `version` as an unknown key and
 drops it on its next save, so the file reads as v1 again. That is safe: the
 new build runs the v1 → v2 step again, and it changes only a Hypr+F that is
 still the old default.
+
+A v2 build (0.29.x and earlier) sharing the file over iCloud writes
+`version: 2` and drops the `cycleWindowFocus` binds it can't read. The v3
+build then adds them again on its next load. A user who deleted them on the
+v3 Mac gets them back once that way.
 
 Custom scratchpads (0.30.0) needed no bump: they add an optional key and a
 keybind action, and change no old value.
@@ -736,6 +756,9 @@ the field on its next save.
 saved configs at load time, so users who upgrade pick up new
 keybinds without resetting their customizations. New default
 actions go in `DefaultKeybinds.swift`; the merge handles the rest.
+A default that must stay deleted once a user deletes it also needs a
+schema bump and a `ConfigMigration.skipsDefault` entry, like the v3 cycle
+keys (see Schema versioning).
 
 The workspace number keys carry three families: Hypr+N switches,
 Hypr+Shift+N moves the window, and Hypr+Ctrl+Shift+N moves it and

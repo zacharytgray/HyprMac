@@ -471,6 +471,8 @@ class UserConfig: ObservableObject {
 
     // inject any default keybinds whose action doesn't exist in the saved set.
     // handles upgrades where new actions are added (e.g. focusFloating).
+    // a default from a schema bump goes in only from an older file
+    // (ConfigMigration.skipsDefault), so deleting it sticks.
     // never inject onto a chord the user already bound — the injected bind
     // would silently shadow (or be shadowed by) the user's, and neither is
     // discoverable. the user can bind the new action manually in Settings.
@@ -483,7 +485,8 @@ class UserConfig: ObservableObject {
         let takenChords = Set(saved.map { "\($0.modifiers.rawValue)-\($0.keyCode)" })
         var merged = saved
         for bind in Keybind.defaults {
-            guard !savedActions.contains("\(bind.action)") else { continue }
+            guard !savedActions.contains("\(bind.action)"),
+                  !ConfigMigration.skipsDefault(bind, fromVersion: version) else { continue }
             guard !takenChords.contains("\(bind.modifiers.rawValue)-\(bind.keyCode)") else {
                 hyprLog(.notice, .config, "default keybind for \(bind.action) not injected — chord already bound by user")
                 continue

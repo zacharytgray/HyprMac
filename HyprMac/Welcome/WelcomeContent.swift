@@ -52,6 +52,11 @@ enum WhatsNewFeatures {
             action: openExperimental()
         ),
         WhatsNewFeature(
+            icon: "arrow.clockwise",
+            title: "Focus Next and Previous",
+            description: "Hypr+] and Hypr+[ move focus clockwise or back through the tiles on a workspace. Change the keys in Settings → Keys."
+        ),
+        WhatsNewFeature(
             icon: "menubar.rectangle",
             title: "Menu Bar Numbers",
             description: "The Full style shows plain numbers, and an S in a square marks the scratchpad. Floating windows have no marks. Window rules moved to Hypr+I.",

@@ -93,8 +93,8 @@ open -g 'hyprmac://action/cycleWindowFocus?delta=1'    # wheel up
 open -g 'hyprmac://action/cycleWindowFocus?delta=-1'   # wheel down
 ```
 
-A tool that sends keystrokes can use a key bound to Focus Next Window and
-Focus Previous Window in Settings → Keys instead.
+A tool that sends keystrokes can send Hypr+] and Hypr+[ instead, the
+default keys for Focus Next Window and Focus Previous Window.
 
 **LeaderKey or Raycast.** Give a key sequence or a script command any line
 from the table:
