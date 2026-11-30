@@ -480,7 +480,21 @@ next to it on the way.
 A position-first window whose old size, put at its target origin, would hang
 off the destination screen moves first to a staging origin where that size
 stands on the screen, is sized there, then moves to its target and is sized
-again (`stagingOrigins`).
+again (`stagingOrigins`). On an axis where the old size is longer than the
+screen, the staging origin sits at that axis's near edge, and the second
+position write puts right whatever the move did. macOS keeps a window on its
+screen: a 1874-tall portrait window swapped to y=38 on the 1440-tall
+ultrawide was pushed up to the menu bar at y=30. Unstaged, the size made it
+1296 tall there and nothing moved it back down, so the swap was refused 8 pt
+off.
+
+A rollback writes a window the refused pass sent to another screen the same
+way. Where it stands is where the pass sent it, not a read, and the crossing
+order is decided from there (`restorationWriteOrder`). Sized first on the
+ultrawide, that portrait window was cut to the ultrawide's height, moved
+home, and its second size was still held to the ultrawide's bottom edge:
+1528 tall against 1874, so the rollback failed too. Its `write order:` line
+says `phase=restoration`.
 
 A window that stays on its screen is staged too when its target size, put
 at its current origin, would hang past the usable frame's right or bottom

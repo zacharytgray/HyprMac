@@ -723,7 +723,10 @@ final class CrossScreenWriteOrderTests: XCTestCase {
         let result = engine.tileWindows([window], onWorkspace: 3, screen: ultrawide)
 
         XCTAssertTrue(result.published, "\(String(describing: result.failure))")
-        XCTAssertEqual(trace.writes.map(\.label), ["position", "size", "size"],
+        // its old height is taller than the ultrawide, so it stands at the
+        // top while it is sized, then moves to its target: macOS would have
+        // pushed it up there from the target origin and left it 8 pt high
+        XCTAssertEqual(trace.writes.map(\.label), ["position", "size", "position", "size"],
                        "a 3424-wide target does not fit the 1080-wide portrait")
     }
 

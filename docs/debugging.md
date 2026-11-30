@@ -307,8 +307,11 @@ position settle cut short: wid=<id> phase=candidate after=<n>ms samples=<n> last
 
 A position-first window whose old size, put at its target origin, would hang
 off the destination screen moves first to the nearest origin where that old
-size stands on the screen, is sized there, then moves to its target. Its
-`steps=` then read `position,settle,size,position2,size2`. A min-size refusal read from a
+size stands on the screen, is sized there, then moves to its target. An old
+size longer than the screen stands at that edge. Its
+`steps=` then read `position,settle,size,position2,size2`. A rollback that
+carries a window back across screens logs `write order: ... phase=restoration`
+and writes it the same way. A min-size refusal read from a
 position-first window stays that window's: its `min-size record:` line ends in
 `shared=false` and the app hint does not move.
 

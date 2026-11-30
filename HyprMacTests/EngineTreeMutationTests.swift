@@ -361,3 +361,152 @@ private final class CrossSwapRightScreen: SyntheticScreen {
     override var frame: NSRect { NSRect(x: 1920, y: 0, width: 800, height: 600) }
     override var visibleFrame: NSRect { frame }
 }
+
+// the owner's desk, 2026-11-29: an ultrawide main display and a portrait one
+// to its left. macOS keeps a window on its screen, so a move that would hang
+// it below the bottom pushes it up, no higher than the menu bar, and a size
+// is held to the bottom of the screen the app thinks the window is on. The
+// app catches up with a move only once it is asked something, the way the
+// settle's reads give it time.
+final class EngineCrossScreenSwapClampTests: XCTestCase {
+
+    private let ultrawide = ClampUltrawideScreen()
+    private let portrait = ClampPortraitScreen()
+
+    private final class Desk {
+        struct Screen { let full: CGRect; let visible: CGRect }
+        let screens: [Screen]
+        var frames: [CGWindowID: CGRect] = [:]
+        var appScreen: [CGWindowID: Int] = [:]
+        var pending: [CGWindowID: Int] = [:]
+        var minimumHeight: [CGWindowID: CGFloat] = [:]
+        var time: TimeInterval = 0
+
+        init(_ screens: [Screen]) { self.screens = screens }
+
+        func place(_ id: CGWindowID, _ frame: CGRect) {
+            frames[id] = frame
+            appScreen[id] = screens.firstIndex { $0.full.contains(frame.origin) }
+        }
+
+        private func catchUp(_ id: CGWindowID) {
+            if let screen = pending.removeValue(forKey: id) { appScreen[id] = screen }
+        }
+
+        func io(generation: @escaping () -> UInt64) -> FrameSizingIO {
+            FrameSizingIO(
+                setMessagingTimeout: { _, _ in .success },
+                writeSize: { [unowned self] id, size, _ in
+                    var frame = frames[id] ?? .zero
+                    var height = max(size.height, minimumHeight[id] ?? 0)
+                    if let index = appScreen[id] {
+                        height = min(height, screens[index].full.maxY - frame.minY)
+                    }
+                    frame.size = CGSize(width: size.width, height: height)
+                    frames[id] = frame
+                    return .success
+                },
+                writePosition: { [unowned self] id, position, _ in
+                    var frame = frames[id] ?? .zero
+                    var origin = position
+                    if let index = screens.firstIndex(where: { $0.full.contains(position) }) {
+                        let screen = screens[index]
+                        origin.y = max(screen.visible.minY, min(position.y, screen.full.maxY - frame.height))
+                        pending[id] = index
+                    }
+                    frame.origin = origin
+                    frames[id] = frame
+                    return .success
+                },
+                readPosition: { [unowned self] id, _ in
+                    catchUp(id)
+                    return (.success, frames[id]?.origin ?? .zero)
+                },
+                readSize: { [unowned self] id, _ in
+                    catchUp(id)
+                    return (.success, frames[id]?.size ?? .zero)
+                },
+                now: { [unowned self] in time }, sleep: { [unowned self] in time += $0 },
+                currentGeneration: generation)
+        }
+    }
+
+    private func setUp(_ desk: Desk) -> (TilingEngine, tall: HyprWindow, left: HyprWindow, right: HyprWindow) {
+        let engine = TilingEngine(
+            displayManager: DisplayManager(screenSource: { [ultrawide, portrait] in [ultrawide, portrait] }),
+            frameSizingIOFactory: { _, generation in desk.io(generation: generation) })
+        let (left, right, tall) = (makeWindow(id: 1), makeWindow(id: 2), makeWindow(id: 3))
+        for (window, frame) in engine.seedTree([left, right], onWorkspace: 2, screen: ultrawide)
+            + engine.seedTree([tall], onWorkspace: 1, screen: portrait) {
+            desk.place(window.windowID, frame)
+        }
+        return (engine, tall, left, right)
+    }
+
+    private func makeDesk() -> Desk {
+        Desk([.init(full: CGRect(x: 0, y: 0, width: 3440, height: 1440),
+                    visible: CGRect(x: 0, y: 30, width: 3440, height: 1312)),
+              .init(full: CGRect(x: -1080, y: -96, width: 1080, height: 1920),
+                    visible: CGRect(x: -1080, y: -96, width: 1080, height: 1890))])
+    }
+
+    /// a window taller than the ultrawide swaps into its left tile, and the
+    /// wide one goes to the portrait. both ways round
+    func testATallWindowSwapsOntoAShorterScreenFromEitherSide() {
+        for focusedOnPortrait in [false, true] {
+            let desk = makeDesk()
+            let (engine, tall, left, _) = setUp(desk)
+            let before = desk.frames
+            XCTAssertGreaterThan(before[3]?.height ?? 0, 1440, "the tall window can't stand on the ultrawide")
+
+            let accepted = focusedOnPortrait
+                ? engine.swapWindows(tall, onWorkspace: 1, screen: portrait,
+                                     with: left, onWorkspace: 2, screen: ultrawide)
+                : engine.swapWindows(left, onWorkspace: 2, screen: ultrawide,
+                                     with: tall, onWorkspace: 1, screen: portrait)
+
+            XCTAssertTrue(accepted, "focused on the portrait: \(focusedOnPortrait)")
+            XCTAssertEqual(desk.frames[3], before[1], "the tall window takes the left tile exactly")
+            XCTAssertEqual(desk.frames[1], before[3], "the wide window takes the portrait tile exactly")
+            XCTAssertEqual(desk.frames[2], before[2])
+            XCTAssertEqual(engine.existingTree(forWorkspace: 2, screen: ultrawide)?.allWindows.map(\.windowID), [3, 2])
+        }
+    }
+
+    /// the tall window refuses its ultrawide tile. the rollback takes it
+    /// home at its whole height, and nothing else moves
+    func testARefusedSwapPutsTheTallWindowBackWhole() {
+        let desk = makeDesk()
+        let (engine, tall, left, _) = setUp(desk)
+        let before = desk.frames
+        desk.minimumHeight[3] = 1400
+
+        XCTAssertFalse(engine.swapWindows(left, onWorkspace: 2, screen: ultrawide,
+                                          with: tall, onWorkspace: 1, screen: portrait))
+
+        XCTAssertEqual(desk.frames, before)
+        XCTAssertEqual(engine.existingTree(forWorkspace: 2, screen: ultrawide)?.allWindows.map(\.windowID), [1, 2])
+        XCTAssertEqual(engine.existingTree(forWorkspace: 1, screen: portrait)?.allWindows.map(\.windowID), [3])
+    }
+
+    func testStagingPinsAnAxisTheOldSizeCannotStandOnToItsNearEdge() {
+        let usable = CGRect(x: 0, y: 30, width: 3440, height: 1312)
+        let staging = TilingEngine.stagingOrigins(
+            originals: [3: CGRect(x: -1072, y: -88, width: 1064, height: 1874)],
+            targets: [(3, CGRect(x: 8, y: 38, width: 1708, height: 1296))],
+            destination: usable)
+        XCTAssertEqual(staging, [3: CGPoint(x: 8, y: 30)])
+    }
+}
+
+private final class ClampUltrawideScreen: SyntheticScreen {
+    override var frame: NSRect { NSRect(x: 0, y: 0, width: 3440, height: 1440) }
+    // menu bar 30 at the top, Dock 98 at the bottom
+    override var visibleFrame: NSRect { NSRect(x: 0, y: 98, width: 3440, height: 1312) }
+}
+
+private final class ClampPortraitScreen: SyntheticScreen {
+    // cg (-1080, -96, 1080, 1920), usable (-1080, -96, 1080, 1890)
+    override var frame: NSRect { NSRect(x: -1080, y: -384, width: 1080, height: 1920) }
+    override var visibleFrame: NSRect { NSRect(x: -1080, y: -354, width: 1080, height: 1890) }
+}

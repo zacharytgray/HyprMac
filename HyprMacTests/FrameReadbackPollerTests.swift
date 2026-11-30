@@ -123,14 +123,17 @@ final class FrameReadbackPollerTests: XCTestCase {
         XCTAssertEqual(app.writes, ["position", "size", "position", "size"])
     }
 
-    func testStagingLeavesAWindowAloneWhenItsOldSizeStandsOnTheScreenOrCannot() {
+    // a window whose old size stands on the screen from its target is left
+    // alone. one wider than the screen stands at its left edge, its height
+    // still pulled in, and is moved to its target again after the size
+    func testStagingLeavesAWindowAloneWhenItsOldSizeStandsOnTheScreen() {
         let topSlot = CGRect(x: -1912, y: 37, width: 948, height: 1035)
         let staging = TilingEngine.stagingOrigins(
             originals: [1: CGRect(x: 3439, y: 1472, width: 1904, height: 950),
                         2: CGRect(x: 3439, y: 1472, width: 3424, height: 950)],
             targets: [(1, topSlot), (2, bottomSlot)],
             destination: dellUsable)
-        XCTAssertEqual(staging, [:])
+        XCTAssertEqual(staging, [2: CGPoint(x: -1920, y: 130)])
     }
 
     func testAPositionFirstRefusalIsMarkedSoItNeverBecomesTheAppsHint() {

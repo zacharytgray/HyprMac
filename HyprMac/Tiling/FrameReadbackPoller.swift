@@ -137,9 +137,16 @@ struct FrameReadbackPoller {
                            phase: .candidate, originalFrames: originalFrames)
     }
 
+    /// `positionFirstWindowIDs` and `stagingOrigins` are windows going back
+    /// to another screen, written the way a crossing candidate is: see
+    /// `applyWorkspaceReveal`.
     func applyRestoration(_ layouts: [(HyprWindow, CGRect)], usableFrame: CGRect,
-                          gap: CGFloat, generation requestedGeneration: UInt64) -> Result {
+                          gap: CGFloat, generation requestedGeneration: UInt64,
+                          positionFirstWindowIDs: Set<CGWindowID> = [],
+                          stagingOrigins: [CGWindowID: CGPoint] = [:]) -> Result {
         var strictConfiguration = configuration.restorationStrict
+        strictConfiguration.positionSettleWindowIDs = positionFirstWindowIDs
+        strictConfiguration.stagingOrigins = stagingOrigins
         // the rollback is the safety net: a refused candidate is undone by
         // it, and a rollback that fails leaves the candidate's frames under
         // the old tree. it returns as soon as its frames read back stable,

@@ -1931,8 +1931,12 @@ class TilingEngine {
         // the safety net keeps its own deadline, whatever the passes before
         // it spent: see `PassBudget`
         let restorationPoller = restoresAcrossScales ? attempt.scalePoller : readbackPoller
+        let order = restorationWriteOrder(originals, sentTo: terminal.layouts,
+                                          written: terminalResult.progress.possiblyWritten)
         let restored = restorationPoller.applyRestoration(originals, usableFrame: attempt.restorationFrame,
-                                                          gap: gapSize, generation: generation)
+                                                          gap: gapSize, generation: generation,
+                                                          positionFirstWindowIDs: order.positionFirst,
+                                                          stagingOrigins: order.staging)
         var progress = candidateProgress
         progress.restoration = restored.progress
         progress.restorationOverlaps = restored.overlaps
@@ -2005,9 +2009,12 @@ class TilingEngine {
                              actualFrames: retry.actualFrames,
                              progress: retryProgress)
         }
+        let order = restorationWriteOrder(originals, sentTo: firstLayouts,
+                                          written: retry.progress.possiblyWritten)
         let retryRestoration = relaxedRestorationPoller.applyRestoration(
             originals, usableFrame: attempt.restorationFrame, gap: gapSize,
-            generation: generation
+            generation: generation, positionFirstWindowIDs: order.positionFirst,
+            stagingOrigins: order.staging
         )
         retryProgress.restoration = retryRestoration.progress
         retryProgress.restorationOverlaps = retryRestoration.overlaps
@@ -2149,18 +2156,56 @@ class TilingEngine {
     /// instead: see `inPlaceStagingOrigins`.
     private func positionFirstWindowIDs(_ originals: [CGWindowID: CGRect],
                                         layouts: [(HyprWindow, CGRect)],
-                                        destination rect: CGRect) -> Set<CGWindowID> {
+                                        destination rect: CGRect,
+                                        phase: FrameSizingPhase = .candidate) -> Set<CGWindowID> {
         var ids = Set<CGWindowID>()
         for (window, target) in layouts {
             guard let original = originals[window.windowID],
                   !original.isSubstantiallyVisible(on: rect, threshold: 0.5) else { continue }
             let order = crossScreenWriteOrder(from: original, targetSize: target.size)
             hyprLog(.notice, .tiling, "write order: wid=\(window.windowID) \(order) "
+                    + (phase == .candidate ? "" : "phase=\(phase.rawValue) ")
                     + String(format: "target=%gx%g", Double(target.width), Double(target.height)))
             if case .sizeFirst = order { continue }
             ids.insert(window.windowID)
         }
         return ids
+    }
+
+    /// The rollback's write order for windows the refused pass sent to
+    /// another screen: each goes back the way a crossing candidate comes,
+    /// position-first and staged when its original size would be clamped by
+    /// the screen it was sent to (see `positionFirstWindowIDs`). Sized first
+    /// there, the portrait's 1874 tall window was cut to the ultrawide's
+    /// height, moved home, and its second size was still held to the
+    /// ultrawide's bottom edge: 1528 tall, and the rollback failed too.
+    ///
+    /// Where a window stands is where the pass sent it, not a read. On macOS
+    /// 27 a read right after a write can still show the old frame. A window
+    /// the pass never wrote still stands on its original.
+    private func restorationWriteOrder(_ originals: [(HyprWindow, CGRect)],
+                                       sentTo layouts: [(HyprWindow, CGRect)],
+                                       written: Set<CGWindowID>)
+        -> (positionFirst: Set<CGWindowID>, staging: [CGWindowID: CGPoint]) {
+        let sent = Dictionary(layouts.map { ($0.0.windowID, $0.1) }, uniquingKeysWith: { first, _ in first })
+        var ids = Set<CGWindowID>()
+        var staging: [CGWindowID: CGPoint] = [:]
+        for (window, original) in originals {
+            // only a window the pass sent to another screen than its own
+            guard written.contains(window.windowID), let standing = sent[window.windowID],
+                  let home = displayManager.screen(containingMostOf: original),
+                  let away = displayManager.screen(containingMostOf: standing), away != home else { continue }
+            let destination = displayManager.cgRect(for: home)
+            let crossing = positionFirstWindowIDs([window.windowID: standing], layouts: [(window, original)],
+                                                  destination: destination, phase: .restoration)
+            guard !crossing.isEmpty else { continue }
+            ids.formUnion(crossing)
+            staging.merge(Self.stagingOrigins(originals: [window.windowID: standing],
+                                              targets: [(window.windowID, original)],
+                                              destination: destination),
+                          uniquingKeysWith: { first, _ in first })
+        }
+        return (ids, staging)
     }
 
     /// Where each window that stays on `rect` stands while its size is
@@ -2212,23 +2257,35 @@ class TilingEngine {
 
     /// Where each position-first window moves before it is sized: its
     /// target origin pulled in just far enough that its old size stands
-    /// inside `destination`. Only windows that would hang off it, and whose
-    /// old size fits it at all, get one.
+    /// inside `destination`. On an axis the old size is longer than
+    /// `destination`, the window stands at that axis's near edge. Only
+    /// windows that would hang off it get one. A staged window is moved to
+    /// its target again after the size, so whatever the move did to its
+    /// origin is put right.
     /// A Ghostty window parked at the hide corner and moved to a bottom slot
     /// with its old 1708x950 hung below every screen and ignored both size
     /// writes, while the two parked beside it, whose old sizes stood on the
     /// screen, took theirs (issue #43).
+    /// A Messages window 1874 tall on the portrait, swapped onto the 1440
+    /// tall ultrawide at y=38, was pushed up to the menu bar at y=30 by the
+    /// move, because macOS keeps a window on its screen. The size then made
+    /// it 1296 tall, nothing moved it back down, and the swap was refused
+    /// 8 pt off three times running.
     static func stagingOrigins(originals: [CGWindowID: CGRect],
                                targets: [(CGWindowID, CGRect)],
                                destination: CGRect) -> [CGWindowID: CGPoint] {
+        // the near edge when the length can't stand inside the span
+        func pulledIn(_ origin: CGFloat, length: CGFloat, min lower: CGFloat, max upper: CGFloat) -> CGFloat {
+            max(lower, min(origin, upper - length))
+        }
         var origins: [CGWindowID: CGPoint] = [:]
         for (windowID, target) in targets {
-            guard let original = originals[windowID],
-                  original.width <= destination.width,
-                  original.height <= destination.height else { continue }
+            guard let original = originals[windowID] else { continue }
             let staged = CGPoint(
-                x: max(destination.minX, min(target.minX, destination.maxX - original.width)),
-                y: max(destination.minY, min(target.minY, destination.maxY - original.height)))
+                x: pulledIn(target.minX, length: original.width,
+                            min: destination.minX, max: destination.maxX),
+                y: pulledIn(target.minY, length: original.height,
+                            min: destination.minY, max: destination.maxY))
             if staged != target.origin { origins[windowID] = staged }
         }
         return origins
