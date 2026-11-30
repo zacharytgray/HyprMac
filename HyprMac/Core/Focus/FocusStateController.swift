@@ -25,6 +25,12 @@ final class FocusStateController {
     private(set) var lastFocusedID: CGWindowID = 0
     private(set) var generation: UInt64 = 0
 
+    /// The window the user brought forward themselves: Cmd-Tab, a Dock
+    /// click, an app that put its own window in front. Its focus holds on
+    /// any screen, wherever the cursor is, until anything else takes
+    /// focus. `nil` once another window is recorded.
+    private(set) var userActivatedID: CGWindowID?
+
     /// Pass-through to `FocusBorder.trackedWindowID`. Lets callers read
     /// the bordered window without depending on `FocusBorder` directly.
     var borderTrackedID: CGWindowID? { focusBorder.trackedWindowID }
@@ -45,11 +51,20 @@ final class FocusStateController {
     ///   `"ensureFocus-tiled"`, `"syncTracker-floating"`). Surfaces in
     ///   Console under category `.focus`.
     func recordFocus(_ id: CGWindowID, reason: String) {
+        if id != userActivatedID { userActivatedID = nil }
         guard lastFocusedID != id else { return }
         let prev = lastFocusedID
         lastFocusedID = id
         generation &+= 1
         hyprLog(.debug, .focus, "focus \(prev) → \(id) (\(reason))")
         onChange()
+    }
+
+    /// Record `id` as focus the user chose by activating its app. Unlike a
+    /// plain `recordFocus`, it holds over the cursor's screen until another
+    /// window is recorded (see `FocusResolution.heldUserActivation`).
+    func recordUserActivation(_ id: CGWindowID, reason: String) {
+        recordFocus(id, reason: reason)
+        userActivatedID = id
     }
 }
