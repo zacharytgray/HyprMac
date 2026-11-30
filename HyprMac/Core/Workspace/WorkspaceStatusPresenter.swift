@@ -59,18 +59,6 @@ final class WorkspaceStatusPresenter {
             .map { workspaceManager.workspaceForScreen($0) }
     }
 
-    /// Workspaces that hold at least one live floating window.
-    private func workspacesWithFloatingWindows() -> Set<Int> {
-        var result = Set<Int>()
-        let liveFloating = stateCache.floatingWindowIDs.subtracting(stateCache.hiddenWindowIDs)
-        for workspace in Constants.workspaceRange {
-            if !workspaceManager.windowIDs(onWorkspace: workspace).isDisjoint(with: liveFloating) {
-                result.insert(workspace)
-            }
-        }
-        return result
-    }
-
     /// Workspaces with a window filling the display, tiled or floating.
     private func workspacesWithMaximizedWindow() -> Set<Int> {
         let floaters = maximizedFloaterIDs().subtracting(stateCache.hiddenWindowIDs)
@@ -78,15 +66,12 @@ final class WorkspaceStatusPresenter {
             .union(floaters.compactMap { workspaceManager.workspaceFor($0) })
     }
 
-    /// Publish workspace glyphs and monitor snapshots for the menu.
+    /// Publish the workspace numbers and monitor snapshots for the menu.
     func updateMenuBarState() {
         let active = Set(activeWorkspaces())
         let maximized = workspacesWithMaximizedWindow()
         let isFullscreen = !active.isDisjoint(with: maximized)
         let occupied = occupiedWorkspaces()
-        let floating = workspacesWithFloatingWindows()
-        let labelText = MenuBarPresentation.workspaceGlyphs(
-            active: active, occupied: occupied, floating: floating)
         let numbersText = MenuBarPresentation.workspaceNumbers(active: active, occupied: occupied)
         let numberEntries = MenuBarPresentation.workspaceNumberEntries(active: active, occupied: occupied)
         let enabledScreens = workspaceManager.enabledScreensLeftToRight()
@@ -103,8 +88,7 @@ final class WorkspaceStatusPresenter {
                         MenuBarWorkspaceBadge(
                             id: workspace,
                             isActive: active.contains(workspace),
-                            isOccupied: occupied.contains(workspace),
-                            hasFloatingWindows: floating.contains(workspace))
+                            isOccupied: occupied.contains(workspace))
                     })
             }
         let cursorID = workspaceManager.screenID(for: displayManager.screenUnderCursor())
@@ -119,7 +103,6 @@ final class WorkspaceStatusPresenter {
         let compactWorkspace = focusedIndex.map { visible[$0] }.map { workspace in
             MenuBarCompactWorkspace(
                 id: workspace,
-                hasFloatingWindows: floating.contains(workspace),
                 isMaximized: maximized.contains(workspace))
         }
         let scratchpadCount = scratchpad.members(of: .main).count
@@ -129,7 +112,6 @@ final class WorkspaceStatusPresenter {
         // focus changes call this in bursts; an unchanged value must not redraw the label
         DispatchQueue.main.async {
             let state = MenuBarState.shared
-            if state.labelText != labelText { state.labelText = labelText }
             if state.numbersText != numbersText { state.numbersText = numbersText }
             if state.numberEntries != numberEntries { state.numberEntries = numberEntries }
             if state.isFullscreen != isFullscreen { state.isFullscreen = isFullscreen }
@@ -168,8 +150,7 @@ final class WorkspaceStatusPresenter {
                 title: window?.title ?? appName,
                 bundleID: bundleID,
                 appName: appName,
-                normalizedFrame: WorkspaceOverviewPresentation.normalized(frame, in: screenFrame),
-                isFloating: isFloating)
+                normalizedFrame: WorkspaceOverviewPresentation.normalized(frame, in: screenFrame))
         }
 
         let workspaces = Constants.workspaceRange.compactMap { workspace -> WorkspaceSnapshot? in

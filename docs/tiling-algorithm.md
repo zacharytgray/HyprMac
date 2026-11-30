@@ -1645,7 +1645,7 @@ puts it back on the second press. Moved to another display in between, it fills
 that display instead. The state is not saved: a restart re-tiles.
 
 While a display showing now has a maximized window, the Full menu bar label shows one
-icon in place of the workspace glyphs. Compact fills its one badge instead
+icon in place of the workspace numbers, after the scratchpad mark when it shows one. Compact fills its one badge instead
 (`3.square.fill`) while the workspace it shows has one. A workspace name shown
 as text, anything but one Latin letter or digit (SF Symbols has badge symbols
 only for those), gets the icon beside it. Every start and end shows the switch HUD

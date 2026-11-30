@@ -329,9 +329,8 @@ an app, always float or always tile. A rule for one kind of window beats a rule 
 Make one from the window itself with **Hypr + I**: a small panel over the focused window offers
 to always float or tile all of the app's windows, always float or tile
 windows whose title is or contains text you trim from this window's title (for meeting windows
-whose title carries the meeting's name), or forget the rule that covers it. The menu bar's
-"Focused window" section has the app rules and opens the same panel. Windows that stay on top of
-others, like picture in picture, are never tiled and need no rule.
+whose title carries the meeting's name), or forget the rule that covers it. Windows that stay on
+top of others, like picture in picture, are never tiled and need no rule.
 
 You always win: **Hypr + T** floats or tiles a window by hand whatever the rules say, Never tile
 included, and the rules leave that window alone until it closes. Only a window that can't take a
@@ -371,9 +370,9 @@ sidebar. Most are saved as JSON at
 copied to `config.json.unreadable` before a save overwrites it.
 
 HyprMac lives in the menu bar and stays out of the Dock. Settings → General → Menu bar and Dock can add a
-Dock icon and pick the menu bar style. Full shows every workspace in use. Its Workspace glyphs
-choice draws them as Squares (the default, empty workspaces as dots) or as Numbers (only the
-workspaces in use, the shown one as a filled badge, with no floating-window marks). Compact shows one
+Dock icon and pick the menu bar style. Full shows every workspace in use by number, the shown one
+as a filled badge. A circled S before them means windows are parked in the scratchpad, with a
+small count past one; it fills while the scratchpad is up. Compact shows one
 workspace: the one you just switched to, then the focused window's workspace. With nothing
 focused, it shows the workspace on the monitor under the pointer. The badge shows the workspace
 number, or its name from Workspace names when that is one Latin letter or digit (SF Symbols has

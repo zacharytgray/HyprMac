@@ -92,7 +92,7 @@ final class ScratchpadSurfaceTests: XCTestCase {
 
     private func window(_ id: CGWindowID, _ app: String) -> WorkspaceWindowSnapshot {
         WorkspaceWindowSnapshot(id: id, title: "\(app) window", bundleID: "com.example.\(app)", appName: app,
-                                normalizedFrame: CGRect(x: 0, y: 0, width: 1, height: 1), isFloating: false)
+                                normalizedFrame: CGRect(x: 0, y: 0, width: 1, height: 1))
     }
 
     func testTheFooterGrowsByOneRowPerCustomGroup() {

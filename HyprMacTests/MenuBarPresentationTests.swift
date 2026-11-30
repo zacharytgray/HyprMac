@@ -2,40 +2,6 @@ import XCTest
 @testable import HyprMac
 
 final class MenuBarPresentationTests: XCTestCase {
-    func testWorkspaceGlyphsPreserveActiveOccupiedAndFloatingSemantics() {
-        XCTAssertEqual(MenuBarPresentation.workspaceGlyphs(
-            active: [1, 4], occupied: [1, 2, 3, 4], floating: [2, 4]),
-                       "■ ○ □ ●")
-    }
-
-    // circles mark floating windows; the diamonds are gone everywhere
-    func testFloatingGlyphsAreCirclesNotDiamonds() {
-        XCTAssertEqual(HyprGlyph.workspaceShown, "■")
-        XCTAssertEqual(HyprGlyph.workspaceShownFloating, "●")
-        XCTAssertEqual(HyprGlyph.workspaceWaiting, "□")
-        XCTAssertEqual(HyprGlyph.workspaceWaitingFloating, "○")
-        XCTAssertEqual(HyprGlyph.workspaceEmpty, "·")
-        XCTAssertEqual(HyprGlyph.floatingMarker, "○")
-
-        let all = MenuBarPresentation.workspaceGlyphs(
-            active: [1, 2], occupied: [1, 2, 3, 4], floating: [2, 4])
-        XCTAssertEqual(all, "■ ● □ ○")
-        XCTAssertFalse(all.contains("◆"))
-        XCTAssertFalse(all.contains("◇"))
-    }
-
-    func testWorkspaceGlyphsKeepEmptySlotsThroughLastRelevantWorkspace() {
-        XCTAssertEqual(MenuBarPresentation.workspaceGlyphs(
-            active: [2], occupied: [4], floating: []), "· ■ · □")
-        XCTAssertEqual(MenuBarPresentation.workspaceGlyphs(
-            active: [], occupied: [], floating: []), "·")
-    }
-
-    func testWorkspaceGlyphsRepresentBothActiveMonitors() {
-        XCTAssertEqual(MenuBarPresentation.workspaceGlyphs(
-            active: [2, 5], occupied: [], floating: [5]), "· ■ · · ●")
-    }
-
     // the voiceover text lists only workspaces in use, in plain words
     func testWorkspaceNumbersReadAsPlainWords() {
         XCTAssertEqual(MenuBarPresentation.workspaceNumbers(
@@ -55,6 +21,12 @@ final class MenuBarPresentationTests: XCTestCase {
                        "Workspaces 1, 4, showing 4. 1 window in the scratchpad")
         XCTAssertEqual(MenuBarPresentation.numbersAccessibilityLabel(numbersText: "", scratchpadCount: 2),
                        "2 windows in the scratchpad")
+        XCTAssertEqual(MenuBarPresentation.numbersAccessibilityLabel(numbersText: strip, scratchpadCount: 2,
+                                                                     scratchpadVisible: true),
+                       "Workspaces 1, 4, showing 4. 2 windows in the scratchpad, shown")
+        // the label never names the old tray
+        XCTAssertFalse(MenuBarPresentation.numbersAccessibilityLabel(numbersText: "", scratchpadCount: 1)
+            .lowercased().contains("tray"))
     }
 
     func testWorkspaceNumberEntriesListOnlyWorkspacesInUse() {
@@ -74,17 +46,65 @@ final class MenuBarPresentationTests: XCTestCase {
         XCTAssertNil(MenuBarPresentation.numbersImage([]))
     }
 
-    // a menu bar label keeps one image, so the tray and its count are drawn in
-    func testNumbersImageDrawsTheScratchpadTrayAndCount() throws {
+    // a menu bar label keeps one image, so the scratchpad mark and its count are drawn in
+    func testNumbersImageDrawsTheScratchpadMarkAndCount() throws {
         let entries = MenuBarPresentation.workspaceNumberEntries(active: [4], occupied: [1])
         let plain = try XCTUnwrap(MenuBarPresentation.numbersImage(entries))
-        let tray = try XCTUnwrap(MenuBarPresentation.numbersImage(entries, scratchpadCount: 1))
+        let marked = try XCTUnwrap(MenuBarPresentation.numbersImage(entries, scratchpadCount: 1))
         let counted = try XCTUnwrap(MenuBarPresentation.numbersImage(entries, scratchpadCount: 2))
-        XCTAssertGreaterThan(tray.size.width, plain.size.width)
-        XCTAssertGreaterThan(counted.size.width, tray.size.width)
+        XCTAssertGreaterThan(marked.size.width, plain.size.width)
+        XCTAssertGreaterThan(counted.size.width, marked.size.width)
         XCTAssertTrue(counted.isTemplate)
+        // the mark is as high as a number badge
+        XCTAssertEqual(marked.size.height, MenuBarPresentation.numbersBadgeHeight)
         // a scratchpad alone still draws
         XCTAssertNotNil(MenuBarPresentation.numbersImage([], scratchpadCount: 1, scratchpadVisible: true))
+    }
+
+    // outlined while windows are parked, filled with the S cut out while it is up
+    func testScratchpadMarkFillsWhileTheScratchpadIsUp() throws {
+        let parked = MenuBarPresentation.scratchpadMarkImage(visible: false)
+        let shown = MenuBarPresentation.scratchpadMarkImage(visible: true)
+        let side = MenuBarPresentation.numbersBadgeHeight
+        XCTAssertEqual(parked.size, NSSize(width: side, height: side))
+        XCTAssertTrue(parked.isTemplate)
+        XCTAssertTrue(shown.isTemplate)
+        let parkedInk = try inkFraction(parked)
+        let shownInk = try inkFraction(shown)
+        XCTAssertGreaterThan(parkedInk, 0.1)
+        XCTAssertGreaterThan(shownInk, parkedInk + 0.2)
+        // the S is cut out, so the filled mark is not a solid disc
+        XCTAssertLessThan(shownInk, 0.7)
+    }
+
+    // a window filling a shown display swaps the numbers for the fullscreen icon
+    func testFullscreenDrawsTheIconInPlaceOfTheNumbers() throws {
+        let few = MenuBarPresentation.workspaceNumberEntries(active: [1], occupied: [])
+        let many = MenuBarPresentation.workspaceNumberEntries(active: [1], occupied: [2, 3, 4, 5, 6])
+        let fewFull = try XCTUnwrap(MenuBarPresentation.numbersImage(few, fullscreen: true))
+        let manyFull = try XCTUnwrap(MenuBarPresentation.numbersImage(many, fullscreen: true))
+        XCTAssertEqual(fewFull.size, manyFull.size)
+        let withMark = try XCTUnwrap(MenuBarPresentation.numbersImage(many, scratchpadCount: 1, fullscreen: true))
+        XCTAssertGreaterThan(withMark.size.width, manyFull.size.width)
+    }
+
+    // share of the image's area that is drawn, from its alpha
+    private func inkFraction(_ image: NSImage) throws -> Double {
+        let scale = 4
+        let width = Int(image.size.width) * scale, height = Int(image.size.height) * scale
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(x: 0, y: 0, width: width, height: height))
+        NSGraphicsContext.restoreGraphicsState()
+        var alpha = 0.0
+        for x in 0..<width {
+            for y in 0..<height { alpha += Double(rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) }
+        }
+        return alpha / Double(width * height)
     }
 
     func testTooltipNamesEachMonitorAndCurrentWorkspace() {
@@ -121,15 +141,6 @@ final class MenuBarPresentationTests: XCTestCase {
             monitors: [], scratchpadCount: 2))
     }
 
-    func testFullIndicatorUsesGlyphDataWithoutManagerEnabledState() {
-        XCTAssertTrue(MenuBarPresentation.showsIndicator(
-            hasData: true, labelText: "■ · ○", scratchpadCount: 0))
-        XCTAssertTrue(MenuBarPresentation.showsIndicator(
-            hasData: true, labelText: "", scratchpadCount: 1))
-        XCTAssertFalse(MenuBarPresentation.showsIndicator(
-            hasData: false, labelText: "■", scratchpadCount: 0))
-    }
-
     func testCompactSymbolCoversWorkspaceOneAndTen() {
         XCTAssertEqual(compactLabel(1), .symbol("1.square"))
         XCTAssertEqual(compactLabel(10), .symbol("10.square"))
@@ -137,7 +148,7 @@ final class MenuBarPresentationTests: XCTestCase {
 
     // every badge is one 20x20 template image so the item never changes width
     func testCompactImageIsOneFixedSizeTemplate() {
-        for symbol in ["3.square", "3.circle", "10.square.fill", "10.circle.fill", "w.square", "z.circle.fill"] {
+        for symbol in ["3.square", "10.square.fill", "w.square", "z.square.fill"] {
             let image = MenuBarPresentation.compactImage(symbol: symbol)
             XCTAssertEqual(image?.size, NSSize(width: 20, height: 20), symbol)
             XCTAssertEqual(image?.isTemplate, true, symbol)
@@ -169,15 +180,15 @@ final class MenuBarPresentationTests: XCTestCase {
     func testCompactPutsAOneLetterNameInTheBadge() {
         XCTAssertEqual(compactLabel(3, names: ["3": "R", "1": "W"]), .symbol("r.square"))
         XCTAssertEqual(compactLabel(3, names: ["3": "r"]), .symbol("r.square"))
-        XCTAssertEqual(compactLabel(3, floating: true, maximized: true, names: ["3": " R "]),
-                       .symbol("r.circle.fill"))
+        XCTAssertEqual(compactLabel(3, maximized: true, names: ["3": " R "]),
+                       .symbol("r.square.fill"))
         XCTAssertEqual(compactLabel(3, names: ["3": "7"]), .symbol("7.square"))
     }
 
     // a longer name, or one character with no symbol, is text in full;
-    // the fullscreen icon sits beside it, and floating windows change nothing
+    // the fullscreen icon sits beside it
     func testCompactShowsAnyOtherNameAsText() {
-        XCTAssertEqual(compactLabel(3, floating: true, names: ["3": "terminal"]),
+        XCTAssertEqual(compactLabel(3, names: ["3": "terminal"]),
                        .name("terminal", fullscreen: false))
         XCTAssertEqual(compactLabel(3, maximized: true, names: ["3": "web"]), .name("web", fullscreen: true))
         XCTAssertEqual(compactLabel(3, names: ["3": "Ж"]), .name("Ж", fullscreen: false))
@@ -186,22 +197,21 @@ final class MenuBarPresentationTests: XCTestCase {
 
     // no name, or a blank one, keeps the numbered badge
     func testCompactKeepsTheNumberWithoutAName() {
-        XCTAssertEqual(compactLabel(3, floating: true, names: ["1": "W"]), .symbol("3.circle"))
+        XCTAssertEqual(compactLabel(3, names: ["1": "W"]), .symbol("3.square"))
         XCTAssertEqual(compactLabel(3, maximized: true, names: ["3": "  "]), .symbol("3.square.fill"))
     }
 
-    func testCompactSymbolShowsFloatingAndMaximizedStates() {
+    // floating windows mark nothing; a maximized window fills the square
+    func testCompactSymbolShowsTheMaximizedState() {
         XCTAssertEqual(compactLabel(3), .symbol("3.square"))
-        XCTAssertEqual(compactLabel(3, floating: true), .symbol("3.circle"))
         XCTAssertEqual(compactLabel(3, maximized: true), .symbol("3.square.fill"))
-        XCTAssertEqual(compactLabel(3, floating: true, maximized: true), .symbol("3.circle.fill"))
     }
 
     // the label for workspace `id` in that state, with these names
-    private func compactLabel(_ id: Int, floating: Bool = false, maximized: Bool = false,
+    private func compactLabel(_ id: Int, maximized: Bool = false,
                               names: [String: String] = [:]) -> MenuBarCompactLabel {
         MenuBarPresentation.compactLabel(
-            MenuBarCompactWorkspace(id: id, hasFloatingWindows: floating, isMaximized: maximized), names: names)
+            MenuBarCompactWorkspace(id: id, isMaximized: maximized), names: names)
     }
 
     // two screens: the left shows 4 (windows 11, 12), the right shows 2
@@ -256,13 +266,10 @@ final class MenuBarPresentationTests: XCTestCase {
     }
 
     func testCompactSymbolForTheChosenWorkspace() {
-        let floating: Set<Int> = [2]
         let maximized: Set<Int> = [4]
-        let labels = [4, 2].map {
-            compactLabel($0, floating: floating.contains($0), maximized: maximized.contains($0))
-        }
-        XCTAssertEqual(labels, [.symbol("4.square.fill"), .symbol("2.circle")])
-        XCTAssertEqual(focusedScreen(focused: 20, cursor: 0).map { labels[$0] }, .symbol("2.circle"))
+        let labels = [4, 2].map { compactLabel($0, maximized: maximized.contains($0)) }
+        XCTAssertEqual(labels, [.symbol("4.square.fill"), .symbol("2.square")])
+        XCTAssertEqual(focusedScreen(focused: 20, cursor: 0).map { labels[$0] }, .symbol("2.square"))
         XCTAssertEqual(focusedScreen(focused: 0, cursor: 0).map { labels[$0] }, .symbol("4.square.fill"))
     }
 
@@ -300,8 +307,8 @@ final class MenuBarPresentationTests: XCTestCase {
 
     func testMonitorSnapshotCarriesActionableWorkspaceBadgeState() {
         let badges = [
-            MenuBarWorkspaceBadge(id: 1, isActive: true, isOccupied: true, hasFloatingWindows: false),
-            MenuBarWorkspaceBadge(id: 4, isActive: false, isOccupied: true, hasFloatingWindows: true)
+            MenuBarWorkspaceBadge(id: 1, isActive: true, isOccupied: true),
+            MenuBarWorkspaceBadge(id: 4, isActive: false, isOccupied: true)
         ]
         let snapshot = MenuBarMonitorSnapshot(id: 0, name: "Studio", currentWorkspace: 1,
                                               isPortrait: false, workspaces: badges)
@@ -310,8 +317,7 @@ final class MenuBarPresentationTests: XCTestCase {
 
     func testWorkspaceBadgesWrapAfterFiveItems() {
         let badges = Constants.workspaceRange.map {
-            MenuBarWorkspaceBadge(id: $0, isActive: false, isOccupied: false,
-                                  hasFloatingWindows: false)
+            MenuBarWorkspaceBadge(id: $0, isActive: false, isOccupied: false)
         }
 
         XCTAssertEqual(MenuBarPresentation.workspaceBadgeRows(badges).map { $0.map(\.id) }, [

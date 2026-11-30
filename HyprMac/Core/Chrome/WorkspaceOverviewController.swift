@@ -7,16 +7,14 @@ struct WorkspaceWindowSnapshot: Identifiable, Equatable {
     let appName: String
     let bundleID: String?
     let normalizedFrame: CGRect
-    let isFloating: Bool
 
     init(id: CGWindowID, title: String, bundleID: String?, appName: String? = nil,
-         normalizedFrame: CGRect, isFloating: Bool) {
+         normalizedFrame: CGRect) {
         self.id = id
         self.title = title
         self.appName = appName ?? title
         self.bundleID = bundleID
         self.normalizedFrame = normalizedFrame
-        self.isFloating = isFloating
     }
 }
 
@@ -372,18 +370,16 @@ extension WorkspaceOverviewController {
     }
 
     func previewOverviewPanel(size: CGSize) -> NSPanel {
-        func window(_ id: CGWindowID, _ app: String, _ bundleID: String, _ frame: CGRect,
-                    floating: Bool = false) -> WorkspaceWindowSnapshot {
+        func window(_ id: CGWindowID, _ app: String, _ bundleID: String, _ frame: CGRect) -> WorkspaceWindowSnapshot {
             WorkspaceWindowSnapshot(id: id, title: app, bundleID: bundleID, appName: app,
-                                    normalizedFrame: frame, isFloating: floating)
+                                    normalizedFrame: frame)
         }
         let left = CGRect(x: 0, y: 0, width: 0.5, height: 1)
         let right = CGRect(x: 0.5, y: 0, width: 0.5, height: 1)
         let windows: [Int: [WorkspaceWindowSnapshot]] = [
             1: [window(11, "Safari", "com.apple.Safari", left), window(12, "Notes", "com.apple.Notes", right)],
             2: [window(21, "Terminal", "com.apple.Terminal", CGRect(x: 0, y: 0, width: 1, height: 1)),
-                window(22, "Finder", "com.apple.finder", CGRect(x: 0.55, y: 0.15, width: 0.35, height: 0.5),
-                       floating: true)],
+                window(22, "Finder", "com.apple.finder", CGRect(x: 0.55, y: 0.15, width: 0.35, height: 0.5))],
             3: [window(31, "Mail", "com.apple.mail", left), window(32, "Calendar", "com.apple.iCal", right)],
         ]
         let snapshots = Constants.workspaceRange.map { id in
@@ -608,7 +604,7 @@ private struct WorkspaceCard: View {
                         let frame = window.normalizedFrame
                         Button { selectWindow(workspace.id, window.id) } label: {
                             ZStack {
-                                RoundedRectangle(cornerRadius: 4).fill(window.isFloating ? config.resolvedFloatingColor.opacity(0.3) : Color.primary.opacity(0.12))
+                                RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.12))
                                 WorkspaceAppIcon(bundleID: window.bundleID).frame(width: 20, height: 20)
                             }
                         }

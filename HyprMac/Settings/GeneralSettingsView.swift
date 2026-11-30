@@ -9,7 +9,6 @@ struct GeneralSettingsView: View {
     let showTutorial: () -> Void
     @ObservedObject var config = UserConfig.shared
     @AppStorage(UserConfig.menuBarStyleKey) private var menuBarStyle: MenuBarStyle = .full
-    @AppStorage(UserConfig.menuBarGlyphStyleKey) private var menuBarGlyphStyle: MenuBarGlyphStyle = .squares
     @State private var accessibilityGranted = AccessibilityManager.isAccessibilityEnabled()
     /// Grant pressed and the drag panel up
     @State private var waitingForGrant = false
@@ -136,16 +135,9 @@ struct GeneralSettingsView: View {
 
     private var menuBarSubtitle: String {
         switch menuBarStyle {
-        case .full: return "Shows every workspace in use."
+        case .full: return "Shows every workspace in use by number. The shown one is filled."
         case .compact: return "Shows only the current workspace, by number or name."
         case .hidden: return "No menu bar item. Open HyprMac from Spotlight to get back here."
-        }
-    }
-
-    private var menuBarGlyphSubtitle: String {
-        switch menuBarGlyphStyle {
-        case .squares: return "■ shown, □ has windows, · empty. ● and ○ hold floating windows."
-        case .numbers: return "Only workspaces in use, by number. The shown one is filled."
         }
     }
 
@@ -154,12 +146,6 @@ struct GeneralSettingsView: View {
             SettingsRow("Menu bar item", icon: "menubar.rectangle", subtitle: menuBarSubtitle) {
                 SettingsSegmented(options: MenuBarStyle.allCases.map { ($0, $0.displayName) },
                                   selection: $menuBarStyle)
-            }
-            if menuBarStyle == .full {
-                SettingsRow("Workspace glyphs", icon: "number.square", subtitle: menuBarGlyphSubtitle) {
-                    SettingsSegmented(options: MenuBarGlyphStyle.allCases.map { ($0, $0.displayName) },
-                                      selection: $menuBarGlyphStyle)
-                }
             }
             SettingsRow("Show in Dock", icon: "dock.rectangle",
                         subtitle: "Also puts HyprMac in ⌘-Tab.", divider: false) {
