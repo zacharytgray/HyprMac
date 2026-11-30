@@ -185,6 +185,17 @@ already known (the last snapshot, less what the window list no longer shows
 on screen and what is held) instead of a walk. Discovery admits anything
 new on its own schedule.
 
+The swap and the window moves fire once per press. Held past the first
+key repeat (about 270 ms), one Hypr+Shift+arrow used to swap twice: the
+second swap took the window on past the monitor edge while its app was
+still applying the first, the app timed out, and the swap was undone
+(swap-retry.log). Presses never overlap: each runs on the main thread after
+the one before it returns. A timeout on a window arriving from another
+screen (a cross-screen swap, `Hypr+Ctrl+arrow`) gets its retry before any
+rollback: the pass waits 150 ms and writes the same frames again on the
+timeout recovery's budget, as a tiled drag does. Other passes keep the
+rollback-first recovery (`verified layout AX timeout recovery`).
+
 ## Ratio memory
 
 A Cmd-H looks like a close followed by an open a poll or two later.
@@ -760,7 +771,10 @@ same window, before a single setter, and left the layout half-applied
 (issue #99: Telegram took 100 to 251 ms to narrow). It is the safety net: a rollback that
 fails leaves the candidate's frames under the old tree. It returns as soon
 as its frames read back stable, so the longer deadline and timeout cost a
-healthy rollback nothing. The
+healthy rollback nothing. A rollback that still times out (a direct -25204
+after most of its 250 ms) waits 150 ms (`timeoutRetryPause`) and runs once
+more. Live, Orca timed out on a write at 101 ms, the rollback sent at once
+timed out at 250 ms, and Orca answered 36 ms later. The
 pairwise checks are not verdicts on it: two originals that overlapped before
 the candidate ran still overlap after it, and calling that a failed rollback
 would be a lie about correspondence. The overlap is reported separately on

@@ -130,4 +130,11 @@ struct FrameSizingConfiguration {
         relaxed.perCallTimeout = max(perCallTimeout, 0.25)
         return relaxed
     }
+
+    /// How long a timed-out pass waits before its one retry. An app that
+    /// timed out is often still busy: live, Orca refused a write at 101 ms
+    /// and the rollback that went out at once timed out at 250 ms, then
+    /// answered 36 ms later (swap-retry.log). Retried at once, the retry
+    /// times out on the same busy app.
+    static let timeoutRetryPause: TimeInterval = 0.15
 }

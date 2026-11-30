@@ -1874,15 +1874,15 @@ class TilingEngine {
     /// for that, otherwise roll back.
     private func finishRefusedAttempt(_ terminal: TerminalPass, _ attempt: VerifiedAttempt) -> LayoutApplicationOutcome {
         let generation = attempt.generation, windows = attempt.windows
-        let terminalResult = terminal.result
-        let candidateProgress = FrameSizingProgressReport(candidate: terminalResult.progress)
+        var terminalResult = terminal.result
+        var candidateProgress = FrameSizingProgressReport(candidate: terminalResult.progress)
         guard layoutGeneration == generation else {
             return .degraded(candidateReason: .superseded, restorationReason: nil,
                              restorationAttempted: false,
                              actualFrames: terminalResult.actualFrames,
                              progress: candidateProgress)
         }
-        let reason = terminalResult.verdict.failure ?? .attemptsExhausted
+        var reason = terminalResult.verdict.failure ?? .attemptsExhausted
         hyprLog(.notice, .tiling, "verified layout candidate failed: reason=\(reason.trace)"
                 + " phase=\(terminalResult.progress.phase.rawValue)"
                 + Self.offTargetTrace(terminal.layouts, actual: terminalResult.actualFrames)
@@ -1903,6 +1903,29 @@ class TilingEngine {
                              restorationAttempted: false,
                              actualFrames: terminalResult.actualFrames,
                              progress: kept)
+        }
+        // a window arriving from another screen waits out a busy app and
+        // is written again before anything rolls back
+        var retriedBeforeRollback = false
+        if let retry = retryBeforeRollback(reason, terminal, attempt) {
+            if case .accepted = retry.verdict {
+                terminal.adopt()
+                hyprLog(.notice, .tiling, "verified layout AX timeout retry accepted")
+                return .accepted(actualFrames: retry.actualFrames,
+                                 progress: FrameSizingProgressReport(candidate: retry.progress))
+            }
+            retriedBeforeRollback = true
+            terminalResult = retry
+            candidateProgress = FrameSizingProgressReport(candidate: retry.progress)
+            reason = retry.verdict.failure ?? .attemptsExhausted
+            hyprLog(.notice, .tiling, "verified layout AX timeout retry refused: reason=\(reason.trace)"
+                    + Self.offTargetTrace(terminal.layouts, actual: retry.actualFrames))
+            guard layoutGeneration == generation else {
+                return .degraded(candidateReason: .superseded, restorationReason: nil,
+                                 restorationAttempted: false,
+                                 actualFrames: retry.actualFrames,
+                                 progress: candidateProgress)
+            }
         }
         let leftInPlace: Set<CGWindowID>
         switch RollbackPlan.make(originalFrames: attempt.originalFrames, newcomerIDs: attempt.newcomerIDs,
@@ -1937,19 +1960,14 @@ class TilingEngine {
         let restorationPoller = restoresAcrossScales ? attempt.scalePoller : readbackPoller
         let order = restorationWriteOrder(originals, sentTo: terminal.layouts,
                                           written: terminalResult.progress.possiblyWritten)
-        let restored = restorationPoller.applyRestoration(originals, usableFrame: attempt.restorationFrame,
-                                                          gap: gapSize, generation: generation,
-                                                          positionFirstWindowIDs: order.positionFirst,
-                                                          stagingOrigins: order.staging,
-                                                          crossingSizes: order.crossingSizes,
-                                                          inPlaceStagingOrigins: order.inPlaceStaging)
+        let restored = restore(originals, poller: restorationPoller, order: order, attempt: attempt)
         var progress = candidateProgress
         progress.restoration = restored.progress
         progress.restorationOverlaps = restored.overlaps
         if case .accepted = restored.verdict {
             let relaxedScalePoller = attempt.scaleChanges.isEmpty
                 ? timeoutRecoveryPoller : timeoutRecoveryPoller.withScaleChangeBudget()
-            if terminalResult.progress.phase == .candidate,
+            if !retriedBeforeRollback, terminalResult.progress.phase == .candidate,
                terminalResult.progress.timeoutShapedCannotComplete,
                reason.isDirectCannotComplete,
                layoutGeneration == generation,
@@ -1975,7 +1993,7 @@ class TilingEngine {
                                      poller relaxedPoller: FrameReadbackPoller,
                                      restorationPoller relaxedRestorationPoller: FrameReadbackPoller,
                                      originals: [(HyprWindow, CGRect)]) -> LayoutApplicationOutcome {
-        let generation = attempt.generation, rect = attempt.rect, firstLayouts = attempt.firstLayouts
+        let generation = attempt.generation, firstLayouts = attempt.firstLayouts
         hyprLog(.notice, .tiling, "verified layout AX timeout recovery: reason=\(reason) ids="
                 + "[" + attempt.windows.map { String($0.windowID) }.joined(separator: ", ") + "]")
         // a pass like any other: what it reads back about a floor is
@@ -1986,21 +2004,7 @@ class TilingEngine {
         // first pass did, or the retry sizes it in place and is clamped
         let standing = Dictionary(originals.map { ($0.0.windowID, $0.1) },
                                   uniquingKeysWith: { first, _ in first })
-        // a window crossing screens goes the way the first pass sent it
-        let crossing = crossingWrites(standing, layouts: firstLayouts, destination: rect)
-        let inPlaceStaging = inPlaceStagingOrigins(standing, layouts: firstLayouts, destination: rect)
-            .merging(crossing.inPlaceStaging, uniquingKeysWith: { first, _ in first })
-        let retry = inPlaceStaging.isEmpty && crossing.positionFirst.isEmpty
-            ? applyLayout(firstLayouts, usableFrame: rect, generation: generation,
-                          poller: relaxedPoller)
-            : reconcile(relaxedPoller.applyWorkspaceReveal(firstLayouts,
-                                                           positionFirstWindowIDs: crossing.positionFirst,
-                                                           stagingOrigins: crossing.staging,
-                                                           crossingSizes: crossing.crossingSizes,
-                                                           inPlaceStagingOrigins: inPlaceStaging,
-                                                           usableFrame: rect, gap: gapSize,
-                                                           generation: generation),
-                        generation: generation)
+        let retry = timeoutRetry(firstLayouts, standing: standing, attempt: attempt, poller: relaxedPoller)
         if case .accepted = retry.verdict {
             // it wrote the first layouts, so it publishes their ratios
             adoptFirstRatios(attempt)
@@ -2023,12 +2027,8 @@ class TilingEngine {
         }
         let order = restorationWriteOrder(originals, sentTo: firstLayouts,
                                           written: retry.progress.possiblyWritten)
-        let retryRestoration = relaxedRestorationPoller.applyRestoration(
-            originals, usableFrame: attempt.restorationFrame, gap: gapSize,
-            generation: generation, positionFirstWindowIDs: order.positionFirst,
-            stagingOrigins: order.staging, crossingSizes: order.crossingSizes,
-            inPlaceStagingOrigins: order.inPlaceStaging
-        )
+        let retryRestoration = restore(originals, poller: relaxedRestorationPoller, order: order,
+                                       attempt: attempt)
         retryProgress.restoration = retryRestoration.progress
         retryProgress.restorationOverlaps = retryRestoration.overlaps
         if case .accepted = retryRestoration.verdict {
@@ -2041,6 +2041,101 @@ class TilingEngine {
                          restorationAttempted: true,
                          actualFrames: retryRestoration.actualFrames,
                          progress: retryProgress)
+    }
+
+    /// `layouts` again on the timeout recovery's budget, written from where
+    /// the windows stood before the pass: a window crossing screens goes the
+    /// way the first pass sent it.
+    private func timeoutRetry(_ layouts: [(HyprWindow, CGRect)], standing: [CGWindowID: CGRect],
+                              attempt: VerifiedAttempt,
+                              poller: FrameReadbackPoller) -> FrameReadbackPoller.Result {
+        let rect = attempt.rect, generation = attempt.generation
+        let crossing = crossingWrites(standing, layouts: layouts, destination: rect)
+        let inPlaceStaging = inPlaceStagingOrigins(standing, layouts: layouts, destination: rect)
+            .merging(crossing.inPlaceStaging, uniquingKeysWith: { first, _ in first })
+        return inPlaceStaging.isEmpty && crossing.positionFirst.isEmpty
+            ? applyLayout(layouts, usableFrame: rect, generation: generation, poller: poller)
+            : reconcile(poller.applyWorkspaceReveal(layouts,
+                                                    positionFirstWindowIDs: crossing.positionFirst,
+                                                    stagingOrigins: crossing.staging,
+                                                    crossingSizes: crossing.crossingSizes,
+                                                    inPlaceStagingOrigins: inPlaceStaging,
+                                                    usableFrame: rect, gap: gapSize,
+                                                    generation: generation),
+                        generation: generation)
+    }
+
+    /// A timed-out candidate's one retry before any rollback, when the
+    /// window that timed out is arriving from another screen: a cross-screen
+    /// swap, Hypr+Ctrl+arrow, a move onto a visible workspace. It waits out
+    /// the busy app and writes the same frames again on the recovery's
+    /// budget, as a tiled drag does. nil when the pass does not qualify or
+    /// the budget has no room left.
+    ///
+    /// Rolled back at once instead, the rollback went to the same busy app.
+    /// Live (swap-retry.log): Orca timed out on a cross-screen position
+    /// write at 101 ms, the rollback timed out at 250 ms, the layout was
+    /// left degraded and the swap undone, and Orca answered 36 ms later. The
+    /// rollback-first recovery never ran: it needs a verified rollback.
+    private func retryBeforeRollback(_ reason: FrameSizingFailure, _ terminal: TerminalPass,
+                                     _ attempt: VerifiedAttempt) -> FrameReadbackPoller.Result? {
+        let failed = terminal.result
+        guard failed.progress.phase == .candidate, failed.progress.timeoutShapedCannotComplete,
+              reason.isDirectCannotComplete, layoutGeneration == attempt.generation else { return nil }
+        let arriving = reason.namedWindowIDs.contains { id in
+            attempt.originalFrames[id].map { !$0.isSubstantiallyVisible(on: attempt.rect, threshold: 0.5) }
+                ?? false
+        }
+        guard arriving else { return nil }
+        let pause = FrameSizingConfiguration.timeoutRetryPause
+        guard attempt.budget.forLaterPass(at: readbackPoller.now + pause) != nil else {
+            hyprLog(.notice, .tiling, "verified layout AX timeout retry skipped: no pass budget left")
+            return nil
+        }
+        readbackPoller.pause(pause)
+        let relaxedScalePoller = attempt.scaleChanges.isEmpty
+            ? timeoutRecoveryPoller : timeoutRecoveryPoller.withScaleChangeBudget()
+        guard layoutGeneration == attempt.generation,
+              let poller = laterPass(relaxedScalePoller, "AX timeout retry", budget: attempt.budget) else {
+            return nil
+        }
+        hyprLog(.notice, .tiling, "verified layout AX timeout retry: reason=\(reason.trace)"
+                + " pause=\(Int((pause * 1000).rounded()))ms ids=["
+                + terminal.layouts.map { String($0.0.windowID) }.joined(separator: ", ") + "]")
+        var retry = timeoutRetry(terminal.layouts, standing: attempt.originalFrames,
+                                 attempt: attempt, poller: poller)
+        retry.progress.possiblyWritten.formUnion(failed.progress.possiblyWritten)
+        return retry
+    }
+
+    /// A rollback, and when an app timed out on it, one more after a pause.
+    /// A rollback runs right after the write the app timed out on, while
+    /// the app may still be busy with it. Left failed, the windows stay on
+    /// candidate frames under the old tree.
+    private func restore(_ originals: [(HyprWindow, CGRect)], poller: FrameReadbackPoller,
+                         order: CrossingWrites, attempt: VerifiedAttempt) -> FrameReadbackPoller.Result {
+        let run = {
+            poller.applyRestoration(originals, usableFrame: attempt.restorationFrame,
+                                    gap: self.gapSize, generation: attempt.generation,
+                                    positionFirstWindowIDs: order.positionFirst,
+                                    stagingOrigins: order.staging,
+                                    crossingSizes: order.crossingSizes,
+                                    inPlaceStagingOrigins: order.inPlaceStaging)
+        }
+        let first = run()
+        guard let failure = first.verdict.failure, failure.isDirectCannotComplete,
+              first.progress.timeoutShapedCannotComplete,
+              layoutGeneration == attempt.generation else { return first }
+        let pause = FrameSizingConfiguration.timeoutRetryPause
+        hyprLog(.notice, .tiling, "verified layout rollback AX timeout: reason=\(failure.trace)"
+                + " — once more in \(Int((pause * 1000).rounded()))ms")
+        poller.pause(pause)
+        guard layoutGeneration == attempt.generation else { return first }
+        var second = run()
+        second.progress.possiblyWritten.formUnion(first.progress.possiblyWritten)
+        hyprLog(.notice, .tiling, "verified layout rollback retry "
+                + (second.verdict.failure.map { "refused: reason=\($0.trace)" } ?? "accepted"))
+        return second
     }
 
     /// Rebuild a private batch after its first write taught stricter minima.

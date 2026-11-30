@@ -49,7 +49,10 @@ right for side-by-side arrangements, up and down for stacked ones. The
 pick is `WorkspaceOrchestrator.nearestScreenIndex`, a pure function over
 `NSScreen.frame` rectangles: nearest along the axis wins, a tie goes to
 the monitor sharing the most extent with the source on the cross axis.
-Nothing that way beeps and flashes. Defaults are Hypr+Ctrl+arrow. The
+Nothing that way beeps and flashes. Defaults are Hypr+Ctrl+arrow. It
+ignores key autorepeat, as do `swapDirection`, `moveToWorkspace`,
+`moveToWorkspaceAndFollow`, `toggleFloating` and `toggleSplit`: holding the
+chord does it once. `focusDirection` and `resizeDirection` still repeat. The
 case was repurposed from the old workspace-to-monitor move, which static
 anchoring made a permanent no-op; its wire key is unchanged (see below).
 

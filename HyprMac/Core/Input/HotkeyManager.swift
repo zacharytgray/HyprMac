@@ -133,11 +133,18 @@ class HotkeyManager {
 
     /// Actions that fire once per physical press. Holding the chord down
     /// must not repeat them — a repeated pause toggle flaps, and a
-    /// repeated command spawns a process per autorepeat tick.
+    /// repeated command spawns a process per autorepeat tick. A window
+    /// move or swap held a little long fired again at the first repeat,
+    /// about 270 ms in: the second swap took the window on past the
+    /// monitor edge while its app was still applying the first, the app
+    /// timed out, and the swap was undone (swap-retry.log). A move without
+    /// follow repeated onto the window focused after it.
     static func ignoresAutorepeat(_ action: Action) -> Bool {
         switch action {
         case .toggleTiling, .moveToNextEmptyWorkspace, .toggleMaximize, .runCommand, .retileAll,
-             .showWindowRules, .toggleCustomScratchpad:
+             .showWindowRules, .toggleCustomScratchpad,
+             .swapDirection, .moveWindowToMonitor, .moveToWorkspace, .moveToWorkspaceAndFollow,
+             .toggleFloating, .toggleSplit:
             return true
         default:
             return false
