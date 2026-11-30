@@ -1381,11 +1381,23 @@ drawn on the window-list frame and follows the window like the outline does,
 so it stays on the window while it moves and resizes back into place. A
 flash cleared by the next press logs `error feedback cancel: wid=<id>`.
 
-A refused attempt puts the floater back on the frame the window list had for
-it before Hypr+T, past a screen edge too. The verified layout's own rollback
-leaves a newcomer whose original lies off the screen where its slot put it,
-and a later slot try reads that as its original, so without this the floater
-came back resized and moved. The write logs:
+A floater whose size AX can't set (the iOS Simulator's device window) is
+refused before anything moves: no retile, no frame write, and the neighbours
+stay put. The pill says "This window can't be resized, so it stays floating"
+and the log has:
+
+```
+[notice] [floating] float→tile refused up front: <id> (This window can't be resized, so it stays floating)
+```
+
+Any other refused attempt puts the floater back on the frame the window list
+had for it before Hypr+T, past a screen edge too. The verified layout's own
+rollback leaves a newcomer whose original lies off the screen where its slot
+put it, and a later slot try reads that as its original, so without this the
+floater came back resized and moved. The window list can lag the attempt's
+last write, so a fresh AX frame that moved also triggers the restore. The
+rollback writes size before position and stops at a refused size, which left
+a moved window at the slot's corner. The write logs:
 
 ```
 [notice] [floating] floating frame write: wid=<id> reason=float→tile refused, back to its frame before Hypr+T from=… to=…

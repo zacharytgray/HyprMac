@@ -56,6 +56,19 @@ enum FloatingAdmissionPolicy {
     static func refusalMessage(for verdict: FloatingRuleVerdict) -> String {
         verdict.rule == nil ? neverTileMessage : floatRuleMessage
     }
+
+    static let quickLookTileMessage = "Quick Look previews stay floating"
+    static let notResizableTileMessage = "This window can't be resized, so it stays floating"
+
+    /// Why Hypr+T refuses a floater before anything moves, or nil to try.
+    /// A size AX can't set never takes a slot: the size write fails, and
+    /// the attempt only moves the window and its neighbours for nothing.
+    /// An unreadable answer still tries.
+    static func tileRefusal(isQuickLookPanel: Bool, isSizeSettable: Bool?) -> String? {
+        if isQuickLookPanel { return quickLookTileMessage }
+        if isSizeSettable == false { return notResizableTileMessage }
+        return nil
+    }
 }
 
 /// Every frame HyprMac writes to a floating window goes through here: the
@@ -383,7 +396,11 @@ final class FloatingWindowController {
     // where the window server draws a window (the window list, not AX, which
     // some apps leave stale), and the write that puts a refused floater back
     var drawnFrame: (HyprWindow) -> CGRect? = { _ in nil }
+    // a fresh AX read: right after a write it's ahead of the window list
+    var axFrame: (HyprWindow) -> CGRect? = { _ in nil }
     var restoreFrame: (HyprWindow, CGRect) -> Void = { _, _ in }
+    // red flash on a float→tile refused before anything moved
+    var refuseFloatToTile: ((HyprWindow, String) -> Void)?
 
     // same-stack-frame reentrancy guard for raiseBehind. paired with defer.
     // not a SuppressionRegistry key: not a time gate.
@@ -443,7 +460,8 @@ final class FloatingWindowController {
     /// fallback. Floating → tiled: the window enters the BSP tree at the
     /// best-fit slot; if the tree is full, the window stays floating.
     ///
-    /// A Quick Look preview is refused with the red shake and stays
+    /// A Quick Look preview, or a window whose size AX can't set, is
+    /// refused with the red shake before anything moves and stays
     /// floating. On disabled monitors the call is a no-op — everything
     /// floats there by definition. The change runs inside `retile`,
     /// which retiles the surrounding tiles.
@@ -454,13 +472,12 @@ final class FloatingWindowController {
         }
 
         let wasFloating = stateCache.floatingWindowIDs.contains(window.windowID)
-        if wasFloating && window.isQuickLookPanel {
-            // a preview never enters a tree. say so instead of doing nothing.
-            hyprLog(.notice, .floating, "float→tile refused: \(window.windowID) is a quick look preview")
-            if let frame = window.frame ?? stateCache.cachedWindows[window.windowID]?.frame {
-                focusBorder.flashError(around: frame, windowID: window.windowID,
-                                       message: "Quick Look previews stay floating")
-            }
+        // a preview, or a window whose size can't be set, never takes a
+        // slot. say so before anything moves: no retile, no frame write
+        if wasFloating, let message = FloatingAdmissionPolicy.tileRefusal(
+            isQuickLookPanel: window.isQuickLookPanel, isSizeSettable: isWindowSizeSettable(window)) {
+            hyprLog(.notice, .floating, "float→tile refused up front: \(window.windowID) (\(message))")
+            refuseFloatToTile?(window, message)
             return
         }
         // no rule refuses this: the user asked for this window, and that wins
@@ -488,7 +505,8 @@ final class FloatingWindowController {
                     // the tree never took it, so it is still a floater. put
                     // both flags back the way they were and say so.
                     floatInPlace(window, reason: "float→tile refused: \(reason)")
-                    if let before, Self.moved(from: before, to: drawnFrame(window)) {
+                    if let before, Self.movedDuringAttempt(from: before, drawn: drawnFrame(window),
+                                                           ax: axFrame(window)) {
                         restoreFrame(window, before)
                     }
                     rejectFloatToTile?(window, reason)
@@ -624,6 +642,15 @@ final class FloatingWindowController {
         guard let after else { return true }
         return abs(after.minX - before.minX) > 1 || abs(after.minY - before.minY) > 1
             || abs(after.width - before.width) > 1 || abs(after.height - before.height) > 1
+    }
+
+    /// Whether a refused attempt left the floater off `before`. The window
+    /// list can lag the attempt's last write, so a fresh AX frame that
+    /// moved counts too. An unreadable AX frame is no evidence either way.
+    static func movedDuringAttempt(from before: CGRect, drawn: CGRect?, ax: CGRect?) -> Bool {
+        if moved(from: before, to: drawn) { return true }
+        guard let ax else { return false }
+        return moved(from: before, to: ax)
     }
 
     /// Leave `window` floating exactly where it is.
