@@ -286,6 +286,12 @@ Everything below is configurable in Settings → Keys. The full reference lives 
 | `Hypr + Return` | Launch or focus Terminal |
 | ``Hypr + ` `` | Warp the cursor to the menu bar |
 
+Some actions have no default key. Bind them in Settings → Keys:
+
+| Action | Does |
+|--------|------|
+| Focus Next Window / Focus Previous Window | Move focus through the tiles on this workspace, in layout order, and wrap around at the ends. Floating windows are skipped. Handy for a mouse wheel or a two-button gesture |
+
 </details>
 
 <details>

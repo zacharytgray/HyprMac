@@ -91,6 +91,8 @@ extension Keybind {
             return "xmark.circle"
         case .cycleWorkspace:
             return "arrow.clockwise.circle"
+        case .cycleWindowFocus(let d):
+            return d > 0 ? "arrow.clockwise" : "arrow.counterclockwise"
         case .toggleScratchpad:
             return "tray"
         case .moveToScratchpad:
@@ -148,6 +150,7 @@ extension Keybind {
         case .toggleMaximize:               return "Maximize window"
         case .closeWindow:                  return "Close Window"
         case .cycleWorkspace(let d):        return d > 0 ? "Next Workspace" : "Previous Workspace"
+        case .cycleWindowFocus(let d):      return d > 0 ? "Focus Next Window" : "Focus Previous Window"
         case .toggleScratchpad:             return "Toggle Scratchpad"
         case .moveToScratchpad:             return "Send to Scratchpad"
         case .toggleCustomScratchpad(let id):

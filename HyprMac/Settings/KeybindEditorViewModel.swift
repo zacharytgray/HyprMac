@@ -26,6 +26,8 @@ final class KeybindEditorViewModel: ObservableObject {
 
     enum ActionChoice: String, CaseIterable {
         case focusDirection         = "Focus Direction"
+        case focusNextWindow        = "Focus Next Window"
+        case focusPreviousWindow    = "Focus Previous Window"
         case swapDirection          = "Swap Direction"
         case switchWorkspace        = "Switch Workspace"
         case moveToWorkspace        = "Move to Workspace"
@@ -107,6 +109,7 @@ final class KeybindEditorViewModel: ObservableObject {
         case .toggleMaximize:                selectedAction = .toggleMaximize
         case .closeWindow:                   selectedAction = .closeWindow
         case .cycleWorkspace(let d):         selectedAction = .cycleWorkspace;         workspaceParam = d
+        case .cycleWindowFocus(let d):       selectedAction = d > 0 ? .focusNextWindow : .focusPreviousWindow
         case .toggleScratchpad:              selectedAction = .toggleScratchpad
         case .moveToScratchpad:              selectedAction = .moveToScratchpad
         case .toggleCustomScratchpad(let id): selectedAction = .toggleCustomScratchpad; scratchpadParam = id
@@ -147,6 +150,8 @@ final class KeybindEditorViewModel: ObservableObject {
         case .toggleMaximize:         action = .toggleMaximize
         case .closeWindow:            action = .closeWindow
         case .cycleWorkspace:         action = .cycleWorkspace(workspaceParam)
+        case .focusNextWindow:        action = .cycleWindowFocus(1)
+        case .focusPreviousWindow:    action = .cycleWindowFocus(-1)
         case .toggleScratchpad:       action = .toggleScratchpad
         case .moveToScratchpad:       action = .moveToScratchpad
         case .toggleCustomScratchpad: action = .toggleCustomScratchpad(scratchpadParam)

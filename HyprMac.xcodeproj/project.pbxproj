@@ -94,6 +94,7 @@
 		29EF01F22534CC2B51FE0390 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54EA610EADBFADA21DC625C3 /* AppDelegate.swift */; };
 		2A17CEDE41A4DBF10F37360C /* MonitorsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F4B6B7421732AF9680D933A /* MonitorsSettingsView.swift */; };
 		2A235468195A778CCCA51C70 /* DefaultKeybindsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B23E3313247FD77173D35DD /* DefaultKeybindsTests.swift */; };
+		2A4163278AB07CA2BC8FEDE2 /* FocusCycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9FE47CFA2E62E9408A036AB /* FocusCycleTests.swift */; };
 		2B6AA70F257E44CB8D4D2502 /* ScratchpadConfigTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68CFCEAAF2760DA0B495BD03 /* ScratchpadConfigTests.swift */; };
 		2B9592F87F7A2A89B8A9F7AE /* LayoutSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D8522F7A5DE8D91C7F61FFF /* LayoutSnapshotStore.swift */; };
 		2DF2EE28FEDEADBCB1B2D6CE /* ColorPanelRouterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAE152E04079FF7CFE91369F /* ColorPanelRouterTests.swift */; };
@@ -864,6 +865,7 @@
 		E87A74C0EE799AA06F213CCF /* BundleIDPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundleIDPicker.swift; sourceTree = "<group>"; };
 		E8F0266F4B35C59914C66A1E /* FocusPollGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusPollGate.swift; sourceTree = "<group>"; };
 		E9EF96B688DCAEC0C6EB7A10 /* WindowRuleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowRuleTests.swift; sourceTree = "<group>"; };
+		E9FE47CFA2E62E9408A036AB /* FocusCycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusCycleTests.swift; sourceTree = "<group>"; };
 		EB790F4EB35DE27A97A39046 /* ScratchpadControllerIDTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScratchpadControllerIDTests.swift; sourceTree = "<group>"; };
 		EC19E9DB53B109940984B5D5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		EC469D5C5BC55B1A6D3CD7C2 /* KeyCodeUtils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyCodeUtils.swift; sourceTree = "<group>"; };
@@ -1178,6 +1180,7 @@
 				0E60B190E6D6E05532D6A7C6 /* FloatingDimDragTrackerTests.swift */,
 				5C3932D77600EA8C6056C2E3 /* FloatingFocusStackingTests.swift */,
 				05236C590CE2E79BBC1E52ED /* FloatingRuleTests.swift */,
+				E9FE47CFA2E62E9408A036AB /* FocusCycleTests.swift */,
 				DB0AA4D6A2B4396516ABB0D1 /* FocusPollGateTests.swift */,
 				084CC77D9BC9594A5E7DE366 /* FocusStateControllerTests.swift */,
 				C0C8D3EAFB70C82B163D2DAA /* ForceInsertWindowFallbackTests.swift */,
@@ -1983,6 +1986,7 @@
 				5EA7A728F801DE51D53DDAA0 /* FloatingDimDragTrackerTests.swift in Sources */,
 				BC3FDA5074F38001F6917FBB /* FloatingFocusStackingTests.swift in Sources */,
 				557A4528ACCE87054685FD99 /* FloatingRuleTests.swift in Sources */,
+				2A4163278AB07CA2BC8FEDE2 /* FocusCycleTests.swift in Sources */,
 				87EDE00EE65C7D8C04A3FFA0 /* FocusPollGateTests.swift in Sources */,
 				EDF1F6BE9094C220921182DC /* FocusStateControllerTests.swift in Sources */,
 				EAD93287EB51947EF49B40DE /* ForceInsertWindowFallbackTests.swift in Sources */,
