@@ -424,8 +424,12 @@ time since the previous setter to the same window.
 - `min-size app hint: bundle=<id> old=<w>x<h> new=<<w>x<h>|none> from=<id>
   source=accepted` — the same hint coming down: a window of that app took a
   size below it, which is the app saying one window's floor is not the
-  app's. Hints are session-only and move both ways; an empty bundle id
-  never gets one.
+  app's. `from=` may be a window with no `min-size` entry of its own; any
+  accepted pass counts. Hints are session-only and move both ways; an empty
+  bundle id never gets one.
+- `min-size app hint: bundle=<id> old=<w>x<h> kept from=<id> actual=<w>x<h>
+  source=accepted filePanel=true` — an open or save panel took a size below
+  the hint, and the hint stayed: the panel's sizes are its own.
 - `min-size app hint capped: wid=<id> old=<w>x<h> new=<w>x<h>
   source=declared` (`.notice`) — the window has declared a floor of its own
   below the hint it borrowed, so the borrowed entry came down to it.

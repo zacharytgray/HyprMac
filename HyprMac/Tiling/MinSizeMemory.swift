@@ -52,8 +52,9 @@ struct FixedSize: Equatable, Codable {
 ///
 /// A window with no entry of its own starts from its app's hint when one
 /// of the app's other windows has refused something. A hint rises on a
-/// refusal and falls on an accepted smaller size, so one stubborn window
-/// cannot speak for the app forever. Hints live in memory only and are
+/// refusal and falls when any of the app's windows, with an entry or
+/// without, accepts a smaller size, so one stubborn window cannot speak for
+/// the app forever. Hints live in memory only and are
 /// keyed by bundle id; an empty id names no app, and nothing persists
 /// across a restart.
 ///
@@ -298,11 +299,13 @@ class MinSizeMemory {
     /// the entry keeps the provenance it had. An accepted size equal to the
     /// bound changes nothing: a window that only ever fits its whole slot
     /// accepts its whole slot, which is not evidence it can be smaller.
+    ///
+    /// The app's hint comes down first, whatever this window remembers: a
+    /// size any of the app's windows took is evidence about the app. Zed's
+    /// main window had no entry, took 659 pt, and the hint stayed at 829.
     func lowerIfAccepted(_ window: HyprWindow, actual: CGSize) {
+        lowerAppHint(for: window, accepted: actual)
         guard let existing = known[window.windowID] else { return }
-        // a size this app's window took is evidence about the app, not just
-        // about the window. a seeded guess is nobody's evidence.
-        if existing.provenance != .seeded { lowerAppHint(for: window, accepted: actual) }
         let knownSize = existing.size
         guard actual.width < knownSize.width - TilingConfig.lowerMinSizeAcceptedDeltaPx
             || actual.height < knownSize.height - TilingConfig.lowerMinSizeAcceptedDeltaPx else { return }
@@ -363,7 +366,9 @@ class MinSizeMemory {
     /// window's floor is not the app's floor, and without this a single
     /// stubborn window would speak for every window the app ever opens.
     /// Per-axis, same delta as the per-window lowering, and an axis the
-    /// accept says nothing about (zero) is left alone.
+    /// accept says nothing about (zero) is left alone. An open or save
+    /// panel's sizes are the panel's, so they never move the hint; it is
+    /// asked only when the hint would come down, so discovery pays nothing.
     private func lowerAppHint(for window: HyprWindow, accepted: CGSize) {
         guard let bundleID = window.bundleID, !bundleID.isEmpty,
               let existing = appHints[bundleID] else { return }
@@ -374,6 +379,12 @@ class MinSizeMemory {
             height: accepted.height > 0 && accepted.height < existing.height - delta
                 ? accepted.height : existing.height)
         guard lowered != existing else { return }
+        if window.isFilePanel {
+            hyprLog(.debug, .lifecycle, "min-size app hint: bundle=\(bundleID) "
+                    + "old=\(Self.text(existing)) kept from=\(window.windowID) "
+                    + "actual=\(Self.text(accepted)) source=accepted filePanel=true")
+            return
+        }
         if isUsable(lowered) {
             appHints[bundleID] = lowered
         } else {

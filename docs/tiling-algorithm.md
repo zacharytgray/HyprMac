@@ -1208,11 +1208,17 @@ past it:
 - **It rises** on a window's `observed` refusal, per axis, and only on real
   readback evidence — a hint never feeds a hint, so it cannot ratchet itself
   upward window after window.
-- **It falls** when a window of that app accepts a size below it, by the
-  same `lowerMinSizeAcceptedDeltaPx` margin the per-window bound uses. A
-  window whose entry is only a `seeded` guess does not lower it. One
-  stubborn window's floor is not the app's floor: Safari has many kinds of
-  window, and the one that refused 938 is not the Start Page.
+- **It falls** when any window of that app accepts a size below it, by the
+  same `lowerMinSizeAcceptedDeltaPx` margin the per-window bound uses, per
+  axis and only down. The window's own entry does not matter: one with an
+  `observed`, `appHint` or `seeded` entry lowers it, and so does one with
+  no entry at all. Zed's main window had no entry, took 659 pt, and the
+  hint used to stay at the 829 an earlier window refused. Only an accepted
+  pass counts, and a pass is accepted only after a complete, stable
+  readback. An open or save panel's accept never moves the hint, the same
+  way its refusal never raises it. One stubborn window's floor is not the
+  app's floor: Safari has many kinds of window, and the one that refused
+  938 is not the Start Page.
 - **An explicit user action sets it aside** for one attempt: a float→tile,
   a move, and the fit diagnostic all ignore the `appHint` the way they
   ignore an `observed` bound, so the window is probed for real instead of
