@@ -60,13 +60,15 @@ final class WindowManagerPracticeHost: PracticeHost {
     }
 
     func currentWorkspace() -> Int? {
-        guard let wm = windowManager, let workspaces = wm.workspaceManager else { return nil }
-        return workspaces.workspaceForScreen(wm.displayManager.screenUnderCursor())
+        guard let wm = windowManager, let workspaces = wm.workspaceManager,
+              let screen = wm.displayManager.screenUnderCursor() else { return nil }
+        return workspaces.workspaceForScreen(screen)
     }
 
     func emptyWorkspaces() -> [Int] {
-        guard let wm = windowManager, let workspaces = wm.workspaceManager, let current = currentWorkspace() else { return [] }
-        return workspaces.emptyWorkspaces(after: current, on: wm.displayManager.screenUnderCursor())
+        guard let wm = windowManager, let workspaces = wm.workspaceManager, let current = currentWorkspace(),
+              let screen = wm.displayManager.screenUnderCursor() else { return [] }
+        return workspaces.emptyWorkspaces(after: current, on: screen)
     }
 
     func switchToWorkspace(_ number: Int) {

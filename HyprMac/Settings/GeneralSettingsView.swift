@@ -70,7 +70,7 @@ struct GeneralSettingsView: View {
                     .toggleStyle(HyprToggleStyle())
                     .labelsHidden()
             } detail: {
-                ShortcutHint("Pause or resume with", action: .toggleTiling)
+                ShortcutHint("Pause or resume", action: .toggleTiling)
             }
             SettingsRow("Accessibility access", icon: accessibilityGranted ? "checkmark.shield" : "exclamationmark.shield",
                         tint: accessibilityGranted ? .hyprCyan : .hyprMagenta,
@@ -118,7 +118,8 @@ struct GeneralSettingsView: View {
                     .toggleStyle(HyprToggleStyle())
                     .labelsHidden()
             } detail: {
-                ShortcutHint("Save a layout with", action: .saveLayout)
+                ShortcutHint("Save a layout", action: .saveLayout)
+                ShortcutHint("Bring it back", action: .restoreLayout)
             }
         }
     }

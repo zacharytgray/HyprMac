@@ -680,6 +680,8 @@ final class FloatingWindowController {
     /// focused, so a floater hidden across a disconnected monitor still
     /// becomes reachable.
     func cycleFocus() {
+        // no screens (every display off or unplugged): nothing to show it on
+        guard let firstScreen = displayManager.screens.first else { return }
         suppressions.suppress(.mouseFocus, for: SuppressionDelay.mouseFocus)
         suppressions.suppress(.activationSwitch, for: SuppressionDelay.activationSwitch)
 
@@ -705,7 +707,7 @@ final class FloatingWindowController {
                 frame.isSubstantiallyVisible(on: displayManager.cgRect(for: screen))
             }
             if !onScreen {
-                let screen = displayManager.screens.first ?? NSScreen.main!
+                let screen = firstScreen
                 let screenRect = displayManager.cgRect(for: screen)
                 let sz = frame.size
                 target.placeFloating(CGRect(x: screenRect.midX - sz.width / 2,

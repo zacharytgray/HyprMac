@@ -435,3 +435,20 @@ private final class PositionWriteCountingWindow: HyprWindow {
         return .success
     }
 }
+
+// B10: with every display off or unplugged there is no screen under the
+// cursor, and callers get nil instead of a crash on NSScreen.main!
+final class NoScreenTests: XCTestCase {
+    func testScreenUnderCursorIsNilWithNoScreens() {
+        let displayManager = DisplayManager(screenSource: { [] })
+        XCTAssertTrue(displayManager.screens.isEmpty)
+        XCTAssertNil(displayManager.screenUnderCursor())
+    }
+
+    func testScreenUnderCursorFallsBackToTheFirstScreen() throws {
+        let screen = try XCTUnwrap(NSScreen.screens.first, "test requires a display")
+        // a screen list the cursor is never over still answers with its first screen
+        let displayManager = DisplayManager(screenSource: { [screen] })
+        XCTAssertNotNil(displayManager.screenUnderCursor())
+    }
+}

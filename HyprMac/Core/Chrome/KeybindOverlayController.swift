@@ -326,6 +326,14 @@ enum KeybindOverlayGrouping {
 /// the ○ marker on Send to Scratchpad. `scratchpads` names the custom
 /// scratchpads' rows, "Toggle <Name>".
 enum KeybindOverlayContent {
+    /// The chord that opens this list, as key-chip labels. nil when no key
+    /// is bound to it, since the list can also open from the menu bar.
+    static func openChord(in keybinds: [Keybind]) -> [String]? {
+        keybinds.first { $0.action == .showKeybinds }?.badgeLabels()
+    }
+
+    static let noOpenChordText = "No key opens this list"
+
     static func sections(for keybinds: [Keybind], filter: String,
                          scratchpadTilesSentWindows: Bool,
                          scratchpads: [ScratchpadDefinition] = []) -> [OverlaySection] {
@@ -576,9 +584,17 @@ struct KeybindOverlayView: View {
             Text("Keybinds")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Color.hudPrimary)
-            HStack(spacing: 3) {
-                KeyChip("HYPR", onGlass: true)
-                KeyChip("K", onGlass: true)
+            // the user's own chord for this list, not a fixed Hypr+K
+            if let chord = KeybindOverlayContent.openChord(in: keybinds) {
+                HStack(spacing: 3) {
+                    ForEach(Array(chord.enumerated()), id: \.offset) { _, label in
+                        KeyChip(label, onGlass: true)
+                    }
+                }
+            } else {
+                Text(KeybindOverlayContent.noOpenChordText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.hudFaint)
             }
             Spacer()
             Button(action: showTutorial) {

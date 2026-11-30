@@ -722,6 +722,13 @@ chord. The Hypr+K overlay and Settings → Keys fold each complete family
 into one row (`KeybindOverlayGrouping.workspaceRun`); a family with a
 customized key is listed bind by bind.
 
+No screen shows a fixed chord for a bindable action. The Hypr+K overlay's
+header shows the bind for `showKeybinds` (`KeybindOverlayContent.openChord`),
+and the hints under Settings rows (`ShortcutHint`: pause, save and restore a
+layout, the scratchpad, window rules) show the user's own bind. With no bind
+they say so in words: "No key opens this list", "Save a layout: no key set.
+Add one in Keys."
+
 ## Shortcut conflicts
 
 Every chord recorder (the Keys tab editor and the app launcher sheet) asks

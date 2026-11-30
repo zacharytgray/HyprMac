@@ -219,8 +219,8 @@ struct WorkspacesSettingsView: View {
                         subtitle: "Holds any window you send it, and the apps pinned to it.") {
                 EmptyView()
             } detail: {
-                ShortcutHint("Show it with", action: .toggleScratchpad)
-                ShortcutHint("Send any window with", action: .moveToScratchpad)
+                ShortcutHint("Show it", action: .toggleScratchpad)
+                ShortcutHint("Send any window", action: .moveToScratchpad)
             }
             let apps = sortedApps(in: .main)
             if apps.isEmpty {

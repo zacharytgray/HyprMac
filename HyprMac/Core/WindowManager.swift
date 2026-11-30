@@ -307,7 +307,7 @@ class WindowManager {
             revalidation: minimaRevalidation
         )
         self.workspaceOrchestrator.focusBrackets = focusBrackets
-        self.workspaceOrchestrator.screenUnderCursor = { [weak self] in self?.displayManager.screenUnderCursor() ?? NSScreen.main! }
+        self.workspaceOrchestrator.screenUnderCursor = { [weak self] in self?.displayManager.screenUnderCursor() }
         self.workspaceOrchestrator.keepsCursorOnSwitch = { [weak self] in
             self?.config.keepCursorOnWorkspaceSwitch ?? false
         }
@@ -446,8 +446,7 @@ class WindowManager {
             self?.appLauncher.revive(bundleID: bundleID, state: state)
         }
         scratchpad.showHUD = { [weak self] caption, title, detail, failed in
-            guard let self else { return }
-            let screen = self.displayManager.screenUnderCursor()
+            guard let self, let screen = self.displayManager.screenUnderCursor() else { return }
             let target = self.workspaceManager.isMonitorDisabled(screen)
                 ? self.displayManager.screens.first { !self.workspaceManager.isMonitorDisabled($0) }
                 : screen
@@ -760,7 +759,7 @@ class WindowManager {
         actionDispatcher.currentFocusedWindow = { [weak self] in self?.focusResolver.currentFocusedWindow() }
         actionDispatcher.updateFocusBorder = { [weak self] w in self?.updateFocusBorder(for: w) }
         actionDispatcher.updatePositionCache = { [weak self] in self?.updatePositionCache() }
-        actionDispatcher.screenUnderCursor = { [weak self] in self?.displayManager.screenUnderCursor() ?? NSScreen.main! }
+        actionDispatcher.screenUnderCursor = { [weak self] in self?.displayManager.screenUnderCursor() }
         actionDispatcher.applyForgottenIDCleanup = { [weak self] id in self?.applyForgottenIDExternalCleanup(id) }
         actionDispatcher.retile = { [weak self] windows in
             self?.retile(windows: windows) ?? []
@@ -1641,8 +1640,7 @@ class WindowManager {
     private func noteCursorScreen() {
         guard displayManager.screens.count > 1, cursorScreenWatch.noteMove() else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + CursorScreenWatch.delay) { [weak self] in
-            guard let self else { return }
-            let cursorScreen = self.displayManager.screenUnderCursor()
+            guard let self, let cursorScreen = self.displayManager.screenUnderCursor() else { return }
             let screen = self.workspaceManager.screenID(for: cursorScreen)
             guard self.cursorScreenWatch.check(screen: screen) else { return }
             // the switch's own warp lands on the switched-to screen, so that one doesn't count

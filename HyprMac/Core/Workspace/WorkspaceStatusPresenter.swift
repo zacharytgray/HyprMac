@@ -91,7 +91,7 @@ final class WorkspaceStatusPresenter {
                             isOccupied: occupied.contains(workspace))
                     })
             }
-        let cursorID = workspaceManager.screenID(for: displayManager.screenUnderCursor())
+        let cursorID = displayManager.screenUnderCursor().map(workspaceManager.screenID(for:))
         let visible = monitors.map(\.currentWorkspace)
         let focusedIndex = StatusSnapshot.focusedScreenIndex(
             visibleWorkspaces: visible,
@@ -223,7 +223,7 @@ final class WorkspaceStatusPresenter {
             hidden: hidden,
             floating: stateCache.floatingWindowIDs,
             focusedWindowID: focusController.lastFocusedID,
-            cursorScreen: screens.isEmpty ? nil : displayManager.screenUnderCursor().localizedName,
+            cursorScreen: displayManager.screenUnderCursor()?.localizedName,
             apps: apps,
             names: config.workspaceNames,
             switchedTo: lastSwitchedWorkspace))

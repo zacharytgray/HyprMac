@@ -25,6 +25,7 @@ final class WorkspaceSwitchAnnouncementTests: XCTestCase {
     private var didScreen: NSScreen?
     private var visible: Int!
     private var hidden: Int!
+    private var suppressions: SuppressionRegistry!
 
     override func setUpWithError() throws {
         let dm = DisplayManager()
@@ -35,6 +36,7 @@ final class WorkspaceSwitchAnnouncementTests: XCTestCase {
         displayManager = dm
         workspaceManager = WorkspaceManager(displayManager: displayManager)
         let focusBorder = FocusBorder()
+        suppressions = SuppressionRegistry()
         orchestrator = WorkspaceOrchestrator(
             workspaceManager: workspaceManager,
             tilingEngine: TilingEngine(displayManager: displayManager),
@@ -45,11 +47,11 @@ final class WorkspaceSwitchAnnouncementTests: XCTestCase {
             focusController: FocusStateController(focusBorder: focusBorder),
             focusBorder: focusBorder,
             dimmingOverlay: DimmingOverlay(),
-            suppressions: SuppressionRegistry(),
+            suppressions: suppressions,
             revalidation: MinimaRevalidation())
         orchestrator.screenUnderCursor = { [weak self] in
             self?.events.append("cursor-screen")
-            return self?.screen ?? NSScreen.main!
+            return self?.screen
         }
         orchestrator.tileAllVisibleSpaces = { [weak self] windows in
             self?.events.append("retile")
@@ -113,5 +115,19 @@ final class WorkspaceSwitchAnnouncementTests: XCTestCase {
         XCTAssertNil(workspaceManager.homeScreenForWorkspace(outOfRange))
         XCTAssertTrue(willScreen === screen, "no home screen to fall back from, so the cursor's")
         XCTAssertTrue(willScreen === didScreen)
+    }
+
+    /// B10: every display off or unplugged. the switch reads no screen and
+    /// stops there: no announcement, no retile, no hold on the polls
+    func testASwitchWithNoScreenDoesNothing() throws {
+        orchestrator.screenUnderCursor = { [weak self] in
+            self?.events.append("cursor-screen")
+            return nil
+        }
+
+        orchestrator.switchWorkspace(hidden)
+
+        XCTAssertEqual(events, ["cursor-screen"])
+        XCTAssertFalse(suppressions.isSuppressed(.workspaceTransition), "no hold armed for a switch that never ran")
     }
 }
