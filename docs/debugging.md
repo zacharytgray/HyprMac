@@ -1985,6 +1985,17 @@ auto-float excluded app: 9354 is a pop-up, hover leaves it alone
 pop-up re-check: 9354 has a title or close button now — hover focuses it again
 ```
 
+With the Experimental switch "Float Open and Save panels" on, an app's Open
+or Save panel (AX identifier `open-panel` or `save-panel`) floats on
+admission where the app put it, with one `[notice] [discovery]` line. No
+line means the switch was off, a title rule decided, or the app was too busy
+to answer the identifier read (it then tiles). A floated panel gets no
+fixed-size re-check.
+
+```
+auto-float open or save panel: 'Open' (5120) com.apple.TextEdit — Float Open and Save panels is on
+```
+
 The observer side retries each registration on its own. Every poll asks
 again for an app-level add an app refused, and for an observer that could
 not be created, up to five tries. A window counts as subscribed only once

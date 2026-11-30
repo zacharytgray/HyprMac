@@ -40,8 +40,18 @@ struct ExperimentalFeature: Identifiable, Equatable {
         icon: "rectangle.2.swap",
         introducedIn: "0.30")
 
+    /// An app's Open and Save panels float where the app put them instead
+    /// of taking a tile. Off, they tile like any other window. A title tile
+    /// rule for the app still tiles one.
+    static let floatFilePanels = ExperimentalFeature(
+        id: "floatFilePanels",
+        title: "Float Open and Save panels",
+        summary: "An app's Open and Save panels float where the app puts them instead of taking a tile.",
+        icon: "folder",
+        introducedIn: "0.30")
+
     /// Every switch. The card and the checks both read this list.
-    static let all: [ExperimentalFeature] = [returnToLeftWindow, swapAcrossMonitors]
+    static let all: [ExperimentalFeature] = [returnToLeftWindow, swapAcrossMonitors, floatFilePanels]
 }
 
 /// The switches' stored state. A per-Mac preference in UserDefaults, not a

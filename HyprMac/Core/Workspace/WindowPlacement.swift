@@ -46,6 +46,7 @@ final class WindowPlacement {
     func classifyAndAssign(_ allWindows: [HyprWindow]) {
         tilingEngine.primeMinimumSizes(allWindows)
         for w in allWindows {
+            let firstSight = !stateCache.knownWindowIDs.contains(w.windowID)
             if let frame = w.frame, stateCache.originalFrames[w.windowID] == nil {
                 // only save if the frame is actually visible on some screen.
                 // after a restart, windows may still be at the previous session's hide corner.
@@ -60,8 +61,15 @@ final class WindowPlacement {
             stateCache.knownWindowIDs.insert(w.windowID)
             stateCache.windowOwners[w.windowID] = w.ownerPID
 
-            // auto-float excluded apps, float rules and explicitly
-            // fixed-size windows
+            // an Open or Save panel open at launch: one AX read, at first sight
+            if firstSight, !w.isQuickLookPanel, FloatingAdmissionPolicy.floatsAsFilePanel(
+                switchOn: floatingController.floatsFilePanels(),
+                rule: w.floatingVerdict(floatingController.ruleBook), isFilePanel: { w.isFilePanel }) {
+                stateCache.filePanelWindowIDs.insert(w.windowID)
+            }
+
+            // auto-float excluded apps, float rules, explicitly fixed-size
+            // windows and Open and Save panels
             if let reason = floatingController.autoFloatReason(
                 w, excludedBundleIDs: Set(config.excludedBundleIDs), floatingRules: config.floatingRules
             ), !stateCache.floatingWindowIDs.contains(w.windowID) {
