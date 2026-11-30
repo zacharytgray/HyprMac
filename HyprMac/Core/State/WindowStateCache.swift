@@ -76,9 +76,8 @@ final class WindowStateCache {
     /// one closes it (#114).
     var popupWindowIDs: Set<CGWindowID> = []
 
-    /// Open and Save panels marked at first sight while "Float Open and
-    /// Save panels" was on. Retile All keeps them floating without asking
-    /// the app again.
+    /// Open and Save panels marked at first sight. Retile All keeps them
+    /// floating without asking the app again.
     var filePanelWindowIDs: Set<CGWindowID> = []
 
     /// A window's floating state lives in two places. Change them together.

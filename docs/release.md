@@ -63,7 +63,8 @@ and 0.31.0). A switch is stored in UserDefaults
 (`HyprMacExperimental.<id>`) only once the user flips it, and that choice
 then beats the default. Never rename a shipped id. Keep two or three at a
 time; once a switch has been on for everyone for a cycle, drop it and keep
-the behavior.
+the behavior. A dropped switch's stored key is left alone and never read;
+there is no cleanup step. Don't reuse its id.
 
 ## Before you release: What's New
 

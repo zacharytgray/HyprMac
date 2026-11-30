@@ -83,9 +83,8 @@ class HyprWindow: Equatable, Hashable {
     static let filePanelIdentifiers: Set<String> = ["open-panel", "save-panel"]
 
     /// `true` for an app's open or save panel. Read the first time
-    /// something asks: admission with "Float Open and Save panels" on, else
-    /// a refusal. Kept once the app has answered. A busy app reads as no
-    /// and is asked again.
+    /// something asks, usually admission. Kept once the app has answered.
+    /// A busy app reads as no and is asked again.
     var isFilePanel: Bool {
         get {
             if let filePanelAnswer { return filePanelAnswer }
