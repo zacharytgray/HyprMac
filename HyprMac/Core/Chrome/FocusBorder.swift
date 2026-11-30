@@ -590,12 +590,39 @@ class FocusBorder {
         mainThreadOnly()
         guard errorFeedbackTarget == windowID, let p = panel, trackedWindowFrame != frame else { return }
         trackedWindowFrame = frame
-        var nsRect = panelRect(for: frame, expansion: Tuning.errorBorderWidth / 2)
         let shakeOffset = p.frame.origin.x - shakeBaseX
-        shakeBaseX = nsRect.origin.x
-        if shakeTimer != nil { nsRect.origin.x += shakeOffset }
-        p.setFrame(nsRect, display: false)
-        positionGlowView(in: p)
+        let panelFrame = layoutErrorPanel(p, windowPanelRect: panelRect(for: frame, expansion: Tuning.errorBorderWidth / 2))
+        shakeBaseX = panelFrame.origin.x
+        if shakeTimer != nil { p.setFrameOrigin(NSPoint(x: panelFrame.origin.x + shakeOffset, y: panelFrame.origin.y)) }
+    }
+
+    /// Size the error panel to the window plus its pill, which can be wider
+    /// or taller than a small window. The glow keeps the window's rect, so
+    /// the red border stays on the window edge. Returns the panel frame.
+    @discardableResult
+    private func layoutErrorPanel(_ p: NSPanel, windowPanelRect: NSRect) -> NSRect {
+        var panelFrame = windowPanelRect
+        var pillFrame: NSRect?
+        if let banner = messageBanner {
+            let pill = MessagePillLayout.frame(size: banner.frame.size, centeredOn: windowPanelRect,
+                                               within: Self.visibleFrame(around: windowPanelRect))
+            panelFrame = panelFrame.union(pill)
+            pillFrame = pill
+        }
+        let origin = panelFrame.origin
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        p.setFrame(panelFrame, display: false)
+        glowView?.frame = windowPanelRect.offsetBy(dx: -origin.x, dy: -origin.y)
+        if let pillFrame { messageBanner?.frame = pillFrame.offsetBy(dx: -origin.x, dy: -origin.y) }
+        CATransaction.commit()
+        return panelFrame
+    }
+
+    /// The visible frame of the screen under `rect`'s center, NS coords.
+    private static func visibleFrame(around rect: NSRect) -> NSRect? {
+        let center = NSPoint(x: rect.midX, y: rect.midY)
+        return (NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main)?.visibleFrame
     }
 
     /// The window number of `windowID`'s outline panel while it is on
@@ -700,6 +727,8 @@ class FocusBorder {
         let generation = renderGeneration
         settleWork?.cancel()
         cancelActiveShake()
+        // a glide landing mid-flash would shrink the panel back to the window
+        cancelGlide()
         beginErrorFeedback(windowID: windowID)
 
         let expansion = Tuning.errorBorderWidth / 2
@@ -736,19 +765,15 @@ class FocusBorder {
         // reason pill, centered over the flashed window
         removeMessageBanner()
         if let message, let content = p.contentView {
-            let banner = makeMessageBanner(message)
-            var f = banner.frame
-            f.origin.x = (content.bounds.width - f.width) / 2
-            f.origin.y = (content.bounds.height - f.height) / 2
-            banner.frame = f
-            banner.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+            let banner = makeMessageBanner(message, over: rect)
             content.addSubview(banner)
             messageBanner = banner
         }
+        let panelFrame = layoutErrorPanel(p, windowPanelRect: nsRect)
 
         // shake only the overlay; moving the AX window would invalidate the
         // verified frame that the rejected transaction just restored.
-        shakeBaseX = nsRect.origin.x
+        shakeBaseX = panelFrame.origin.x
         restoreShakenWindow = { [weak self] in self?.onShakeRestore() }
         let offsets = Tuning.shakeOffsets
         let stepDuration = Tuning.shakeStepDurationSec
@@ -1009,18 +1034,25 @@ class FocusBorder {
         mainThreadOnly()
         guard isEnabled else { return }
         let frame = panelRect(for: rect, expansion: 0)
-        let panel = makeBasePanel(frame: frame)
+        let pill = makeMessageBanner(message, over: rect)
+        let pillFrame = MessagePillLayout.frame(size: pill.frame.size, centeredOn: frame,
+                                                within: Self.visibleFrame(around: frame))
+        // the pill can be wider or taller than a small window
+        let panelFrame = frame.union(pillFrame)
+        let origin = panelFrame.origin
+        let panel = makeBasePanel(frame: panelFrame)
         panel.isReleasedWhenClosed = false
-        let content = NSView(frame: NSRect(origin: .zero, size: frame.size))
+        let content = NSView(frame: NSRect(origin: .zero, size: panelFrame.size))
         content.wantsLayer = true
-        if let layer = content.layer {
+        let outline = NSView(frame: frame.offsetBy(dx: -origin.x, dy: -origin.y))
+        outline.wantsLayer = true
+        if let layer = outline.layer {
             layer.borderColor = accentCGColor
             layer.borderWidth = 2.0
             layer.cornerRadius = WindowCornerRadius.resolve(for: windowID)
         }
-        let pill = makeMessageBanner(message)
-        pill.setFrameOrigin(NSPoint(x: (frame.width - pill.frame.width) / 2,
-                                    y: (frame.height - pill.frame.height) / 2))
+        content.addSubview(outline)
+        pill.frame = pillFrame.offsetBy(dx: -origin.x, dy: -origin.y)
         content.addSubview(pill)
         panel.contentView?.addSubview(content)
         infoPanels.append(panel)
@@ -1033,24 +1065,21 @@ class FocusBorder {
         }
     }
 
-    /// Dark rounded pill holding a centered white reason string. Sized to
-    /// fit the text plus padding; positioned by the caller.
-    private func makeMessageBanner(_ text: String) -> NSView {
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 13, weight: .semibold)
-        label.textColor = .white
-        label.alignment = .center
-        label.sizeToFit()
+    /// Dark rounded pill holding a centered white reason string. The text
+    /// wraps to fit `rect`'s width (CG coords) less margins; see
+    /// `MessagePillLayout`. Positioned by the caller.
+    private func makeMessageBanner(_ text: String, over rect: CGRect) -> NSView {
+        let label = MessagePillLayout.makeLabel(text)
+        let screenWidth = Self.visibleFrame(around: panelRect(for: rect, expansion: 0))?.width
+        let maxWidth = MessagePillLayout.maxWidth(windowWidth: rect.width, screenWidth: screenWidth)
+        let size = MessagePillLayout.size(of: label, maxWidth: maxWidth)
 
-        let padX: CGFloat = 14, padY: CGFloat = 8
-        let pill = NSView(frame: NSRect(x: 0, y: 0,
-                                        width: label.frame.width + padX * 2,
-                                        height: label.frame.height + padY * 2))
+        let pill = NSView(frame: NSRect(origin: .zero, size: size.pill))
         pill.wantsLayer = true
         pill.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.78).cgColor
         pill.layer?.cornerRadius = 10
-        label.frame = NSRect(x: padX, y: padY,
-                             width: label.frame.width, height: label.frame.height)
+        label.frame = NSRect(x: MessagePillLayout.padX, y: MessagePillLayout.padY,
+                             width: size.text.width, height: size.text.height)
         pill.addSubview(label)
         return pill
     }
@@ -1203,5 +1232,55 @@ class FocusBorder {
                       y: nsY - expansion,
                       width: cgRect.width + expansion * 2,
                       height: cgRect.height + expansion * 2)
+    }
+}
+
+/// Size and spot of the reason pill over a flashed window. The text stays
+/// on one line when it fits the window's width less margins, and wraps
+/// onto more lines when it does not. A very small window still gets a
+/// readable pill at `minWidth`, wider than the window, never wider than
+/// the screen.
+enum MessagePillLayout {
+    static let padX: CGFloat = 14
+    static let padY: CGFloat = 8
+    // pill to window edge, and to screen edge
+    static let margin: CGFloat = 12
+    static let minWidth: CGFloat = 160
+
+    static func makeLabel(_ text: String) -> NSTextField {
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.font = .systemFont(ofSize: 13, weight: .semibold)
+        label.textColor = .white
+        label.alignment = .center
+        label.isSelectable = false
+        return label
+    }
+
+    /// Widest the pill may be over a window `windowWidth` wide.
+    static func maxWidth(windowWidth: CGFloat, screenWidth: CGFloat?) -> CGFloat {
+        let width = max(windowWidth - margin * 2, minWidth)
+        guard let screenWidth else { return width }
+        return min(width, max(screenWidth - margin * 2, padX * 2 + 1))
+    }
+
+    /// The pill and its text for `label`, no wider than `maxWidth`.
+    static func size(of label: NSTextField, maxWidth: CGFloat) -> (pill: CGSize, text: CGSize) {
+        let textWidth = max(maxWidth - padX * 2, 1)
+        let measured = label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: textWidth,
+                                                              height: .greatestFiniteMagnitude))
+            ?? label.fittingSize
+        let text = CGSize(width: min(ceil(measured.width), textWidth), height: ceil(measured.height))
+        return (CGSize(width: text.width + padX * 2, height: text.height + padY * 2), text)
+    }
+
+    /// Centered on `window`, pulled inside `screen` less the margin.
+    static func frame(size: CGSize, centeredOn window: NSRect, within screen: NSRect?) -> NSRect {
+        var f = NSRect(x: window.midX - size.width / 2, y: window.midY - size.height / 2,
+                       width: size.width, height: size.height)
+        guard let screen else { return f }
+        let bounds = screen.insetBy(dx: margin, dy: margin)
+        f.origin.x = min(max(f.minX, bounds.minX), max(bounds.maxX - f.width, bounds.minX))
+        f.origin.y = min(max(f.minY, bounds.minY), max(bounds.maxY - f.height, bounds.minY))
+        return f
     }
 }
