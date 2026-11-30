@@ -145,6 +145,40 @@ final class KeybindOverlayContentTests: XCTestCase {
         XCTAssertEqual(workspaces.filter { $0.hasSuffix("and Follow") }.count, 10)
     }
 
+    // MARK: live chords (B12)
+
+    func testTheHeaderShowsTheDefaultChordForThisList() {
+        XCTAssertEqual(KeybindOverlayContent.openChord(in: Keybind.defaults), ["HYPR", "K"])
+    }
+
+    func testTheHeaderFollowsARebind() throws {
+        var binds = Keybind.defaults
+        let index = try XCTUnwrap(binds.firstIndex { $0.action == .showKeybinds })
+        binds[index] = Keybind(keyCode: UInt16(kVK_ANSI_L), modifiers: [.hypr, .shift], action: .showKeybinds)
+        XCTAssertEqual(KeybindOverlayContent.openChord(in: binds), ["HYPR", "⇧", "L"])
+    }
+
+    func testTheHeaderHasNoChordWhenNothingIsBound() {
+        let binds = Keybind.defaults.filter { $0.action != .showKeybinds }
+        XCTAssertNil(KeybindOverlayContent.openChord(in: binds))
+        XCTAssertEqual(KeybindOverlayContent.noOpenChordText, "No key opens this list")
+    }
+
+    func testSettingsHintsReadTheLiveBind() throws {
+        var binds = Keybind.defaults
+        let index = try XCTUnwrap(binds.firstIndex { $0.action == .toggleScratchpad })
+        binds[index] = Keybind(keyCode: UInt16(kVK_ANSI_J), modifiers: [.hypr, .option], action: .toggleScratchpad)
+        let bind = try XCTUnwrap(ShortcutHint.bind(for: .toggleScratchpad, in: binds))
+        XCTAssertEqual(bind.badgeLabels(), ["HYPR", "⌥", "J"])
+        XCTAssertEqual(ShortcutHint.boundText("Show it"), "Show it with")
+    }
+
+    func testSettingsHintsSayWhenNoKeyIsSet() {
+        let binds = Keybind.defaults.filter { $0.action != .saveLayout }
+        XCTAssertNil(ShortcutHint.bind(for: .saveLayout, in: binds))
+        XCTAssertEqual(ShortcutHint.unboundText("Save a layout"), "Save a layout: no key set. Add one in Keys.")
+    }
+
     // MARK: scrolling
 
     private func layoutSections(_ counts: [Int]) -> [OverlaySection] {
