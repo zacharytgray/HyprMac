@@ -4058,7 +4058,7 @@ class WindowManager {
             return
         }
         hyprLog(.notice, .focus, "user activation: \(app.bundleIdentifier ?? "?") pid=\(pid) key window \(target) — focus \(focusController.lastFocusedID) → \(target)")
-        focusController.recordFocus(target, reason: "user-activation")
+        focusController.recordUserActivation(target, reason: "user-activation")
         updateFocusBorder(for: window)
     }
 

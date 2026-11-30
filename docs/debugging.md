@@ -896,6 +896,12 @@ record after its discovery pass, so the next new window splits it.
 admission recovery: it is drawn over the tiles like a floater but it is
 not floating, so it gets its own tag rather than borrowing
 `syncTracker-floating`.
+`user-activation` and `ensureFocus-frontApp` are the user bringing a
+window forward (Cmd-Tab, a Dock click). That focus holds on any screen
+until another window is recorded. A bare Hypr press then logs
+`router focus: wid=<that window> reason=ensureFocus` and no transition,
+never `ensureFocus-tiled` for the tile under the cursor on the other
+monitor.
 
 ### Focus bounces between two tiles on every click
 
