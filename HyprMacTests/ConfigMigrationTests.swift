@@ -481,6 +481,20 @@ final class ConfigMigrationTests: XCTestCase {
             .contains { $0.action == .showKeybinds })
     }
 
+    // no config.json: a new install starts with both keys
+    func testFreshInstallLoadsWithBothCycleKeys() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("CycleKeysFresh-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let store = ConfigStore(localConfigURL: dir.appendingPathComponent("config.json"),
+                                monitorConfigURL: dir.appendingPathComponent("monitor-config.json"),
+                                iCloudRootURL: dir.appendingPathComponent("cloud", isDirectory: true))
+        let config = UserConfig(store: store, iCloudSyncEnabled: false, repairsOnLaunch: false)
+        store.stopFileWatcher()
+        XCTAssertEqual(cycleBinds(config.keybinds), [focusNext, focusPrevious])
+    }
+
     func testCycleKeysAddedOnLoadThenDeletionSurvivesARelaunch() throws {
         let fm = FileManager.default
         let dir = fm.temporaryDirectory.appendingPathComponent("CycleKeys-\(UUID().uuidString)", isDirectory: true)
