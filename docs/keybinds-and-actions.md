@@ -349,7 +349,8 @@ picking one removes the other.
 A first Hypr+T on a window that keeps a length no slot can hold (its own
 fixed-size record, or its app's hint at the length it stands at) is refused
 with the shake before anything moves; a second within 5 s tries for real, in
-case the app let go of it. A floater whose size AX can't set is refused before
+case the app let go of it. The pill names the user's own Toggle Floating bind
+("Hypr+T again to try anyway"), or says no key is set. A floater whose size AX can't set is refused before
 anything moves every time ("This window can't be resized, so it stays
 floating"): no slot can take it, and trying only moved it and its neighbours.
 

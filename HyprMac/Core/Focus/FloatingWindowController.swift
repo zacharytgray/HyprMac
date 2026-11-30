@@ -173,7 +173,9 @@ struct TileAttemptChrome: Equatable {
 }
 
 struct FloatToTileRejectionMessage {
-    static func text(for failure: TilingEngine.ForceInsertFailure) -> String {
+    /// `toggleChord` is the user's Toggle Floating bind in words, like
+    /// "Hypr+T", or nil when no key is bound to it.
+    static func text(for failure: TilingEngine.ForceInsertFailure, toggleChord: String? = nil) -> String {
         switch failure {
         case .noFittingSlot:
             return "No room to tile this window"
@@ -182,7 +184,10 @@ struct FloatToTileRejectionMessage {
         case .layoutRejected:
             return "Could not apply the tiled layout"
         case let .keepsFixedSize(fixed):
-            return "It keeps its \(fixed.axis.rawValue) at \(Int(fixed.length)). Hypr+T again to try anyway"
+            let kept = "It keeps its \(fixed.axis.rawValue) at \(Int(fixed.length))"
+            // the live bind, not a fixed Hypr+T
+            guard let toggleChord else { return "\(kept). No key set for Toggle Floating" }
+            return "\(kept). \(toggleChord) again to try anyway"
         }
     }
 }

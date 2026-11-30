@@ -1444,6 +1444,17 @@ final class FloatToTileRejectionMessageTests: XCTestCase {
             for: .layoutRejected(.writeFailed(91, .cannotComplete))),
             "Could not apply the tiled layout")
     }
+
+    // the try-anyway hint names the user's own bind, or says there is none
+    func testTheTryAnywayHintUsesTheLiveChord() {
+        let fixed = FixedSize(bundleID: nil, axis: .width, length: 445)
+        XCTAssertEqual(FloatToTileRejectionMessage.text(for: .keepsFixedSize(fixed), toggleChord: "Hypr+Shift+F"),
+                       "It keeps its width at 445. Hypr+Shift+F again to try anyway")
+        XCTAssertEqual(FloatToTileRejectionMessage.text(for: .keepsFixedSize(fixed), toggleChord: nil),
+                       "It keeps its width at 445. No key set for Toggle Floating")
+        let bind = Keybind(keyCode: 17, modifiers: [.hypr], action: .toggleFloating)
+        XCTAssertEqual(bind.chordText, "Hypr+T")
+    }
 }
 
 final class FloatingRaiseRegressionTests: XCTestCase {

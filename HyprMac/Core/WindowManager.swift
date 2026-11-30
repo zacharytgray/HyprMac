@@ -654,7 +654,10 @@ class WindowManager {
             guard let self, let frame = w.onScreenFrame()
                     ?? self.stateCache.cachedWindows[w.windowID]?.frame else { return }
             self.focusBorder.flashError(around: frame, windowID: w.windowID,
-                                        message: FloatToTileRejectionMessage.text(for: reason))
+                                        message: FloatToTileRejectionMessage.text(
+                                            for: reason,
+                                            toggleChord: self.config.keybinds
+                                                .first { $0.action == .toggleFloating }?.chordText))
         }
         floatingController.refuseFloatToTile = { [weak self] w, message in
             guard let self, let frame = w.onScreenFrame()
