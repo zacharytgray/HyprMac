@@ -2030,8 +2030,9 @@ AX filter dropped: wid=19142 pid=29181 bundle=com.google.Chrome reason=tooSmall 
   display-sized one) or `AXSiriUIAffordance`;
 - `noVisibleWindow`: a pop-up or Quick Look panel with no own CG window on
   screen, or one at alpha 0;
-- `tooSmall`: a pop-up under 40 pt on a side (Chrome and Word keep a 52x20
-  `Window`);
+- `tooSmall`: a pop-up under `minimumPopUpSide` (104.5 pt, the smallest
+  side the focus marks fit on) on a side: Chrome's and Word's 52x20
+  `Window`, Granola's 42x70 call widget;
 - `layer`: a pop-up above the layers it may use: 0, 3 or 8 for a regular
   app, 0 for any other;
 - `modal` or `fullScreen`: a Quick Look panel only.

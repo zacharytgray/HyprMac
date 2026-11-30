@@ -196,7 +196,7 @@ live for the entire app lifetime. The process-wide singletons are
 | `FrameSizingAttempt` | Bounded AX writes and complete frame readback through an injected clock and IO surface. |
 | `FrameSizingTransaction` | A candidate attempt, then a rollback to the original frames when it fails, with one retry after an AX timeout when the caller asks. `TiledDragTransaction` uses it. |
 | `AXFrameWriteBatch` | Brackets a window's frame writes: sets the app's AX messaging timeout and turns `AXEnhancedUserInterface` off for the writes, then restores it. |
-| `FocusBorder` | Visual focus indicator. Persistent panels at `.floating` level with occlusion masking. Also owns one outline panel per visible floater, drawn in Corners and Window borders modes alike (`FloaterMarkStyle`: outline, or none in None mode). `WindowManager.refreshFloatingBorders` feeds it one floater set and one occlusion pass; `ChromeFrameFollow` moves one outline, the border, the brackets or the red flash between those. Before a floater's Hypr+T tile attempt its outline, the border or brackets on it, the dim and a red flash still up on it (`TileAttemptChrome`) are ordered out with no fade and a `CATransaction.flush()`, because the attempt blocks the main thread and AppKit hands window ordering to the window server only at the transaction's commit. The reason pill on a red flash (`flashError`) or an info flash (`flashInfo`) is sized by `MessagePillLayout`: one line when the text fits the window's width less 12 pt margins, otherwise wrapped onto more lines, never narrower than 160 pt and never wider than the screen. A pill wider or taller than its window grows the flash panel around it while the red border keeps the window's rect. |
+| `FocusBorder` | Visual focus indicator. Persistent panels at `.floating` level with occlusion masking; a mark on a window above that level (a modal dialog on layer 8) goes one level above the window (`ChromeLevel`). Also owns one outline panel per visible floater, drawn in Corners and Window borders modes alike (`FloaterMarkStyle`: outline, or none in None mode). `WindowManager.refreshFloatingBorders` feeds it one floater set and one occlusion pass; `ChromeFrameFollow` moves one outline, the border, the brackets or the red flash between those. Before a floater's Hypr+T tile attempt its outline, the border or brackets on it, the dim and a red flash still up on it (`TileAttemptChrome`) are ordered out with no fade and a `CATransaction.flush()`, because the attempt blocks the main thread and AppKit hands window ordering to the window server only at the transaction's commit. The reason pill on a red flash (`flashError`) or an info flash (`flashInfo`) is sized by `MessagePillLayout`: one line when the text fits the window's width less 12 pt margins, otherwise wrapped onto more lines, never narrower than 160 pt and never wider than the screen. A pill wider or taller than its window grows the flash panel around it while the red border keeps the window's rect. |
 | `FocusBrackets` | Corner brackets shown around the focus target while the Hypr key is held. They take the floating color on a floater (`FocusMarkColor`). `CornerMarkGeometry` builds the corner paths. |
 | `DimmingOverlay` | Dim mask over non-focused tiled windows; one panel per display at `.floating - 1`. A floater's cutout covers only the part of it that is in front. |
 | `CursorManager` | Cursor warp via `CGWarpMouseCursorPosition` + reassociate dance. |
@@ -989,9 +989,15 @@ values in:
   help tags); subroles in `deniedSubroles` (`AXUnknown`, which helper and
   overlay windows report, and `AXSiriUIAffordance`); and any pop-up whose
   own CG window, found by `_AXUIElementGetWindow` and never by position,
-  is missing, invisible (alpha 0.01 or less), smaller than 40 pt on a side
-  (Chrome and Word keep a 52x20 one on screen), or on a layer pop-ups
-  don't use.
+  is missing, invisible (alpha 0.01 or less), smaller than
+  `minimumPopUpSide` on a side, or on a layer pop-ups don't use.
+  `minimumPopUpSide` is `CornerMarkGeometry.smallestMarkedSide`, the
+  smallest side the default focus marks fit on: two corners of inset 14,
+  arc radius 20 and leg 15, plus one 6.5 pt outline stroke between their
+  caps, 104.5 pt. A smaller pop-up is left alone as before pop-ups
+  floated: not admitted, not outlined, not focused on hover. That covers
+  helpers (Chrome and Word keep a 52x20 one on screen) and tiny call
+  widgets (Granola's 42x70 "Nub"). Standard windows have no such floor.
 
 Layers (`popUpLayers`): a regular app's pop-up may sit on layer 0, the
 floating layer 3 (a palette while its app is active) or the modal panel
@@ -1001,7 +1007,7 @@ Spotlight and capture overlays, which sit higher, stay out.
 
 The walk (`AccessibilityManager.getAllWindows`) asks regular apps as
 before, and an app that is not regular only when the window list shows it
-owning a visible layer-0 window at least 40 pt on a side
+owning a visible layer-0 window at least `minimumPopUpSide` on a side
 (`isWalkedOtherApp`). Most menu bar apps own none, so the walk asks them
 nothing. A pop-up is matched by its own id, claimed before the position
 fallback, like a Quick Look panel. Its kind goes on
@@ -1013,6 +1019,14 @@ As a floater a pop-up:
   (`FloatingAdmissionPolicy` reason `.popUp`), and no rule tiles it,
   title tile rules included. Startup and Retile All keep it floating;
 - stays in front of the tiles like any floater (raise-behind, stand-ins);
+- gets its marks drawn on it, not under it. Every mark panel (the focus
+  border, the red flash, the floater outline, the Hypr-key brackets) takes
+  its level from the marked window's live CG layer (`ChromeLevel`): the
+  floating level for a window on layer 0 or 3, as always, and one level
+  above the window for a modal dialog on layer 8, so 9. Nothing goes
+  higher, so menus, the Dock and the menu bar stay on top. The layer is
+  read on each show and outline refresh, so a dialog that drops to layer
+  0 when its app deactivates takes its marks back down;
 - is left alone by hover, like a #114 pop-up (`MouseTrackingManager`'s
   `isPopupWindow`), but is not put in `popupWindowIDs`, which would also
   keep it out of the keep-in-front logic;

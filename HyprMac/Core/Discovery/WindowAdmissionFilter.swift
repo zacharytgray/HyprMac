@@ -20,9 +20,10 @@ import ApplicationServices
 /// - not a subrole that is decoration, not a window (`deniedSubroles`);
 /// - backed by its own CG window, found through `_AXUIElementGetWindow`
 ///   and never by position, that is visible (alpha above 0.01) and at
-///   least `minimumPopUpSide` on each side. Chrome and Word keep a 52x20
-///   "Window" dialog on screen, and TextEdit a display-sized `AXUnknown`
-///   one; neither is anything a person sees;
+///   least `minimumPopUpSide` on each side, the smallest window the focus
+///   marks fit on. Chrome and Word keep a 52x20 "Window" dialog on screen,
+///   and TextEdit a display-sized `AXUnknown` one; neither is anything a
+///   person sees. Granola's 42x70 call widget is too small to mark;
 /// - on a layer a pop-up uses (`popUpLayers`): the normal layer for anyone;
 ///   the floating layer (a palette while its app is active) and the modal
 ///   panel layer (a modal dialog while its app is active) only for a
@@ -78,9 +79,12 @@ enum WindowAdmissionFilter {
     /// button decoration.
     static let deniedSubroles: Set<String> = ["AXUnknown", "AXSiriUIAffordance"]
 
-    /// A pop-up smaller than this on either side is a helper, not a window:
-    /// Chrome and Word each keep a 52x20 one on screen.
-    static let minimumPopUpSide: CGFloat = 40
+    /// A pop-up smaller than this on either side is left alone, as before
+    /// pop-ups floated: too small for the focus marks to draw
+    /// (`CornerMarkGeometry.smallestMarkedSide`, 104.5 pt). That keeps out
+    /// helpers like the 52x20 one Chrome and Word each keep on screen, and
+    /// tiny call widgets like Granola's 42x70 "Nub".
+    static let minimumPopUpSide: CGFloat = CornerMarkGeometry.smallestMarkedSide
 
     /// Layers a pop-up can be admitted from. Only a regular app's dialogs
     /// and palettes sit above the normal layer while their app is active.

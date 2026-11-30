@@ -105,7 +105,67 @@ final class PopUpAdmissionTests: XCTestCase {
         // Chrome's and Word's 52x20 'Window'
         XCTAssertEqual(classify(subrole: "AXDialog", cg: cg(0, width: 52, height: 20)), .dropped(.tooSmall))
         XCTAssertEqual(classify(subrole: "AXDialog", cg: cg(0, width: 0, height: 0)), .dropped(.tooSmall))
-        XCTAssertEqual(classify(subrole: "AXDialog", cg: cg(0, width: 40, height: 40)), .popUp, "the floor itself")
+    }
+
+    // MARK: - too small for the focus marks
+
+    func testTheCutoffIsTheSmallestSideTheDefaultMarksFitOn() {
+        // two corners of inset + arc radius + leg, and one outline stroke
+        // between their round caps
+        let reach = CornerMarkGeometry.focusMarkInset + UserConfigDefaults.focusBracketRadius
+            + UserConfigDefaults.focusBracketLength
+        let gap = UserConfigDefaults.focusBracketThickness + 2
+        XCTAssertEqual(Filter.minimumPopUpSide, 2 * reach + gap)
+        XCTAssertEqual(Filter.minimumPopUpSide, 104.5)
+    }
+
+    func testAPopUpJustBelowTheCutoffOnEitherAxisIsLeftAlone() {
+        let side = Filter.minimumPopUpSide
+        let below = side.nextDown
+        for (w, h) in [(below, 400), (400, below), (below, below)] as [(CGFloat, CGFloat)] {
+            XCTAssertEqual(classify(subrole: "AXDialog", cg: cg(0, width: w, height: h)), .dropped(.tooSmall),
+                           "\(w)x\(h)")
+            XCTAssertEqual(classify(subrole: "AXDialog", modal: true, cg: cg(8, width: w, height: h)),
+                           .dropped(.tooSmall), "modal \(w)x\(h)")
+            XCTAssertEqual(classify(subrole: "AXFloatingWindow", cg: cg(3, width: w, height: h)),
+                           .dropped(.tooSmall), "palette \(w)x\(h)")
+        }
+    }
+
+    func testAPopUpAtOrAboveTheCutoffOnBothAxesIsAdmitted() {
+        let side = Filter.minimumPopUpSide
+        for (w, h) in [(side, side), (side, 400), (400, side), (side.nextUp, side.nextUp)] as [(CGFloat, CGFloat)] {
+            XCTAssertEqual(classify(subrole: "AXDialog", cg: cg(0, width: w, height: h)), .popUp, "\(w)x\(h)")
+            XCTAssertEqual(classify(subrole: "AXDialog", modal: true, cg: cg(8, width: w, height: h)), .popUp,
+                           "modal \(w)x\(h)")
+        }
+    }
+
+    // Granola's meeting widget: a non-modal AXDialog, pref 42x70
+    func testGranolasNubIsLeftAloneAsBeforePopUpsFloated() {
+        XCTAssertEqual(classify(subrole: "AXDialog", cg: cg(0, width: 42, height: 70)), .dropped(.tooSmall))
+    }
+
+    func testTheCutoffIsForPopUpsOnlyAndStandardWindowsTileAtAnySize() {
+        XCTAssertEqual(classify(subrole: "AXStandardWindow", cg: cg(0, width: 42, height: 70)), .standard)
+        XCTAssertEqual(classify(subrole: nil, cg: cg(0, width: 42, height: 70)), .standard)
+        XCTAssertEqual(classify(subrole: "AXStandardWindow", regular: false, cg: cg(0, width: 42, height: 70)),
+                       .dropped(.tooSmall), "an app that is not regular only has pop-ups")
+    }
+
+    func testTheMarksDoNotMeetAtTheCutoffAndDoBelowIt() {
+        let thickness = UserConfigDefaults.focusBracketThickness
+        let outline = CornerMarkGeometry.outlineWidth(thickness)
+        func gap(_ side: CGFloat) -> CGFloat {
+            let paths = CornerMarkGeometry.paths(
+                in: CGRect(x: 0, y: 0, width: side, height: side), inset: CornerMarkGeometry.focusMarkInset,
+                radius: UserConfigDefaults.focusBracketRadius, legLength: UserConfigDefaults.focusBracketLength)
+            // TL and TR along x; the stroke reaches half the outline past each path
+            return paths[1].boundingBoxOfPath.minX - paths[0].boundingBoxOfPath.maxX - outline
+        }
+        XCTAssertEqual(gap(Filter.minimumPopUpSide), 0, accuracy: 0.001, "caps just apart at the cutoff")
+        XCTAssertLessThan(gap(Filter.minimumPopUpSide - 1), 0, "caps overlap below it")
+        XCTAssertLessThan(gap(70), 0, "Granola's 70 pt side")
     }
 
     // MARK: - the walk
@@ -123,6 +183,9 @@ final class PopUpAdmissionTests: XCTestCase {
         XCTAssertFalse(walked(.accessory, [cg(3), cg(8)]), "above the normal layer only")
         XCTAssertFalse(walked(.accessory, [cg(0, alpha: 0)]))
         XCTAssertFalse(walked(.accessory, [cg(0, width: 52, height: 20)]))
+        XCTAssertFalse(walked(.accessory, [cg(0, width: Filter.minimumPopUpSide.nextDown, height: 400)]),
+                       "same cutoff as admission")
+        XCTAssertTrue(walked(.accessory, [cg(0, width: Filter.minimumPopUpSide, height: Filter.minimumPopUpSide)]))
         XCTAssertFalse(walked(.accessory, [cg(0)], pid: 1), "never HyprMac itself")
         XCTAssertFalse(walked(.accessory, [cg(0)], bundle: "com.apple.quicklook.QuickLookUIService"))
         XCTAssertFalse(walked(.regular, [cg(0)]), "regular apps go through isWalked")
