@@ -2,7 +2,7 @@
 // process without reordering its windows; `SLPSPostEventRecordTo`
 // synthesizes keyboard focus events. Same approach yabai and
 // AeroSpace use. `DeclaredSizeLimits.read` reads the size limits an app
-// declared to WindowServer, for logs only.
+// declared to WindowServer, for logs and to cap a borrowed min-size hint.
 
 import Cocoa
 
@@ -16,8 +16,9 @@ func SLPSPostEventRecordTo(_ psn: inout ProcessSerialNumber, _ bytes: inout UInt
 func GetProcessForPID(_ pid: pid_t, _ psn: inout ProcessSerialNumber) -> OSStatus
 
 /// The min, max and preferred frame sizes an app declared to WindowServer
-/// for one window. Title bar included. A hint for logs only: no fit check,
-/// layout or min-size memory reads it.
+/// for one window. Title bar included. A hint, not proof: logged, and its
+/// min only ever caps a hint a window borrows from another window of its
+/// app (`MinSizeMemory.declaredMinimum`). It never raises a bound.
 ///
 /// No limit reads as 0x0 or 1x1 for min and 100000 or infinity for max. A
 /// window that cannot resize reads all zeros.

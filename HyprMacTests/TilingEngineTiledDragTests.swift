@@ -108,6 +108,53 @@ final class TilingEngineTiledDragTests: XCTestCase {
                                                   screen: fixture.screen) === candidate)
     }
 
+    /// Zed's Open panel refused 829 pt, the main window borrowed it, and a
+    /// drag of the border could not make the main window narrower. A drag is
+    /// the user asking, so another window's floor is set aside.
+    func testAResizeDragSetsABorrowedAppHintAside() throws {
+        let fixture = try makeFixture()
+        let tree = try XCTUnwrap(fixture.engine.existingTree(forWorkspace: 1, screen: fixture.screen))
+        let main = try XCTUnwrap(tree.allWindows.first { $0.windowID == 1 })
+        main.bundleID = "dev.zed.Zed"
+        let rect = fixture.engine.displayManager.cgRect(for: fixture.screen)
+        let floor = (rect.width * 0.7).rounded()
+
+        // another zed window refuses most of the screen on ws2
+        let other = makeWindow(id: 4)
+        other.bundleID = "dev.zed.Zed"
+        let tenant = makeWindow(id: 5)
+        fixture.trace.frames[4] = rect
+        fixture.trace.frames[5] = rect
+        fixture.trace.sizeFloors[4] = CGSize(width: floor, height: 0)
+        // readback only calls a refusal settled once time passes
+        fixture.trace.advancesClock = true
+        fixture.engine.tileWindows([tenant], onWorkspace: 2, screen: fixture.screen)
+        fixture.engine.tileWindows([tenant, other], onWorkspace: 2, screen: fixture.screen)
+        fixture.engine.primeMinimumSizes([main])
+        XCTAssertEqual(fixture.engine.knownMinimumSizes[1]?.provenance, .appHint,
+                       "the main window borrowed its sibling's floor")
+        XCTAssertEqual(fixture.engine.knownMinimumSizes[1]?.size.width, floor)
+
+        let snapshot = try capture(fixture)
+        let original = try XCTUnwrap(fixture.trace.frames[1])
+        XCTAssertLessThan(original.width, floor)
+        fixture.trace.frames[1]?.size.width -= 100
+
+        let outcome = fixture.engine.dropTiledDrag(
+            snapshot, mode: nil, currentLocation: { (1, fixture.screen, []) })
+
+        guard case let .committed(_, actualFrames, _) = outcome else {
+            return XCTFail("a borrowed hint must not refuse the user's resize, got \(outcome)")
+        }
+        let took = try XCTUnwrap(actualFrames[1]).width
+        XCTAssertEqual(took, original.width - 100, accuracy: 1)
+        // the borrowed entry comes down to what the window took, so the
+        // next pass does not pull the tile back out to the sibling's floor
+        let entry = try XCTUnwrap(fixture.engine.knownMinimumSizes[1])
+        XCTAssertEqual(entry.provenance, .appHint)
+        XCTAssertEqual(entry.size.width, took, accuracy: 1)
+    }
+
     func testOffMonitorReleaseRestoresWithoutReplacingSourceTree() throws {
         let fixture = try makeFixture()
         let snapshot = try capture(fixture)

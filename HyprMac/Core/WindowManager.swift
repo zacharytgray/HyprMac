@@ -273,6 +273,7 @@ class WindowManager {
         self.workspaceManager.onRevealDeferred = { [weak self] in self?.pollingScheduler.schedule(after: 0.3, trigger: .reveal) }
         self.tilingEngine = TilingEngine(displayManager: displayManager)
         self.tilingEngine.keepFixedSizeHints(in: .shared)
+        self.tilingEngine.declaredMinimum = { DeclaredSizeLimits.read($0)?.min }
         self.discovery = WindowDiscoveryService(
             stateCache: stateCache,
             accessibility: accessibility,
