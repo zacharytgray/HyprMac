@@ -140,21 +140,26 @@ final class UniversalControlHoldTests: XCTestCase {
 
     func testAClickHereIsLeftToLand() {
         XCTAssertEqual(UniversalControlHold.followUp(byClick: true, pressedSince: false, buttonDown: false,
-                                                     deferred: 13, recorded: 13), .leaveToClick)
+                                                     deferred: 13, keyboardActionJustRan: false), .leaveToClick)
         // the press reached HyprMac after the hand-back
         XCTAssertEqual(UniversalControlHold.followUp(byClick: false, pressedSince: true, buttonDown: false,
-                                                     deferred: 13, recorded: 13), .leaveToClick)
+                                                     deferred: 13, keyboardActionJustRan: false), .leaveToClick)
         XCTAssertEqual(UniversalControlHold.followUp(byClick: false, pressedSince: false, buttonDown: true,
-                                                     deferred: nil, recorded: 13), .leaveToClick)
+                                                     deferred: nil, keyboardActionJustRan: false), .leaveToClick)
     }
 
     func testNoClickFrontsTheDeferredPick() {
         XCTAssertEqual(UniversalControlHold.followUp(byClick: false, pressedSince: false, buttonDown: false,
-                                                     deferred: 13, recorded: 13), .frontDeferred)
+                                                     deferred: 13, keyboardActionJustRan: false), .frontDeferred)
         XCTAssertEqual(UniversalControlHold.followUp(byClick: false, pressedSince: false, buttonDown: false,
-                                                     deferred: nil, recorded: 13), .refocus)
+                                                     deferred: nil, keyboardActionJustRan: false), .refocus)
+        // a keyboard action in the moment since keeps its pick
         XCTAssertEqual(UniversalControlHold.followUp(byClick: false, pressedSince: false, buttonDown: false,
-                                                     deferred: 13, recorded: 11), .keepNewFocus)
+                                                     deferred: 13, keyboardActionJustRan: true), .keepKeyboardPick)
+        // the pointer kept moving and hover already fronted its window: no second focus
+        XCTAssertEqual(UniversalControlHold.followUp(byClick: false, pressedSince: false, buttonDown: false,
+                                                     deferred: 13, keyboardActionJustRan: false,
+                                                     hoverFrontedSince: true), .hoverTookOver)
     }
 
     // MARK: the tracker

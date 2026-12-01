@@ -115,19 +115,25 @@ struct UniversalControlHold {
         case leaveToClick
         /// nothing waited: refocus under the pointer as after any activation
         case refocus
-        /// front the window under the pointer, which hover already recorded
+        /// front the window under the pointer, even though hover already
+        /// recorded it. the app Universal Control fronts on its way out may
+        /// have taken the record meanwhile
         case frontDeferred
-        /// a keyboard action moved focus since; that pick stands
-        case keepNewFocus
+        /// a keyboard action just moved focus; that pick stands
+        case keepKeyboardPick
+        /// the pointer moved and hover fronted a window itself since
+        case hoverTookOver
     }
 
     /// What follows a hand-back, decided a moment after it so a press that
     /// arrives second still counts.
     static func followUp(byClick: Bool, pressedSince: Bool, buttonDown: Bool,
-                         deferred: CGWindowID?, recorded: CGWindowID) -> FollowUp {
+                         deferred: CGWindowID?, keyboardActionJustRan: Bool,
+                         hoverFrontedSince: Bool = false) -> FollowUp {
         if byClick || pressedSince || buttonDown { return .leaveToClick }
-        guard let deferred else { return .refocus }
-        return recorded == deferred ? .frontDeferred : .keepNewFocus
+        if keyboardActionJustRan { return .keepKeyboardPick }
+        if hoverFrontedSince { return .hoverTookOver }
+        return deferred == nil ? .refocus : .frontDeferred
     }
 
     /// A local press at or after `time`. The press and Universal Control's

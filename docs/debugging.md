@@ -2297,8 +2297,11 @@ anything in a run, Universal Control being the front app stands in for bit
   make it look ready for keys that go to the other device;
 - the user's click here hands the keyboard back and lands as usual, with no
   synthetic click from HyprMac on top of it;
-- a hand-back with no click here (a disconnect) fronts the window hover
-  picked, 0.15 s later, if focus has not moved since.
+- a hand-back with no click here (a disconnect) fronts the window under
+  the pointer 0.15 s later, unless a keyboard action ran in that moment or
+  hover fronted a window itself since.
+  Universal Control fronts the app it took the keys from on its way out,
+  and that activation can pull the record away first.
 
 Log lines, `.notice`, `[focus]`:
 
@@ -2332,6 +2335,15 @@ Universal Control's; empty puts its own back). Then drive the test key with
 stand-in = <id>` and `debug: Universal Control input state read from <key>`.
 The stand-in proves HyprMac's side only; Universal Control's keyboard filter
 needs an iPad.
+
+Checked on the hub (macOS 15.8, 2026-11-30) with a windowless stand-in app
+as the front app and the test key driven by `notifyutil`: with the key at
+`0x1`, hover moved the dim from tile A to tile B and the stand-in stayed
+front. A title-bar click on B with the key going to `0` fronted B through
+the click alone, with no HyprMac focus after it. The key going to `0` with
+no click fronted the tile under the pointer 0.22 s later. A `0x2` visit
+held nothing. With only the front app as the signal, a stand-in handing the
+front back with no click left B front once.
 
 `focusWithoutRaise(<id>) activate dropped` at `.debug` is not this. It shows
 after nearly every hover focus to an inactive app: about 2,000 times in

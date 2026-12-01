@@ -207,6 +207,8 @@ class WindowManager {
     private var universalControl = UniversalControlHold()
     // its notify key; NOTIFY_TOKEN_INVALID when not registered
     private var universalControlToken: Int32 = NOTIFY_TOKEN_INVALID
+    // last hover focus that fronted its window, system uptime
+    private var lastHoverFrontAt: TimeInterval = 0
     #if DEBUG
     private var debugUniversalControlObserver: NSObjectProtocol?
     #endif
@@ -1894,6 +1896,7 @@ class WindowManager {
         }
 
         suppressions.suppress(.activationSwitch, for: SuppressionDelay.activationSwitch)
+        lastHoverFrontAt = ProcessInfo.processInfo.systemUptime
         tiledFocusRouter.focus(window, reason: "ffm", fallback: .activateAndClick)
         updateFocusBorder(for: window)
     }
@@ -4257,7 +4260,8 @@ class WindowManager {
                 let next = UniversalControlHold.followUp(
                     byClick: byClick, pressedSince: self.universalControl.pressed(since: handedAt - 0.5),
                     buttonDown: self.mouseButtonDown, deferred: deferred,
-                    recorded: self.focusController.lastFocusedID)
+                    keyboardActionJustRan: self.suppressions.isSuppressed(.mouseFocus),
+                    hoverFrontedSince: self.lastHoverFrontAt >= handedAt)
                 switch next {
                 case .leaveToClick:
                     hyprLog(.notice, .focus, "Universal Control: a click here took the keyboard; it lands as usual")
@@ -4267,7 +4271,7 @@ class WindowManager {
                     hyprLog(.notice, .focus, "Universal Control: no click; fronting the window under the pointer "
                             + "(hover picked \(deferred ?? 0))")
                     self.mouseTracker.refocusUnderCursor(evenIfRecorded: true)
-                case .keepNewFocus:
+                case .keepKeyboardPick, .hoverTookOver:
                     break
                 }
             }
