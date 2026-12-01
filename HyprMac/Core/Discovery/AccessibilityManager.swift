@@ -357,6 +357,20 @@ class AccessibilityManager {
         stallBackoff.noteSuccess(pid)
     }
 
+    /// The window server shows `ids` of `pid` that discovery does not know.
+    /// A stalled app is asked on the next walk for each window it had not
+    /// shown before (`StallBackoff.noteUnknownWindows`).
+    /// - Returns: the windows that earned the ask, empty for none.
+    func noteUnknownWindows(_ ids: [CGWindowID], of pid: pid_t) -> [CGWindowID] {
+        guard stallBackoff.isStalled(pid) else { return [] }
+        return stallBackoff.noteUnknownWindows(ids, of: pid, now: now())
+    }
+
+    /// Whether the walk has `pid` on record as stalled, backing off or due.
+    func isStalled(pid: pid_t) -> Bool {
+        stallBackoff.isStalled(pid)
+    }
+
     /// Whether the walk is backing off from `pid`: its window list timed
     /// out and is not asked again yet. A read of it now would time out
     /// too, so callers that keep a budget of asks skip it without spending
@@ -492,8 +506,9 @@ class AccessibilityManager {
         // one stalled app whose backoff is up is asked per walk, so a walk
         // pays one timeout however many apps are stalled. the one asked
         // longest ago goes, so an app that always stalls can't starve one
-        // that recovered
-        let probe = stallBackoff.probeTarget(among: apps.map(\.processIdentifier), now: walkStarted)
+        // that recovered. stalled apps showing a new window go first, up
+        // to two, backoff or not
+        let probes = stallBackoff.probeTargets(among: apps.map(\.processIdentifier), now: walkStarted)
 
         // quick look panel ids seen this pass, so a panel that went away
         // logs again the next time it opens
@@ -512,8 +527,7 @@ class AccessibilityManager {
             // a stalled app is not asked until its backoff is up, and only
             // one of them per walk; its windows stay held meanwhile
             let appStarted = now()
-            if stallBackoff.isBackingOff(pid, now: appStarted)
-                || (stallBackoff.isDue(pid, now: appStarted) && pid != probe) {
+            if stallBackoff.isStalled(pid) && !probes.contains(pid) {
                 unreadable.formUnion(visible.map(\.windowID))
                 skipped.append(bundle)
                 continue
@@ -527,7 +541,7 @@ class AccessibilityManager {
                 overBudgetBundles.append(bundle)
                 continue
             }
-            if pid == probe { stallBackoff.noteProbe(pid, now: appStarted) }
+            if probes.contains(pid) { stallBackoff.noteProbe(pid, now: appStarted) }
             defer { pacing.noteCost(pid, now().timeIntervalSince(appStarted)) }
 
             let appRef = AXUIElementCreateApplication(pid)
@@ -1018,17 +1032,40 @@ class AccessibilityManager {
 /// place until it answers, and a window it opens meanwhile is discovered
 /// when it does. One due app is asked per walk, the one asked longest ago,
 /// and the caller polls when the next one comes due.
+///
+/// A stalled app the window server shows with a new window is asked on
+/// the next walk, backoff or not, ahead of stalled apps with nothing new.
+/// Find My timed out while launching and its window sat on screen 300 ms
+/// waiting out the backoff while Word took the walk's one probe. Each new
+/// window earns one early ask, and an early ask that fails leaves the
+/// backoff where it was, so an app napping behind a window it already
+/// showed is asked no more often than before.
 struct StallBackoff {
     var initial: TimeInterval = 0.5
     var cap: TimeInterval = 8
     /// how soon to poll again when an app is due but another was asked
     static let dueRetry: TimeInterval = 1.0
+    /// how soon to poll again when an app with a new window was not asked
+    static let newWindowRetry: TimeInterval = 0.1
+    /// Stalled apps with a new window asked in one walk. Each costs at
+    /// most one 0.25 s timeout, so two fit the walk's 0.5 s budget
+    /// (`WalkPacing`); past it the budget holds the rest for the next walk
+    static let maxNewWindowProbes = 2
     private var until: [pid_t: Date] = [:]
     private var interval: [pid_t: TimeInterval] = [:]
     private var lastProbe: [pid_t: Date] = [:]
+    /// apps owed an early ask for a new window, and since when
+    private var newWindowAsk: [pid_t: Date] = [:]
+    /// unknown on-screen windows each stalled app was noted with
+    private var newWindows: [pid_t: Set<CGWindowID>] = [:]
+    /// the backoff an early ask cut short, restored if the ask fails
+    private var earlyAsk: [pid_t: Date] = [:]
 
     /// pids with a backoff on record, up or not
     var stalledPIDs: Set<pid_t> { Set(until.keys) }
+
+    /// the app has a backoff on record, up or not
+    func isStalled(_ pid: pid_t) -> Bool { until[pid] != nil }
 
     /// the app is not to be asked yet
     func isBackingOff(_ pid: pid_t, now: Date) -> Bool {
@@ -1054,8 +1091,40 @@ struct StallBackoff {
         }
     }
 
+    /// The stalled apps to ask this walk. Apps with a new window on screen
+    /// go first, up to `maxNewWindowProbes`: those owed an early ask, then
+    /// due ones with a window noted earlier. With none, the one due app
+    /// `probeTarget` picks.
+    func probeTargets(among pids: [pid_t], now: Date) -> Set<pid_t> {
+        let withNew = pids.filter {
+            newWindowAsk[$0] != nil || (isDue($0, now: now) && !(newWindows[$0]?.isEmpty ?? true))
+        }.sorted { a, b in
+            let sinceA = newWindowAsk[a] ?? until[a] ?? now
+            let sinceB = newWindowAsk[b] ?? until[b] ?? now
+            return (sinceA, a) < (sinceB, b)
+        }
+        if !withNew.isEmpty { return Set(withNew.prefix(Self.maxNewWindowProbes)) }
+        return probeTarget(among: pids, now: now).map { [$0] } ?? []
+    }
+
+    /// The window server shows `ids` of `pid`, windows discovery does not
+    /// know. A stalled app is owed one early ask for each window it had
+    /// not shown before.
+    /// - Returns: the windows that earned the ask, empty for none.
+    mutating func noteUnknownWindows(_ ids: [CGWindowID], of pid: pid_t, now: Date) -> [CGWindowID] {
+        guard until[pid] != nil else { return [] }
+        let fresh = Set(ids).subtracting(newWindows[pid] ?? [])
+        guard !fresh.isEmpty else { return [] }
+        newWindows[pid, default: []].formUnion(fresh)
+        if newWindowAsk[pid] == nil { newWindowAsk[pid] = now }
+        return fresh.sorted()
+    }
+
     mutating func noteProbe(_ pid: pid_t, now: Date) {
         lastProbe[pid] = now
+        if newWindowAsk.removeValue(forKey: pid) != nil, let until = until[pid], until > now {
+            earlyAsk[pid] = until
+        }
     }
 
     /// How long until the walk should ask a stalled app again: the next
@@ -1065,12 +1134,18 @@ struct StallBackoff {
         guard !until.isEmpty else { return nil }
         let ahead = until.values.filter { $0 > now }.map { $0.timeIntervalSince(now) }.min()
         let due = until.values.contains { $0 <= now } ? Self.dueRetry : nil
-        return [ahead, due].compactMap { $0 }.min().map { max(0.05, $0) }
+        let owed = newWindowAsk.isEmpty ? nil : Self.newWindowRetry
+        return [ahead, due, owed].compactMap { $0 }.min().map { max(0.05, $0) }
     }
 
     /// - Returns: how long the app is skipped from now.
     @discardableResult
     mutating func noteFailure(_ pid: pid_t, now: Date) -> TimeInterval {
+        // an early ask failed: the backoff it cut short stands
+        if let cut = earlyAsk.removeValue(forKey: pid), cut > now {
+            until[pid] = cut
+            return cut.timeIntervalSince(now)
+        }
         let next = min((interval[pid] ?? initial / 2) * 2, cap)
         interval[pid] = next
         until[pid] = now.addingTimeInterval(next)
@@ -1084,13 +1159,20 @@ struct StallBackoff {
     /// up to eight seconds later.
     /// - Returns: how long the app is skipped from now, or nil for no backoff.
     mutating func noteListReadFailure(_ pid: pid_t, error: AXError, now: Date) -> TimeInterval? {
-        error == .cannotComplete ? noteFailure(pid, now: now) : nil
+        guard error == .cannotComplete else {
+            earlyAsk.removeValue(forKey: pid)
+            return nil
+        }
+        return noteFailure(pid, now: now)
     }
 
     mutating func noteSuccess(_ pid: pid_t) {
         until.removeValue(forKey: pid)
         interval.removeValue(forKey: pid)
         lastProbe.removeValue(forKey: pid)
+        newWindowAsk.removeValue(forKey: pid)
+        newWindows.removeValue(forKey: pid)
+        earlyAsk.removeValue(forKey: pid)
     }
 
     /// Drop the record of apps no longer running.
@@ -1098,6 +1180,9 @@ struct StallBackoff {
         until = until.filter { running.contains($0.key) }
         interval = interval.filter { running.contains($0.key) }
         lastProbe = lastProbe.filter { running.contains($0.key) }
+        newWindowAsk = newWindowAsk.filter { running.contains($0.key) }
+        newWindows = newWindows.filter { running.contains($0.key) }
+        earlyAsk = earlyAsk.filter { running.contains($0.key) }
     }
 }
 
