@@ -3767,9 +3767,7 @@ class WindowManager {
                                           fire: PollingScheduler.Fire?) {
         let now = CFAbsoluteTimeGetCurrent()
         let stack = WindowStacking.onScreen() ?? []
-        let unknown = DiscoveryFollowUp.unknownOnScreen(
-            stack, known: stateCache.knownWindowIDs, hidden: stateCache.hiddenWindowIDs,
-            filtered: accessibility.filteredWindowIDs, ownPID: getpid())
+        let unknown = unknownOnScreen(stack)
         var admitted: [pid_t: [CGWindowID]] = [:]
         for w in changes.newWindows + changes.returned { admitted[w.ownerPID, default: []].append(w.windowID) }
         let trigger = "(" + (fire?.summary ?? "direct") + ")"
@@ -3871,8 +3869,7 @@ class WindowManager {
     /// described, so a quiet desktop costs one ids-only read.
     private func checkWindowListForUnseen() {
         guard isRunning, let listed = WindowStacking.onScreenIDs() else { return }
-        let skip = stateCache.knownWindowIDs.union(stateCache.hiddenWindowIDs)
-            .union(accessibility.filteredWindowIDs)
+        let skip = DiscoveryFollowUp.heldIDs(stateCache, filtered: accessibility.filteredWindowIDs)
         let found = unseenWindowWatch.listTick(
             listed: listed, skip: skip, describe: WindowStacking.describe,
             isRegular: { NSRunningApplication(processIdentifier: $0)?.activationPolicy == .regular },
@@ -3881,10 +3878,11 @@ class WindowManager {
         pollForUnseen(found, via: "window list", after: 0.05)
     }
 
+    /// A closed window back on screen under its old id counts as unknown
+    /// (`DiscoveryFollowUp.heldIDs`).
     private func unknownOnScreen(_ windows: [StackedWindow]) -> [pid_t: [CGWindowID]] {
-        DiscoveryFollowUp.unknownOnScreen(
-            windows, known: stateCache.knownWindowIDs, hidden: stateCache.hiddenWindowIDs,
-            filtered: accessibility.filteredWindowIDs, ownPID: getpid())
+        DiscoveryFollowUp.unknownOnScreen(windows, cache: stateCache,
+                                          filtered: accessibility.filteredWindowIDs, ownPID: getpid())
     }
 
     /// One prompt poll for unknown on-screen windows no poll has seen yet.

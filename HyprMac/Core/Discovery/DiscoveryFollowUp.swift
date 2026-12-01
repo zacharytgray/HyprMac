@@ -66,7 +66,8 @@ struct DiscoveryFollowUp {
     private(set) var lastEvent: [pid_t: (kind: String, at: TimeInterval)] = [:]
     private(set) var lastCreate: [pid_t: TimeInterval] = [:]
 
-    /// Unknown on-screen layer-0 windows by app. `filtered` are the windows
+    /// Unknown on-screen layer-0 windows by app. `hidden` is the hidden
+    /// windows to leave alone (`heldIDs`). `filtered` are the windows
     /// the last walk read and its filter kept out: a browser's dropdown or
     /// hover card is listed by AX and answered for, so it is not a window a
     /// later poll could still admit. Every one of them used to cost its
@@ -82,6 +83,23 @@ struct DiscoveryFollowUp {
             result[w.ownerPID, default: []].append(w.windowID)
         }
         return result
+    }
+
+    /// The ids an unseen-window check leaves alone: known windows, hidden
+    /// ones that keep a slot (minimized, Cmd-H'd, on another Space) and
+    /// what the last walk filtered out. A closed window is hidden with no
+    /// slot, so its id back on screen is a reopen to poll for.
+    /// BetterTouchTool reuses its settings window's id, and that window sat
+    /// under the pointer unmanaged until the reconcile.
+    static func heldIDs(_ cache: WindowStateCache, filtered: Set<CGWindowID>) -> Set<CGWindowID> {
+        cache.knownWindowIDs.union(cache.reservedHiddenWindowIDs).union(filtered)
+    }
+
+    /// `unknownOnScreen` against what `cache` holds (`heldIDs`).
+    static func unknownOnScreen(_ windows: [StackedWindow], cache: WindowStateCache,
+                                filtered: Set<CGWindowID>, ownPID: pid_t) -> [pid_t: [CGWindowID]] {
+        unknownOnScreen(windows, known: cache.knownWindowIDs, hidden: cache.reservedHiddenWindowIDs,
+                        filtered: filtered, ownPID: ownPID)
     }
 
     mutating func noteEvent(_ kind: String, pid: pid_t, now: TimeInterval) {
@@ -203,7 +221,7 @@ struct UnseenWindowWatch {
     static let notReadyLooks = 6
 
     enum Verdict: Equatable {
-        /// an ordinary window of a regular app: worth a poll
+        /// an ordinary window the walk would read: worth a poll
         case candidate
         /// never one: another layer, or our own
         case rejected
@@ -225,7 +243,8 @@ struct UnseenWindowWatch {
     }
 
     /// One tick. `listed` is the on-screen ids, `skip` the ids discovery
-    /// already holds (known, hidden, filtered by the last walk). Returns
+    /// already holds (known, hidden with a slot, filtered by the last
+    /// walk). Returns
     /// the windows worth a poll, by app. `describe` runs only when an id is
     /// neither skipped nor settled, which is rare between window changes.
     mutating func listTick(listed: [CGWindowID], skip: Set<CGWindowID>,
@@ -264,14 +283,20 @@ struct UnseenWindowWatch {
     }
 
     /// What a window the tick has not settled is. The same size and
-    /// visibility bar as `DiscoveryFollowUp.unknownOnScreen`. An app can
-    /// turn regular as it shows its first window, so that is not final.
+    /// visibility bar as `DiscoveryFollowUp.unknownOnScreen`. A window of
+    /// an app that is not regular counts once it is big enough for the walk
+    /// to ask that app (`AccessibilityManager.isWalkedOtherApp`):
+    /// BetterTouchTool shows its settings while still an accessory app.
+    /// An app can turn regular as it shows its first window, so a smaller
+    /// one is not final.
     static func verdict(_ window: StackedWindow, isRegular: (pid_t) -> Bool, ownPID: pid_t) -> Verdict {
         guard window.layer == 0, window.ownerPID != ownPID else { return .rejected }
         let side = DiscoveryFollowUp.minimumSide
         guard window.alpha > 0.01, let bounds = window.bounds,
-              bounds.width >= side, bounds.height >= side,
-              isRegular(window.ownerPID) else { return .notReady }
+              bounds.width >= side, bounds.height >= side else { return .notReady }
+        let walkedAnyway = bounds.width >= WindowAdmissionFilter.minimumPopUpSide
+            && bounds.height >= WindowAdmissionFilter.minimumPopUpSide
+        guard walkedAnyway || isRegular(window.ownerPID) else { return .notReady }
         return .candidate
     }
 }

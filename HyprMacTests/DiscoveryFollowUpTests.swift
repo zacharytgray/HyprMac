@@ -226,7 +226,8 @@ final class DiscoveryFollowUpTests: XCTestCase {
     func testTheListTickAsksForANewLayerZeroWindowOfARegularApp() {
         var watch = UnseenWindowWatch()
         var described: [[CGWindowID]] = []
-        let server = [win(1), win(2), win(3, layer: 3), win(4, pid: 77)]
+        // 4: an app not regular yet, its window too small for the walk to ask it
+        let server = [win(1), win(2), win(3, layer: 3), win(4, pid: 77, size: 80)]
         func tick() -> [pid_t: [CGWindowID]] {
             watch.listTick(listed: server.map(\.windowID), skip: [1],
                            describe: { ids in described.append(ids); return server.filter { ids.contains($0.windowID) } },
@@ -276,8 +277,71 @@ final class DiscoveryFollowUpTests: XCTestCase {
     func testTheListTickNeverAsksForOwnOrOtherLayerWindows() {
         XCTAssertEqual(UnseenWindowWatch.verdict(win(1, layer: 8), isRegular: { _ in true }, ownPID: 2), .rejected)
         XCTAssertEqual(UnseenWindowWatch.verdict(win(1, pid: 2), isRegular: { _ in true }, ownPID: 2), .rejected)
-        XCTAssertEqual(UnseenWindowWatch.verdict(win(1), isRegular: { _ in false }, ownPID: 2), .notReady)
+        XCTAssertEqual(UnseenWindowWatch.verdict(win(1, size: 80), isRegular: { _ in false }, ownPID: 2), .notReady)
         XCTAssertEqual(UnseenWindowWatch.verdict(win(1), isRegular: { _ in true }, ownPID: 2), .candidate)
+    }
+
+    // BetterTouchTool shows its settings while still an accessory app; the
+    // walk asks such an app once it owns a window this big
+    func testTheListTickAsksForAnAccessoryAppsWindowTheWalkWouldRead() {
+        XCTAssertEqual(UnseenWindowWatch.verdict(win(1), isRegular: { _ in false }, ownPID: 2), .candidate)
+        let side = WindowAdmissionFilter.minimumPopUpSide
+        XCTAssertEqual(UnseenWindowWatch.verdict(win(1, size: side), isRegular: { _ in false }, ownPID: 2),
+                       .candidate)
+        XCTAssertEqual(UnseenWindowWatch.verdict(win(1, size: side - 1), isRegular: { _ in false }, ownPID: 2),
+                       .notReady)
+    }
+
+    // MARK: - a closed window reopened under its old id
+
+    private func cache(closed: Set<CGWindowID>, minimized: Set<CGWindowID>, known: Set<CGWindowID> = [])
+        -> WindowStateCache {
+        let c = WindowStateCache()
+        c.knownWindowIDs = known
+        c.hiddenWindowIDs = closed.union(minimized)
+        c.reservedHiddenWindowIDs = minimized
+        return c
+    }
+
+    // BetterTouchTool reuses its settings window's id: closed, then shown
+    // again, it sat under the pointer for 0.6 s while hover bailed
+    func testAClosedWindowBackOnScreenUnderItsOldIDIsUnknown() {
+        let c = cache(closed: [64810], minimized: [7], known: [1])
+        let unknown = DiscoveryFollowUp.unknownOnScreen([win(1), win(7), win(64810)], cache: c,
+                                                        filtered: [], ownPID: 2)
+        XCTAssertEqual(unknown, [pid: [64810]], "a minimized window keeps its slot and its own return path")
+        XCTAssertEqual(DiscoveryFollowUp.heldIDs(c, filtered: [5]), [1, 7, 5])
+    }
+
+    func testAReopenedIDAsksOnePromptPollFromHoverAndTheListTick() {
+        var follow = DiscoveryFollowUp()
+        var watch = UnseenWindowWatch()
+        let c = cache(closed: [], minimized: [], known: [])
+        // first shown: asked, polled and admitted
+        XCTAssertEqual(follow.ask(DiscoveryFollowUp.unknownOnScreen([win(64810)], cache: c, filtered: [], ownPID: 2),
+                                  reason: "window list", now: 0).map(\.windowIDs), [[64810]])
+        c.knownWindowIDs = [64810]
+        _ = follow.afterPoll(admitted: [pid: [64810]], unknown: [:], now: 0.1)
+        func tick(_ on: [StackedWindow]) -> [pid_t: [CGWindowID]] {
+            watch.listTick(listed: on.map(\.windowID), skip: DiscoveryFollowUp.heldIDs(c, filtered: []),
+                           describe: { ids in on.filter { ids.contains($0.windowID) } },
+                           isRegular: { _ in false }, ownPID: 2)
+        }
+        XCTAssertEqual(tick([win(64810)]), [:], "known")
+        // ordered out: a close, hidden with no slot, off the screen
+        c.knownWindowIDs = []
+        c.hiddenWindowIDs = [64810]
+        _ = follow.afterPoll(admitted: [:], unknown: [:], now: 1)
+        XCTAssertEqual(tick([]), [:])
+        // shown again under the same id
+        XCTAssertTrue(watch.hoverShouldLook(64810, now: 5))
+        let hover = follow.ask(DiscoveryFollowUp.unknownOnScreen([win(64810)], cache: c, filtered: [], ownPID: 2),
+                               reason: "hover", now: 5)
+        XCTAssertEqual(hover.map(\.windowIDs), [[64810]], "one prompt poll")
+        XCTAssertEqual(tick([win(64810)]), [pid: [64810]], "the tick finds it too")
+        XCTAssertTrue(follow.ask(DiscoveryFollowUp.unknownOnScreen([win(64810)], cache: c, filtered: [],
+                                                                   ownPID: 2), reason: "window list", now: 5.2).isEmpty,
+                      "already asked: no second poll")
     }
 
 }

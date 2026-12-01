@@ -1670,7 +1670,11 @@ settings). Two more sources catch those (`UnseenWindowWatch`). Hover asks
 when the window on top under the pointer is one discovery does not know, at
 most once a second per window. A tick every 0.5 s diffs the window server's
 on-screen ids against what discovery holds and asks for a new layer-0
-window of a regular app. Each window logs once, then the usual
+window of a regular app, or one at least 104.5 pt a side of any app (the
+walk asks an accessory app once it owns such a window). A closed window
+shown again under its old id counts as new for both: BetterTouchTool reuses
+its settings window's id. A minimized or Cmd-H'd window keeps its slot and
+its own return path. Each window logs once, then the usual
 `new-window watch` lines follow:
 
 ```
