@@ -1,82 +1,160 @@
-// Universal Control keeps this Mac's keyboard for a moment after the pointer
-// comes back from an iPad or another Mac. It takes the front when the
-// keyboard leaves, and about 1.1 s after the pointer returns it fronts the
-// app that had it before and lets the keys go. It does that only while it is
-// still frontmost. Any other front switch first makes it log "Skipping key
-// focus activation (no longer front-most)" and keep the keys until a real
-// click on this Mac. Hover focus switched the front within that second, so
-// keys and Hypr presses went nowhere until the next click.
+// Universal Control moves this Mac's keyboard to an iPad or another Mac when
+// the user clicks there, and makes itself the front app. The keyboard stays
+// there after the pointer comes back. It returns only with a real click on
+// this Mac: 53 of 53 hand-backs in a MacBook's log over 2026-11-29 and 30,
+// none on a timeout (one waited 55 s), a key press or a pointer move.
+// HyprMac's synthetic focus clicks (posted to the app's pid) never counted.
 //
-// So hover focus waits while Universal Control is frontmost, and focus goes to
-// the window under the pointer once it hands the keyboard back.
+// It publishes where the keyboard and pointer are on the notify key
+// `user.uid.<uid>.com.apple.universalcontrol.inputstate`: bit 0x1 is the
+// keyboard away, 0x2 the pointer away.
+//
+// While the keyboard is away, hover keeps the dim, border and focus record
+// on the window under the pointer, and leaves the front app alone: fronting
+// a window then only made it look ready for keys that went to the iPad. The
+// user's click hands the keyboard back and lands as usual. A hand-back with
+// no click here (a disconnect, an app taking the front) gets the deferred
+// front switch.
 
+import CoreGraphics
 import Foundation
 
-/// Pure bookkeeping for the hold. `WindowManager` feeds it app activations and
-/// local pointer moves; the mouse tracker asks `holds(at:)`.
+/// Pure bookkeeping for the hold. `WindowManager` feeds it the notify state,
+/// app activations, local pointer moves and presses, and asks `holdsKeyboard`
+/// before a hover focus fronts anything.
 struct UniversalControlHold {
     static let bundleID = "com.apple.universalcontrol"
-    /// longest hold after the pointer is back. it handed the keys back
-    /// 1.1 s after the return on a MacBook (2026-11-30); past this, hover
-    /// goes back to work rather than freeze
-    static let maxHold: TimeInterval = 3
+    static func inputStateName(uid: uid_t = getuid()) -> String {
+        "user.uid.\(uid).com.apple.universalcontrol.inputstate"
+    }
+    static let keyboardAway: UInt64 = 0x1
+    static let pointerAway: UInt64 = 0x2
 
-    enum Activation: Equatable {
-        /// not about Universal Control
+    enum Change: Equatable {
         case none
-        /// it took the front: the keyboard went to the other device
-        case tookFront
-        /// another app took the front from it. `pointerBackFor` is how long
-        /// the pointer had been back, nil when it never moved here
-        case handedBack(pointerBackFor: TimeInterval?)
+        /// the keyboard went to the other device
+        case tookKeyboard
+        /// the keyboard is back. `pointerBackFor` is how long the pointer had
+        /// been back, nil when it never came back first. `byClick` is a local
+        /// press since then: that click hands the keys back and lands on its
+        /// own. `deferred` is hover's pick whose front switch waited
+        case handedBack(pointerBackFor: TimeInterval?, byClick: Bool, deferred: CGWindowID?)
     }
 
     /// debug builds: another app plays Universal Control for live checks
     /// on a Mac with no iPad (`WindowManager`, debug notification)
     var standInBundleID: String?
 
+    /// last value of the notify key
+    private(set) var inputState: UInt64 = 0
+    /// the key has published a nonzero state this run, so it is live on this
+    /// macOS and decides alone. until then the front app stands in
+    private(set) var inputStateLive = false
+    /// Universal Control (or the stand-in) is the front app
     private(set) var frontmost = false
-    /// first local pointer move while it was frontmost
+    private(set) var tookAt: TimeInterval?
+    /// first local pointer move, or pointer bit cleared, while it holds the keys
     private(set) var pointerBackAt: TimeInterval?
-    private var expiryNoted = false
+    /// hover's latest pick while the keys were away
+    private(set) var deferredWindowID: CGWindowID?
+    private var lastPressAt: TimeInterval?
 
-    mutating func activated(bundleID: String?, at now: TimeInterval) -> Activation {
-        if bundleID == Self.bundleID || (bundleID != nil && bundleID == standInBundleID) {
-            let took = !frontmost
-            frontmost = true
-            pointerBackAt = nil
-            expiryNoted = false
-            return took ? .tookFront : .none
+    /// The keyboard is on the other device.
+    var holdsKeyboard: Bool {
+        inputStateLive ? inputState & Self.keyboardAway != 0 : frontmost
+    }
+
+    mutating func inputStateChanged(_ state: UInt64, at now: TimeInterval) -> Change {
+        let held = holdsKeyboard
+        inputState = state
+        if state != 0 { inputStateLive = true }
+        if holdsKeyboard, state & Self.pointerAway == 0, pointerBackAt == nil, held {
+            pointerBackAt = now
         }
-        guard frontmost else { return .none }
-        let back = pointerBackAt.map { now - $0 }
-        frontmost = false
-        pointerBackAt = nil
-        expiryNoted = false
-        return .handedBack(pointerBackFor: back)
+        return transition(from: held, at: now)
+    }
+
+    mutating func activated(bundleID: String?, at now: TimeInterval) -> Change {
+        let held = holdsKeyboard
+        frontmost = bundleID != nil
+            && (bundleID == Self.bundleID || bundleID == standInBundleID)
+        return transition(from: held, at: now)
     }
 
     /// A pointer move on this Mac. Universal Control filters the pointer
     /// while it is on the other device, so a move here means it is back.
     /// true for the first move after the return.
     mutating func pointerMoved(at now: TimeInterval) -> Bool {
-        guard frontmost, pointerBackAt == nil else { return false }
+        guard holdsKeyboard, pointerBackAt == nil else { return false }
         pointerBackAt = now
         return true
     }
 
-    /// Hover and refocus wait. Always while the pointer is away; at most
-    /// `maxHold` after it came back.
-    func holds(at now: TimeInterval) -> Bool {
-        guard frontmost else { return false }
-        guard let back = pointerBackAt else { return true }
-        return now - back < Self.maxHold
+    /// A real mouse press on this Mac.
+    mutating func notePress(at now: TimeInterval) {
+        lastPressAt = now
     }
 
-    /// true once per hold, the first time it is found expired
-    mutating func claimExpiry(at now: TimeInterval) -> Bool {
-        guard frontmost, let back = pointerBackAt, now - back >= Self.maxHold, !expiryNoted else { return false }
-        expiryNoted = true
-        return true
+    enum HoverFocus: Equatable {
+        /// front the window's app and make it key, as hover always does
+        case front
+        /// the dim, border and record only; the front switch waits
+        case visualOnly
+    }
+
+    /// What a hover focus of `windowID` does now. While the keys are away
+    /// it is remembered for the hand-back.
+    mutating func hoverFocus(_ windowID: CGWindowID) -> HoverFocus {
+        guard holdsKeyboard else { return .front }
+        deferredWindowID = windowID
+        return .visualOnly
+    }
+
+    enum FollowUp: Equatable {
+        /// a click here took the keys back; it lands on its own
+        case leaveToClick
+        /// nothing waited: refocus under the pointer as after any activation
+        case refocus
+        /// front the window under the pointer, which hover already recorded
+        case frontDeferred
+        /// a keyboard action moved focus since; that pick stands
+        case keepNewFocus
+    }
+
+    /// What follows a hand-back, decided a moment after it so a press that
+    /// arrives second still counts.
+    static func followUp(byClick: Bool, pressedSince: Bool, buttonDown: Bool,
+                         deferred: CGWindowID?, recorded: CGWindowID) -> FollowUp {
+        if byClick || pressedSince || buttonDown { return .leaveToClick }
+        guard let deferred else { return .refocus }
+        return recorded == deferred ? .frontDeferred : .keepNewFocus
+    }
+
+    /// A local press at or after `time`. The press and Universal Control's
+    /// hand-back reach HyprMac in either order, so the caller asks again a
+    /// moment after the hand-back.
+    func pressed(since time: TimeInterval) -> Bool {
+        guard let press = lastPressAt else { return false }
+        return press >= time
+    }
+
+    private mutating func transition(from held: Bool, at now: TimeInterval) -> Change {
+        switch (held, holdsKeyboard) {
+        case (false, true):
+            tookAt = now
+            pointerBackAt = nil
+            deferredWindowID = nil
+            return .tookKeyboard
+        case (true, false):
+            let since = pointerBackAt ?? tookAt ?? now
+            let change = Change.handedBack(pointerBackFor: pointerBackAt.map { now - $0 },
+                                           byClick: pressed(since: since), deferred: deferredWindowID)
+            tookAt = nil
+            pointerBackAt = nil
+            deferredWindowID = nil
+            return change
+        default:
+            return .none
+        }
     }
 }

@@ -155,11 +155,6 @@ class MouseTrackingManager {
     /// overlay) is open. The hit test skips our own windows, so without
     /// this the window under the panel takes focus, and its synthetic click.
     var isOwnUIOpen: () -> Bool = { false }
-    /// Universal Control is frontmost and still holds the keyboard. A front
-    /// switch now makes it keep the keys until a real click
-    /// (`UniversalControlHold`). Called on each eligible move: it also notes
-    /// that the pointer is back on this Mac.
-    var isKeyboardWithUniversalControl: () -> Bool = { false }
     // minimum spacing between eligible checks. skipped events are not replayed.
     // WindowManager derives this from the user-configured response rate.
     var hoverThrottleInterval: () -> CFAbsoluteTime = { Tuning.throttleInterval }
@@ -275,11 +270,6 @@ class MouseTrackingManager {
         if isOwnUIOpen() {
             noteBlocked("HyprMac panel open")
             hyprLog(.debug, .mouse, "ffm-bail: HyprMac panel open")
-            return false
-        }
-        if isKeyboardWithUniversalControl() {
-            noteBlocked("Universal Control has the keyboard")
-            hyprLog(.debug, .mouse, "ffm-bail: Universal Control has the keyboard")
             return false
         }
         if isMouseFocusSuppressed() {
@@ -431,7 +421,10 @@ class MouseTrackingManager {
     /// it. The other callers run right after a keyboard action themselves
     /// (a window hidden, a scratchpad toggle) and must not be gated by it,
     /// or a send-to-scratchpad left focus on the window it had just parked.
-    func refocusUnderCursor(afterMouseUp: Bool = false) {
+    /// `evenIfRecorded` focuses the window under the pointer even when the
+    /// record already names it: hover recorded it while Universal Control
+    /// held the keyboard and its front switch waited (`UniversalControlHold`).
+    func refocusUnderCursor(afterMouseUp: Bool = false, evenIfRecorded: Bool = false) {
         mainThreadOnly()
         // the synthetic click in focusForFFM would close an open menu
         if let popup = openPopup(maxAge: 0) {
@@ -440,10 +433,10 @@ class MouseTrackingManager {
             return
         }
         // the same gates the live hover path honours: a native menu, a Dock
-        // popup, Universal Control holding the keys, and, after a mouse-up only, the moment after a keyboard
+        // popup, and, after a mouse-up only, the moment after a keyboard
         // action. a click on a menu or the Dock used to refocus the tile
         // under the cursor through them
-        guard !menuTracking, !dockIsActive, !isOwnUIOpen(), !isKeyboardWithUniversalControl() else { return }
+        guard !menuTracking, !dockIsActive, !isOwnUIOpen() else { return }
         if afterMouseUp, isMouseFocusSuppressed() { return }
         let mouseNS = mouseLocationNS()
         let cgY = primaryScreenHeight() - mouseNS.y
@@ -469,7 +462,7 @@ class MouseTrackingManager {
                 noteCacheAgreement(stackID: topmostID, rect: rect, cached: cached, at: cgPoint)
                 // already focused: a refocus would re-fire the synthetic
                 // click and flash the border on every click in the window
-                guard topmostID != lastID, let target = cachedWindow(topmostID) else { return }
+                guard topmostID != lastID || evenIfRecorded, let target = cachedWindow(topmostID) else { return }
                 refocus(target)
                 return
             }
@@ -483,7 +476,7 @@ class MouseTrackingManager {
         // tile and that tile still exists — no refocus needed. when the
         // previously-focused window is gone, tiledPositions won't contain
         // its ID, the guard falls through, and a fallback is picked below.
-        if lastID != 0, let lastRect = tiledPositions()[lastID], lastRect.contains(cgPoint) {
+        if !evenIfRecorded, lastID != 0, let lastRect = tiledPositions()[lastID], lastRect.contains(cgPoint) {
             return
         }
 

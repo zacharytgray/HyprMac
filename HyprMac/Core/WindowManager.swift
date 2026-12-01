@@ -5,6 +5,7 @@
 
 import Cocoa
 import Combine
+import notify
 
 /// Long-lived orchestrator that owns every subsystem and routes work between them.
 ///
@@ -202,8 +203,10 @@ class WindowManager {
     // before clearing dockIsActive so re-activations cancel earlier pending clears.
     private var dockActivationToken: UInt64 = 0
 
-    // hover waits while Universal Control holds the keyboard (UniversalControlHold)
+    // hover's front switch waits while Universal Control holds the keyboard (UniversalControlHold)
     private var universalControl = UniversalControlHold()
+    // its notify key; NOTIFY_TOKEN_INVALID when not registered
+    private var universalControlToken: Int32 = NOTIFY_TOKEN_INVALID
     #if DEBUG
     private var debugUniversalControlObserver: NSObjectProtocol?
     #endif
@@ -605,7 +608,6 @@ class WindowManager {
         mouseTracker.isWindowVisible = { [weak self] wid in self?.focusResolver.isInteractive(wid) ?? false }
         // our own panels sit over other windows; hover must not reach through them
         mouseTracker.isOwnUIOpen = { OwnPanelTracker.shared.isAnyOpen }
-        mouseTracker.isKeyboardWithUniversalControl = { [weak self] in self?.universalControlHolds() ?? false }
         mouseTracker.cachedWindow = { [weak self] wid in self?.stateCache.cachedWindows[wid] }
         mouseTracker.tiledPositions = { [weak self] in
             guard let self else { return [:] }
@@ -1292,18 +1294,29 @@ class WindowManager {
         let wsnc = NSWorkspace.shared.notificationCenter
         // started while Universal Control has the keyboard
         universalControl = UniversalControlHold()
+        watchUniversalControlInput(UniversalControlHold.inputStateName())
         noteUniversalControl(NSWorkspace.shared.frontmostApplication)
         #if DEBUG
         // live checks on a Mac with no iPad: a test app plays Universal
-        // Control. userInfo bundleID; an empty one ends it. debug builds only
+        // Control. userInfo bundleID (empty ends it) and inputStateName, a
+        // notify key to read in place of Universal Control's (empty puts
+        // its own back). debug builds only
         if debugUniversalControlObserver == nil {
             debugUniversalControlObserver = DistributedNotificationCenter.default().addObserver(
                 forName: Notification.Name("com.zachgray.HyprMac.debug.universalControlStandIn"), object: nil,
                 queue: .main
             ) { [weak self] note in
-                let id = (note.userInfo?["bundleID"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                hyprLog(.notice, .focus, "debug: Universal Control stand-in = \(id ?? "none")")
-                self?.universalControl.standInBundleID = id
+                guard let self else { return }
+                if let raw = note.userInfo?["bundleID"] as? String {
+                    let id = raw.isEmpty ? nil : raw
+                    hyprLog(.notice, .focus, "debug: Universal Control stand-in = \(id ?? "none")")
+                    self.universalControl.standInBundleID = id
+                }
+                if let name = note.userInfo?["inputStateName"] as? String {
+                    let key = name.isEmpty ? UniversalControlHold.inputStateName() : name
+                    hyprLog(.notice, .focus, "debug: Universal Control input state read from \(key)")
+                    self.watchUniversalControlInput(key)
+                }
             }
         }
         #endif
@@ -1415,6 +1428,7 @@ class WindowManager {
         discoveryFollowUp = DiscoveryFollowUp()
         screenshotPicker.stop()
         stopMouseTracking()
+        watchUniversalControlInput(nil)
         if !keepPauseShortcut { hotkeyManager.stop() }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
@@ -1515,6 +1529,10 @@ class WindowManager {
         }
         mouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             guard let self else { return }
+            // a real click here is what takes the keyboard back from Universal Control
+            if !Self.isOwnSyntheticEvent(event) {
+                self.universalControl.notePress(at: ProcessInfo.processInfo.systemUptime)
+            }
             self.mouseDragLifecycle.beginPress(hyprHeld: self.hyprHeld)
             self.stalePress.reset()
             self.mouseDownFloatingWindowID = 0
@@ -1864,6 +1882,16 @@ class WindowManager {
         // while the scratchpad is up, hovering the dimmed tiles behind it
         // must not steal focus — the layer is quasimodal
         if scratchpad.isVisible && !scratchpad.isSummoned(window.windowID) { return }
+
+        // the keys are on the other device until a click here. the dim,
+        // border and record follow; fronting the app would only make the
+        // window look ready for keys that go elsewhere
+        _ = universalControlHoldsKeyboard()
+        if universalControl.hoverFocus(window.windowID) == .visualOnly {
+            hyprLog(.debug, .focus, "ffm \(window.windowID): front switch waits for Universal Control")
+            updateFocusBorder(for: window)
+            return
+        }
 
         suppressions.suppress(.activationSwitch, for: SuppressionDelay.activationSwitch)
         tiledFocusRouter.focus(window, reason: "ffm", fallback: .activateAndClick)
@@ -4166,56 +4194,99 @@ class WindowManager {
         workspaceOrchestrator.switchWorkspace(target.workspace, preferredWindowID: target.windowID)
     }
 
-    /// Clear `dockIsActive` if the deactivating app is the dock. macOS
-    /// doesn't always fire `didActivate` for the next app (e.g. user
-    /// dismisses a dock popup with Escape), so the watchdog covers that
-    /// path; this is the fast cleanup when a sibling activation does fire.
-    /// Universal Control took the front or gave it up. When it hands the
-    /// keyboard back, the window under the pointer takes focus, as hover
-    /// would have given it.
+    /// Universal Control's notify key: where its keyboard and pointer are.
+    /// nil stops watching.
+    private func watchUniversalControlInput(_ name: String?) {
+        if universalControlToken != NOTIFY_TOKEN_INVALID {
+            notify_cancel(universalControlToken)
+            universalControlToken = NOTIFY_TOKEN_INVALID
+        }
+        guard let name else { return }
+        var token: Int32 = NOTIFY_TOKEN_INVALID
+        let rc = notify_register_dispatch(name, &token, .main) { [weak self] token in
+            self?.readUniversalControlInput(token)
+        }
+        guard rc == NOTIFY_STATUS_OK else {
+            hyprLog(.notice, .focus, "Universal Control: can't watch \(name) (notify \(rc)); the front app stands in")
+            return
+        }
+        universalControlToken = token
+        readUniversalControlInput(token)
+    }
+
+    private func readUniversalControlInput(_ token: Int32) {
+        guard token == universalControlToken else { return }
+        var state: UInt64 = 0
+        guard notify_get_state(token, &state) == NOTIFY_STATUS_OK, state != universalControl.inputState else { return }
+        hyprLog(.debug, .focus, "Universal Control input state \(universalControl.inputState) -> \(state)")
+        applyUniversalControl(universalControl.inputStateChanged(state, at: ProcessInfo.processInfo.systemUptime),
+                              to: NSWorkspace.shared.frontmostApplication)
+    }
+
+    /// The keyboard is on the other device. Reads the key again first: a
+    /// set without a post would leave the cached state behind.
+    private func universalControlHoldsKeyboard() -> Bool {
+        if universalControlToken != NOTIFY_TOKEN_INVALID { readUniversalControlInput(universalControlToken) }
+        return universalControl.holdsKeyboard
+    }
+
+    /// Universal Control took the front or gave it up. Before its notify key
+    /// has published anything this run, that is the signal.
     private func noteUniversalControl(_ app: NSRunningApplication?) {
-        let now = ProcessInfo.processInfo.systemUptime
-        switch universalControl.activated(bundleID: app?.bundleIdentifier, at: now) {
+        applyUniversalControl(universalControl.activated(bundleID: app?.bundleIdentifier,
+                                                         at: ProcessInfo.processInfo.systemUptime), to: app)
+    }
+
+    private func applyUniversalControl(_ change: UniversalControlHold.Change, to app: NSRunningApplication?) {
+        switch change {
         case .none:
             return
-        case .tookFront:
-            hyprLog(.notice, .focus, "Universal Control took the front (keyboard on the other device); "
-                    + "hover focus waits until it hands the keyboard back")
-        case .handedBack(let back):
-            let after = back.map { String(format: "%.2fs after the pointer came back", $0) } ?? "pointer never moved here"
-            // past the cap, hover's own focus is what took the front
-            let verb = (back ?? 0) >= UniversalControlHold.maxHold ? "lost the front after the hold ran out, to"
-                : "handed the front to"
-            hyprLog(.notice, .focus, "Universal Control \(verb) \(app?.bundleIdentifier ?? "?") "
-                    + "pid=\(app?.processIdentifier ?? 0), \(after); focusing the window under the pointer")
-            // after the activation's own handling below has run
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-                guard let self, self.isRunning else { return }
-                self.mouseTracker.refocusUnderCursor()
+        case .tookKeyboard:
+            hyprLog(.notice, .focus, "Universal Control has the keyboard (a click on the other device); "
+                    + "hover keeps the dim on the window under the pointer and leaves the front app")
+        case .handedBack(let back, let byClick, let deferred):
+            let after = back.map { String(format: "%.2fs after the pointer came back", $0) } ?? "pointer never came back first"
+            let handedAt = ProcessInfo.processInfo.systemUptime
+            hyprLog(.notice, .focus, "Universal Control handed the keyboard back, \(after); front "
+                    + "\(app?.bundleIdentifier ?? "?") pid=\(app?.processIdentifier ?? 0)"
+                    + (byClick ? ", by a click here" : ""))
+            // the press and the hand-back arrive in either order, so look again
+            // once both are in. a click lands on its own and is the user's pick
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                guard let self, self.isRunning, !self.universalControlHoldsKeyboard() else { return }
+                let next = UniversalControlHold.followUp(
+                    byClick: byClick, pressedSince: self.universalControl.pressed(since: handedAt - 0.5),
+                    buttonDown: self.mouseButtonDown, deferred: deferred,
+                    recorded: self.focusController.lastFocusedID)
+                switch next {
+                case .leaveToClick:
+                    hyprLog(.notice, .focus, "Universal Control: a click here took the keyboard; it lands as usual")
+                case .refocus:
+                    self.mouseTracker.refocusUnderCursor()
+                case .frontDeferred:
+                    hyprLog(.notice, .focus, "Universal Control: no click; fronting the window under the pointer "
+                            + "(hover picked \(deferred ?? 0))")
+                    self.mouseTracker.refocusUnderCursor(evenIfRecorded: true)
+                case .keepNewFocus:
+                    break
+                }
             }
         }
     }
 
-    /// A pointer move here. The first one while Universal Control is
-    /// frontmost is the pointer coming back from the other device.
+    /// A pointer move here. The first one while Universal Control holds the
+    /// keyboard is the pointer coming back from the other device.
     private func noteUniversalControlPointer() {
-        guard universalControl.frontmost else { return }
-        if universalControl.pointerMoved(at: ProcessInfo.processInfo.systemUptime) {
-            hyprLog(.notice, .focus, "Universal Control: pointer back on this Mac; hover waits for the keyboard, "
-                    + "up to \(Int(UniversalControlHold.maxHold)) s")
-        }
+        guard universalControl.holdsKeyboard,
+              universalControl.pointerMoved(at: ProcessInfo.processInfo.systemUptime) else { return }
+        hyprLog(.notice, .focus, "Universal Control: pointer back on this Mac; the keyboard stays on the "
+                + "other device until a click here")
     }
 
-    /// Hover and refocus wait while this is true.
-    private func universalControlHolds() -> Bool {
-        let now = ProcessInfo.processInfo.systemUptime
-        if universalControl.claimExpiry(at: now) {
-            hyprLog(.notice, .focus, "Universal Control still frontmost \(Int(UniversalControlHold.maxHold)) s "
-                    + "after the pointer came back; hover focus resumes")
-        }
-        return universalControl.holds(at: now)
-    }
-
+    /// Clear `dockIsActive` if the deactivating app is the dock. macOS
+    /// doesn't always fire `didActivate` for the next app (e.g. user
+    /// dismisses a dock popup with Escape), so the watchdog covers that
+    /// path; this is the fast cleanup when a sibling activation does fire.
     @objc private func appDidDeactivate(_ notification: Notification) {
         guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               app.bundleIdentifier == "com.apple.dock" else { return }
