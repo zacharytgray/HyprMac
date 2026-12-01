@@ -1165,22 +1165,30 @@ final class WorkspaceOrchestrator {
     private func followPoint(for window: HyprWindow, workspace: Int, screen: NSScreen,
                              placedFrame: CGRect? = nil) -> CGPoint {
         let rect = displayManager.cgRect(for: screen)
-        let candidates: [(String, CGRect?)] = [
-            ("slot", tilingEngine.intendedRect(for: window.windowID, onWorkspace: workspace, screen: screen)),
-            ("placed frame", placedFrame),
-            ("live frame", window.frame),
+        // asked in order, so the live frame's AX read only runs when the
+        // slot and the placed frame both miss
+        let candidates: [(String, () -> CGRect?)] = [
+            ("slot", { self.tilingEngine.intendedRect(for: window.windowID, onWorkspace: workspace, screen: screen) }),
+            ("placed frame", { placedFrame }),
+            ("live frame", { window.frame }),
         ]
-        var point = CGPoint(x: rect.midX, y: rect.midY)
-        var source = "screen middle"
-        for case let (name, frame?) in candidates
-        where rect.contains(CGPoint(x: frame.midX, y: frame.midY)) {
-            point = CGPoint(x: frame.midX, y: frame.midY)
-            source = name
-            break
-        }
+        let (point, source) = Self.followPoint(in: rect, candidates: candidates)
         hyprLog(.notice, .workspace, "follow warp: \(window.windowID) → ws\(workspace)"
                 + " \(screen.localizedName) at (\(Int(point.x)),\(Int(point.y))) from \(source)")
         return point
+    }
+
+    /// The middle of the first candidate frame whose middle lies in `rect`,
+    /// else the middle of `rect`. A candidate is read only when every one
+    /// before it missed.
+    static func followPoint(in rect: CGRect,
+                            candidates: [(String, () -> CGRect?)]) -> (CGPoint, String) {
+        for (name, read) in candidates {
+            guard let frame = read() else { continue }
+            let mid = CGPoint(x: frame.midX, y: frame.midY)
+            if rect.contains(mid) { return (mid, name) }
+        }
+        return (CGPoint(x: rect.midX, y: rect.midY), "screen middle")
     }
 
     /// Focus the best remaining window on `screen`'s active workspace

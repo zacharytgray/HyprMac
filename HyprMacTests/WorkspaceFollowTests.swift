@@ -451,3 +451,55 @@ final class WorkspaceFollowTests: XCTestCase {
         XCTAssertTrue(ActionPolicy.cancelsPendingRecovery(action))
     }
 }
+
+// the follow point asks for the live frame, an AX read of the app the switch
+// just fronted, only when the slot and the placed frame both miss the screen
+final class FollowPointCandidateTests: XCTestCase {
+    private let screen = CGRect(x: 0, y: 0, width: 2400, height: 1600)
+    private let slot = CGRect(x: 100, y: 100, width: 1000, height: 800)
+    private let offScreen = CGRect(x: 3000, y: 100, width: 1000, height: 800)
+
+    private func pick(slot: CGRect?, placed: CGRect?, live: CGRect?, reads: inout [String]) -> (CGPoint, String) {
+        var log: [String] = []
+        let result = WorkspaceOrchestrator.followPoint(in: screen, candidates: [
+            ("slot", { log.append("slot"); return slot }),
+            ("placed frame", { log.append("placed frame"); return placed }),
+            ("live frame", { log.append("live frame"); return live }),
+        ])
+        reads = log
+        return result
+    }
+
+    func testASlotOnTheScreenNeverReadsTheLiveFrame() {
+        var reads: [String] = []
+        let (point, source) = pick(slot: slot, placed: nil, live: offScreen, reads: &reads)
+        XCTAssertEqual(point, CGPoint(x: slot.midX, y: slot.midY))
+        XCTAssertEqual(source, "slot")
+        XCTAssertEqual(reads, ["slot"])
+    }
+
+    func testThePlacedFrameWinsOverTheLiveFrame() {
+        var reads: [String] = []
+        let placed = CGRect(x: 1200, y: 200, width: 400, height: 300)
+        let (point, source) = pick(slot: nil, placed: placed, live: slot, reads: &reads)
+        XCTAssertEqual(point, CGPoint(x: placed.midX, y: placed.midY))
+        XCTAssertEqual(source, "placed frame")
+        XCTAssertEqual(reads, ["slot", "placed frame"])
+    }
+
+    func testTheLiveFrameIsReadWhenTheOthersMiss() {
+        var reads: [String] = []
+        let (point, source) = pick(slot: offScreen, placed: nil, live: slot, reads: &reads)
+        XCTAssertEqual(point, CGPoint(x: slot.midX, y: slot.midY))
+        XCTAssertEqual(source, "live frame")
+        XCTAssertEqual(reads, ["slot", "placed frame", "live frame"])
+    }
+
+    func testNothingOnTheScreenGoesToItsMiddle() {
+        var reads: [String] = []
+        let (point, source) = pick(slot: offScreen, placed: offScreen, live: nil, reads: &reads)
+        XCTAssertEqual(point, CGPoint(x: screen.midX, y: screen.midY))
+        XCTAssertEqual(source, "screen middle")
+        XCTAssertEqual(reads.count, 3)
+    }
+}

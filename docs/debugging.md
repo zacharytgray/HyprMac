@@ -926,7 +926,9 @@ ffm <id>: focus 12ms, chrome 9ms
 
 `focus` runs from the hover to the synthetic click going out: the floater
 raise, the focus writes, and the click. `chrome` is the border, outlines and
-dim that follow.
+dim that follow. Neither waits on an AX frame read when the window list has
+the window (`HyprWindow.onScreenFrame`). The full-screen check still asks the
+front app over AX, with a 0.25 s timeout per read.
 
 ### Focus bounces between two tiles on every click
 
@@ -1362,9 +1364,11 @@ Some windows stop updating their AX frame. CARROT Weather's floating window
 keeps its first centered position after every drag. The chrome (focus border,
 floater outlines, brackets, dim holes), the pointer warp, the synthetic focus
 click and the floater drag follow use the window list instead
-(`HyprWindow.onScreenFrame`). Frame writes and readback stay on AX. When the
-two disagree by more than 4 points, HyprMac logs this once per window every
-30 s:
+(`HyprWindow.onScreenFrame`). Frame writes and readback stay on AX. AX is
+asked only when the list lacks the window. To catch a stale AX frame anyway,
+HyprMac reads it at most once per window every 30 s, on a later main-loop turn
+so the focus or warp does not wait for it. When the two disagree by more than 4
+points, it logs:
 
 ```
 [notice] [border] frame disagreement: wid=<id> ax=(x, y, w, h) windowList=(x, y, w, h); chrome and pointer follow the window list
