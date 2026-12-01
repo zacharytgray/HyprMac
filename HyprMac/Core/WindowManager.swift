@@ -58,6 +58,8 @@ class WindowManager {
     private(set) lazy var floatingRuleCommands = FloatingRuleCommands(config: config)
     let windowRulesOverlay = WindowRulesOverlayController()
     let failedTilePrompt = FailedTilePromptController()
+    // a physical Caps Lock press that never became Hypr
+    let hyprMisses = HyprMissResponder()
     private let failedTilePolicy = FailedTilePromptPolicy(defaults: .standard)
 
     private(set) var workspaceManager: WorkspaceManager!
@@ -555,6 +557,13 @@ class WindowManager {
             // will target. shown regardless of focus-border setting.
             self.showFocusBracketsForCurrentFocus()
             NotificationCenter.default.post(name: .hyprMacHyprKeyChanged, object: nil, userInfo: ["down": true])
+        }
+        hotkeyManager.onHyprMiss = { [weak self] miss in
+            guard let self else { return }
+            self.hyprMisses.handle(miss, hotkeys: self.hotkeyManager, hyprKey: self.config.hyprKey,
+                                   enabled: self.config.enabled,
+                                   hyprMacButtonDown: self.mouseButtonDown,
+                                   menuTracking: self.mouseTracker.menuTracking)
         }
         hotkeyManager.onHyprKeyUp = { [weak self] in
             self?.hyprHeld = false

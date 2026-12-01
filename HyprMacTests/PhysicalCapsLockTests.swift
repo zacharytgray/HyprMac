@@ -66,6 +66,7 @@ private final class FakePhysicalCapsLock: PhysicalCapsLockReading {
     var isActive = false
     var isCapsLockDown = false
     var onRelease: (() -> Void)?
+    var onPress: (() -> Void)?
     var startResult = kIOReturnSuccess
     var startCount = 0
     var stopCount = 0
@@ -86,6 +87,12 @@ private final class FakePhysicalCapsLock: PhysicalCapsLockReading {
     func reset() {
         resetCount += 1
         isCapsLockDown = false
+    }
+
+    /// Caps Lock goes down on the keyboard.
+    func press() {
+        isCapsLockDown = true
+        onPress?()
     }
 
     /// The last held Caps Lock comes up.
@@ -534,5 +541,114 @@ final class HotkeyManagerPhysicalCapsLockTests: XCTestCase {
         hypr(down: true)
         XCTAssertTrue(chordFires())
         hypr(down: false)
+    }
+}
+
+/// A physical press with no `hypr ↓` after it reaches `onHyprMiss`.
+final class HotkeyManagerMissedPressTests: XCTestCase {
+    private var physical: FakePhysicalCapsLock!
+    private var manager: HotkeyManager!
+    private var clock: TimeInterval = 100
+    private var scheduled: [(delay: TimeInterval, work: () -> Void)] = []
+    private var misses: [HyprMissWatch.Miss] = []
+
+    override func setUp() {
+        super.setUp()
+        physical = FakePhysicalCapsLock()
+        clock = 100
+        scheduled = []
+        misses = []
+        manager = HotkeyManager(physicalKeys: physical, hasKeyboardAccess: { true },
+                                now: { [unowned self] in self.clock },
+                                toggleCapsLock: {},
+                                scheduleMissCheck: { [unowned self] delay, work in
+                                    self.scheduled.append((delay, work))
+                                })
+        manager.updateHyprKey(.capsLock)
+        manager.onHyprMiss = { [unowned self] in self.misses.append($0) }
+    }
+
+    override func tearDown() {
+        manager = nil
+        physical = nil
+        super.tearDown()
+    }
+
+    private func hypr(down: Bool) {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(HyprKey.capsLock.keyCode), keyDown: down)!
+        event.flags = []
+        _ = manager.handleEvent(down ? .keyDown : .keyUp, event)
+    }
+
+    /// time passes and the scheduled checks run
+    private func runChecks(after seconds: TimeInterval = HyprMissWatch.grace) {
+        clock += seconds
+        let due = scheduled
+        scheduled = []
+        due.forEach { $0.work() }
+    }
+
+    func testPressFollowedByF18IsNoMiss() {
+        physical.press()
+        XCTAssertEqual(scheduled.map(\.delay), [HyprMissWatch.grace])
+        clock += 0.01
+        hypr(down: true)
+        runChecks()
+        XCTAssertTrue(misses.isEmpty)
+    }
+
+    func testF18BeforeTheKeyboardCallbackIsNoMiss() {
+        // the tap can see the F18 first; Hypr is then already held
+        hypr(down: true)
+        physical.press()
+        XCTAssertTrue(scheduled.isEmpty, "a key already held as Hypr can't miss")
+    }
+
+    func testPressWithNoF18IsAMiss() {
+        physical.press()
+        runChecks()
+        XCTAssertEqual(misses.count, 1)
+        XCTAssertTrue(misses[0].startsEpisode)
+        XCTAssertTrue(misses[0].log)
+    }
+
+    func testPausedPressIsNotWatched() {
+        manager.updateTilingEnabled(false)
+        physical.press()
+        XCTAssertTrue(scheduled.isEmpty, "paused, Caps Lock has no remap to wait for")
+    }
+
+    func testOtherHyprKeyIsNotWatched() {
+        manager.updateHyprKey(.f18)
+        manager.onHyprMiss = { [unowned self] in self.misses.append($0) }
+        physical.press()
+        XCTAssertTrue(scheduled.isEmpty)
+    }
+
+    func testPauseBeforeTheCheckDropsIt() {
+        physical.press()
+        manager.updateTilingEnabled(false)
+        runChecks()
+        XCTAssertTrue(misses.isEmpty)
+    }
+
+    func testSecureInputNoticeOncePerRun() {
+        physical.press()
+        runChecks()
+        XCTAssertTrue(manager.claimSecureInputNotice())
+        physical.press()
+        runChecks(after: 0.5)
+        XCTAssertEqual(misses.count, 2)
+        XCTAssertFalse(misses[1].startsEpisode)
+        XCTAssertFalse(manager.claimSecureInputNotice(), "one notice per run of misses")
+        // Hypr works again: the next run gets its own notice
+        hypr(down: true)
+        hypr(down: false)
+        clock += 5
+        physical.isCapsLockDown = false
+        physical.press()
+        runChecks()
+        XCTAssertTrue(misses[2].startsEpisode)
+        XCTAssertTrue(manager.claimSecureInputNotice())
     }
 }
