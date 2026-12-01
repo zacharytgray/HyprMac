@@ -691,6 +691,9 @@ class HyprWindow: Equatable, Hashable {
     /// title bar — the one thing observed to reliably move keyboard focus on Tahoe.
     /// Title-bar coordinate (`midX`, `minY + 4`) avoids window controls and any
     /// in-content button. A bare down+up does not start a drag.
+    /// the last synthetic focus click, for the missed-Hypr line. main thread
+    static var lastSyntheticClick: (at: TimeInterval, windowID: CGWindowID, pid: pid_t)?
+
     func focusViaSyntheticClick() {
         // a click on a window a modal holds only beeps
         if Self.modalHolder?(self) != nil { return }
@@ -715,6 +718,7 @@ class HyprWindow: Equatable, Hashable {
         // postToPid: deliver to the app's queue without touching the global cursor
         down.postToPid(ownerPID)
         up.postToPid(ownerPID)
+        Self.lastSyntheticClick = (ProcessInfo.processInfo.systemUptime, windowID, ownerPID)
         hyprLog(.debug, .focus, "focusViaSyntheticClick(\(windowID)) posted at (\(Int(target.x)),\(Int(target.y)))")
     }
 

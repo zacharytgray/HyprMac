@@ -2194,6 +2194,56 @@ keyboard <name> (0x…) had its own UserKeyMapping that HyprMac
 
 `hidutil list --matching keyboard` maps a RegistryID to a product name.
 
+### Caps Lock went down but Hypr did nothing
+
+The keyboard reader saw the press, but the tap got no F18 for it. Since
+the missed-press check (see "Missed Hypr presses" in
+[architecture.md](architecture.md)), each such press logs, `.notice`,
+`[hotkey]`, at most once per 10 s:
+
+```
+hypr miss: Caps Lock went down with no hypr ↓ within 150 ms (miss 1 of this run) —
+  secureInput=on holder=SecureTest(96415) tap=enabled tapLastKey=9.10s ago
+  mouse hid=up session=up hyprmac=up menuTracking=false lastSyntheticClick=never
+  remap=present keyTaps=[SiriNCService(2220) session; Siri(1085) session] front=SecureTest(96415)
+secure input notice: SecureTest pid=96415 holds secure input
+hypr works again after 2 missed press(es) over 14.6s
+```
+
+Read it field by field:
+
+- `secureInput=on holder=…`: another app holds Secure Event Input. Event
+  taps get no keys until it lets go. Password fields do this, and some apps
+  leave it on. The notice names the app. `ioreg -l -w 0 | grep
+  SecureInputPID` names it from a shell too.
+- `tap=DISABLED`: the tap was off with no disable event. HyprMac turns it
+  back on and logs `missed Hypr press found event tap disabled`.
+- `tapLastKey`: when the tap last saw any key. If it's old while the user
+  was typing, the tap got nothing at all.
+- `mouse hid/session`: the window server's left button state. `hyprmac` is
+  HyprMac's own mouse-down state. None of them gates the Hypr path; they
+  are there to spot a stuck press.
+- `lastSyntheticClick`: HyprMac's last `focusViaSyntheticClick`. It posts
+  to the app's pid, so it never shows in the button state or in HyprMac's
+  mouse monitors.
+- `remap=missing|unreadable` or `keyboardsWithoutRemap=[…]`: the Caps
+  Lock → F18 entry is gone. HyprMac puts it back at once (see #103 above).
+- `keyTaps`: other apps' active taps that take key downs. One of them can
+  drop keys before HyprMac's tap.
+
+Checked on the hub (macOS 15.8, 2026-11-30): with secure input held by a
+test app, front or not, a session tap saw 0 of the posted F18 events and
+the app got all of them. A `focusViaSyntheticClick`, even a down with no
+up, left the window server's button state up and the tap still saw F18.
+
+Debug builds take a stand-in keyboard press for live checks on a Mac nobody
+types on. HyprMac then logs `debug: stand-in physical Caps Lock down`:
+
+```bash
+# Swift: DistributedNotificationCenter.default().postNotificationName(
+#   .init("com.zachgray.HyprMac.debug.capsLockPressed"), object: nil, userInfo: nil, deliverImmediately: true)
+```
+
 ### HyprMac quit right after launch
 
 A copy that starts while another is running quits before it starts anything,

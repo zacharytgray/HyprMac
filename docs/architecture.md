@@ -156,6 +156,7 @@ live for the entire app lifetime. The process-wide singletons are
 | `HotkeyManager` | Session-level CGEventTap on a dedicated thread. Translates Hypr-key chords into `Action` values, dispatched to main. |
 | `KeyRemapper` | hidutil-driven Caps Lock → F18 remap so the Hypr key produces clean keyDown/keyUp events. Adds and removes only its own `UserKeyMapping` entry, and gives the list to a keyboard that arrived without a copy (see "Caps Lock remap"). |
 | `PhysicalKeyMonitor` | IOHIDManager read of the physical Caps Lock key, on the tap thread. Lets `HotkeyManager` ignore the F18 release macOS sends on Control up (see "Physical Caps Lock read"). Its keyboard access comes with Accessibility. |
+| `HyprMissWatch`, `HyprMissResponder`, `SecureInputNoticeController` | A physical Caps Lock press with no `hypr ↓` within 150 ms: one rate-limited log line naming the likely cause, a fix for a disabled tap or a lost remap, and a notice when another app holds secure input (see "Missed Hypr presses"). |
 | `AccessibilityManager` | AX bridge. Enumerates windows, resolves the focused window, picks directional neighbors. |
 | `DisplayManager` | NSScreen tracking and CG ↔ NS coordinate conversion. |
 | `ActionPolicy`, `ScratchpadActionRoute` | Pure gates a pressed action passes before `ActionDispatcher`. `WindowManager.handleAction` runs the effects. |
@@ -1409,6 +1410,32 @@ drive it with a fake.
   its hold; revoked access (Accessibility turned off) stops the monitor
   and ends a press whose F18 release was ignored. If an up is missed
   anyway, the next Caps Lock press ends it.
+
+### Missed Hypr presses
+
+The keyboard reader also checks that each Caps Lock press reached the tap.
+`PhysicalKeyMonitor.onPress` fires on every down. `HotkeyManager` then
+waits `HyprMissWatch.grace` (150 ms) on main. If no `hypr ↓` came within
+that time (or up to 50 ms before the press), the press missed. On a MacBook,
+507 presses in one day reached the tap 0–31 ms after the keyboard's down.
+
+- No check runs while tiling is paused (no remap, no F18), for another Hypr
+  key, or when Hypr is already held.
+- `HyprMissResponder` logs one line per 10 s at most, and counts the rest.
+  If the tap is off, it turns the tap back on. If the remap is gone, it
+  calls `KeyRemapper.reassertHyprKey`.
+- With Secure Event Input on, macOS gives no event tap any key. The app
+  still gets the key. HyprMac can't override this. The check needs the
+  keyboard reader to see the press; whether IOHIDManager still sees keys
+  under secure input is not yet confirmed on a real keyboard. Instead `SecureInputNoticeController` shows "Keyboard
+  shortcuts are paused while <App> has secure input on" once per run of
+  misses. A run ends at the next `hypr ↓`. The panel takes no clicks and
+  never takes focus.
+- The holder pid comes from the registry's `IOConsoleUsers` entry for this
+  user. `CGSessionCopyCurrentDictionary` has the same key, but on macOS 15
+  it names the frontmost app, whoever holds secure input.
+- Pinned by `HyprMissWatchTests`, `HyprMissReportTests`,
+  `HyprRemapStateTests` and `HotkeyManagerMissedPressTests`.
 
 ## Single instance
 

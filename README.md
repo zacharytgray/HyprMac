@@ -146,6 +146,8 @@ either side.
 - Still want Caps Lock now and then? Tap the Hypr key twice quickly. New installs have
   **Double-tap Hypr to toggle Caps Lock** on; older setups turn it on in Settings → Keys. It does not work in password fields,
   where macOS hides keys from HyprMac. Pausing tiling also gives Caps Lock back.
+- While an app holds secure input (a password field, or an app that leaves it on), macOS hides every key from
+  HyprMac, so Hypr shortcuts pause. Press Hypr then and HyprMac shows a notice that names the app.
 - If Option or Command is your Hypr key, leave it on its default in the Modifier Keys pane too.
   Backslash and F13–F20 are not in that pane and need nothing.
 - If you pick the left Option or Command key, that key plus a key HyprMac uses goes to HyprMac.
