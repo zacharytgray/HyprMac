@@ -1,6 +1,7 @@
 // Follow-up polls for a window an app announced that no poll has admitted
 // yet, and the on-screen evidence that says one is still out there.
 
+import ApplicationServices
 import CoreGraphics
 import Foundation
 
@@ -313,5 +314,116 @@ struct UnseenWindowWatch {
             && bounds.height >= WindowAdmissionFilter.minimumPopUpSide
         guard walkedAnyway || isRegular(window.ownerPID) else { return .notReady }
         return .candidate
+    }
+}
+
+/// The window a windowCreated event named: the id its element gives, nil
+/// when the app did not answer, and the element itself.
+struct CreatedWindow {
+    let windowID: CGWindowID?
+    let element: AXUIElement?
+}
+
+/// Whether a windowCreated is worth a walk of the desktop. Most are not:
+/// 673 of 799 create walks on the MacBook found nothing, and Messages
+/// alone sent 963 creates in a day. Each one cost the create poll and its
+/// blind retry, two walks of every app.
+///
+/// A walk can only admit a window the window server shows on screen, so
+/// each create gets two cheap looks instead, at the times the two walks
+/// ran: the 0.2 s debounce, and the blind retry 0.3 s after it. A look
+/// walks when the app has an on-screen window discovery does not know (on
+/// a layer the walk reads), or when the event's own window is one
+/// discovery knows on another AX element (re-created: only a walk adopts
+/// the new one), or when its id did not read. Otherwise the create is
+/// let go; a window that shows later still meets the 0.5 s window-list
+/// tick and the reconcile, as it did after the blind retry before.
+///
+/// Pure: the caller supplies the clock, the looks and the timers.
+struct CreatedWalkGate {
+    /// the create debounce. a burst inside it shares one look
+    static let firstLook: TimeInterval = 0.2
+    /// where the create poll's blind retry ran
+    static let secondLook: TimeInterval = DiscoveryFollowUp.backoff[0]
+
+    struct Entry {
+        let pid: pid_t
+        /// the first event's time, for the watch
+        let since: TimeInterval
+        let due: TimeInterval
+        var look = 1
+        var created: [CreatedWindow] = []
+    }
+
+    enum Decision: Equatable {
+        case walk(pid: pid_t, since: TimeInterval, blindRetry: Bool, reason: String)
+        case lookAgain(after: TimeInterval)
+        case letGo(pid: pid_t, windowIDs: [CGWindowID])
+    }
+
+    private(set) var entries: [Int: Entry] = [:]
+    private var nextID = 0
+
+    /// Note one create. Joins the app's pending first look when that is
+    /// still at least `DiscoveryFollowUp.minimumLook` away, like a poll
+    /// already pending; otherwise opens a new one. Returns the entry and
+    /// whether the caller arms a look for it.
+    mutating func note(pid: pid_t, created: CreatedWindow, now: TimeInterval) -> (entry: Int, isNew: Bool) {
+        if let (id, _) = entries.first(where: {
+            $0.value.pid == pid && $0.value.look == 1 && $0.value.due - now >= DiscoveryFollowUp.minimumLook
+        }) {
+            entries[id]?.created.append(created)
+            return (id, false)
+        }
+        nextID += 1
+        entries[nextID] = Entry(pid: pid, since: now, due: now + Self.firstLook, created: [created])
+        return (nextID, true)
+    }
+
+    /// Settle one look. `reason` is `walkReason` for the entry's app, nil
+    /// when the look found nothing.
+    mutating func decide(entry id: Int, reason: String?) -> Decision? {
+        guard var entry = entries[id] else { return nil }
+        if let reason {
+            entries[id] = nil
+            return .walk(pid: entry.pid, since: entry.since, blindRetry: entry.look == 1, reason: reason)
+        }
+        if entry.look == 1 {
+            entry.look = 2
+            entries[id] = entry
+            return .lookAgain(after: Self.secondLook)
+        }
+        entries[id] = nil
+        return .letGo(pid: entry.pid, windowIDs: entry.created.compactMap(\.windowID).sorted())
+    }
+
+    /// Why a look walks, nil for no walk. `unknownOnScreen` is the app's
+    /// on-screen windows discovery neither knows nor filtered out.
+    /// `isKnown` and `holdsElement` ask discovery about one event window.
+    static func walkReason(created: [CreatedWindow], unknownOnScreen: [CGWindowID],
+                           isKnown: (CGWindowID) -> Bool,
+                           holdsElement: (CreatedWindow) -> Bool) -> String? {
+        if !unknownOnScreen.isEmpty { return "unknown on screen \(unknownOnScreen.sorted())" }
+        for window in created {
+            guard let id = window.windowID else { return "window id unread" }
+            if isKnown(id), !holdsElement(window) { return "AX element re-created for \(id)" }
+        }
+        return nil
+    }
+
+    /// The app's on-screen windows a walk could still admit: on a layer
+    /// the walk reads, not known, and not filtered out by the last walk.
+    /// No size or alpha bar, so nothing the walk would take is missed.
+    static func unknownOnScreen(_ windows: [StackedWindow], pid: pid_t, known: Set<CGWindowID>,
+                                filtered: Set<CGWindowID>) -> [CGWindowID] {
+        windows.filter {
+            $0.ownerPID == pid && WindowAdmissionFilter.walkedLayers.contains($0.layer)
+                && !known.contains($0.windowID) && !filtered.contains($0.windowID)
+        }.map(\.windowID).sorted()
+    }
+
+    /// Drop every pending look (stop).
+    mutating func reset() {
+        entries = [:]
     }
 }

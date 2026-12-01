@@ -275,4 +275,27 @@ final class AXNotificationServiceTests: XCTestCase {
         XCTAssertEqual(calls, ["attach", "subscribe"])
         XCTAssertEqual(subscribed, [42])
     }
+
+    // a create reaches the walk gate with the window its element named
+    func testWindowCreatedHandsItsWindowToTheGate() {
+        let service = AXNotificationService()
+        var order: [String] = []
+        var handed: CreatedWindow?
+        service.onEvent = { kind, _ in order.append("\(kind)") }
+        service.onWindowCreated = { pid, window in
+            order.append("gate \(pid)")
+            handed = window
+        }
+        service.route(notification: kAXWindowCreatedNotification as String, elementPID: 77, observerPID: nil,
+                      created: CreatedWindow(windowID: 4242, element: nil))
+        XCTAssertEqual(order, ["windowCreated", "gate 77"])
+        XCTAssertEqual(handed?.windowID, 4242)
+
+        // no element read: the gate gets an unread id and walks
+        service.route(notification: kAXWindowCreatedNotification as String, elementPID: 77, observerPID: nil)
+        XCTAssertNil(handed?.windowID)
+
+        service.route(notification: kAXFocusedWindowChangedNotification as String, elementPID: 77, observerPID: nil)
+        XCTAssertEqual(order.filter { $0.hasPrefix("gate") }.count, 2, "only a create goes to the gate")
+    }
 }

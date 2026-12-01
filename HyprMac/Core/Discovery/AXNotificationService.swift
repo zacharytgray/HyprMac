@@ -229,6 +229,11 @@ final class AXNotificationService {
     /// to route into the polling scheduler.
     var onEvent: ((Kind, pid_t) -> Void)?
 
+    /// Sink for a window create, after `onEvent`, with the window the
+    /// event's element names. `WindowManager` decides from it whether the
+    /// create is worth a walk (`CreatedWalkGate`).
+    var onWindowCreated: ((pid_t, CreatedWindow) -> Void)?
+
     /// Sink for a window that moved or resized, by window id. Set by
     /// `WindowManager` so the chrome follows. A move never asks for a poll.
     var onFrameChange: ((CGWindowID) -> Void)?
@@ -490,12 +495,20 @@ final class AXNotificationService {
         var pid: pid_t = 0
         let elementPID = AXUIElementGetPid(element, &pid) == .success ? pid : nil
         let observerPID = entries.first { CFEqual($0.value.observer, observer) }?.key
-        route(notification: notification, elementPID: elementPID, observerPID: observerPID)
+        var created: CreatedWindow?
+        if notification == kAXWindowCreatedNotification as String {
+            // the same cheap id read a move costs
+            var wid: CGWindowID = 0
+            let read = _AXUIElementGetWindow(element, &wid) == .success && wid != 0
+            created = CreatedWindow(windowID: read ? wid : nil, element: element)
+        }
+        route(notification: notification, elementPID: elementPID, observerPID: observerPID, created: created)
     }
 
     /// Pure routing seam used to pin event translation and unavailable AX
     /// metadata without constructing system-owned observer objects.
-    func route(notification: String, elementPID: pid_t?, observerPID: pid_t?) {
+    func route(notification: String, elementPID: pid_t?, observerPID: pid_t?,
+               created: CreatedWindow? = nil) {
         let kind: Kind
         switch notification {
         case kAXWindowCreatedNotification as String:        kind = .windowCreated
@@ -509,6 +522,9 @@ final class AXNotificationService {
         guard let pid = elementPID ?? observerPID else { return }
         if kind == .windowDestroyed { entries[pid]?.ledger.noteDestroyEvent() }
         onEvent?(kind, pid)
+        if kind == .windowCreated {
+            onWindowCreated?(pid, created ?? CreatedWindow(windowID: nil, element: nil))
+        }
     }
 }
 

@@ -980,7 +980,9 @@ before the fix they kept the one on the dead element:
 
 Now the poll that sees the new element swaps the object in both places
 (`WindowManager.adoptRecreatedElements`), and a tile pass does the same for the
-walk it is handed. One notice line per window:
+walk it is handed. A create whose element is a known window's new one walks
+for that reason alone (`ax windowCreated pid=<pid>: AX element re-created for
+<id>`), even with nothing new on screen. One notice line per window:
 
 ```
 AX element re-created: wid=<id> bundle=<id> — window object replaced (tree=true cache=true)
@@ -1605,14 +1607,30 @@ The create-to-admission chain logs at `[notice] [discovery]`, so a Release
 log shows where the time went. A normal window open is two lines:
 
 ```
-ax windowCreated pid=1159: poll due in 200ms
-new-window watch pid=1159 (windowCreated): admitted [4628] 210ms after the event, retries 0, poll (create, waited 200ms)
+ax windowCreated pid=1159: unknown on screen [4628] at +201ms — poll due in 0ms
+new-window watch pid=1159 (windowCreated): admitted [4628] 210ms after the event, retries 0, poll (create, waited 0ms)
 ```
 
-The first line also reads `rides the pending poll (due in 40ms)`,
-`pending poll (due in 10ms) kept, trailing poll due in 200ms` (a poll
-already due runs first and a second one 0.2 s after the create), or
-`pending poll moved up`. `, polls held: workspace transition (900ms left)`
+A create first gets a look, not a walk (`CreatedWalkGate`): 0.2 s after
+the event, and once more 0.3 s later. The first line says why the look
+walks: `unknown on screen [ids]` (a window of the app discovery neither
+knows nor filtered out, on layer 0, 3 or 8), `AX element re-created for
+<id>` (a known window on a new element) or `window id unread`, and at
+`+Nms` after the event. A create the looks found nothing for logs only at
+`.debug`, and walks nothing:
+
+```
+ax windowCreated pid=1159 wid=4630: look due in 200ms
+ax windowCreated pid=1159 [4630]: nothing new on screen by +502ms — no walk
+```
+
+`rides the pending look` means a second create joined the first's look.
+A window that shows after both looks is the window-list tick's (below).
+
+The poll part of the first line also reads `rides the pending poll (due
+in 40ms)`, `pending poll (due in 10ms) kept, trailing poll due in 0ms` (a
+poll already due runs first and a second one at once), or `pending poll
+moved up`. `, polls held: workspace transition (900ms left)`
 (or `mouse button down`, `tiled drag finishing`) means a suppression holds
 polls at that moment. The `poll (…)` part of the second line names the poll's
 triggers, its wait, and `deferred 900ms by workspace transition (…)` when a
@@ -1622,7 +1640,7 @@ A window opened right after a workspace switch is admitted under the
 switch's hold, once the switch is done, by the admit-only pass:
 
 ```
-ax windowCreated pid=1159: poll due in 200ms, polls held: workspace transition (1490ms left)
+ax windowCreated pid=1159: unknown on screen [4628] at +200ms — poll due in 0ms, polls held: workspace transition (1490ms left)
 admitted [4628] during workspace transition (1290ms left on the hold), create, waited 200ms, admit-only during the switch hold
 discovery retile: new=[4628] (admitted during the workspace transition hold)
 new-window watch pid=1159 (windowCreated): admitted [4628] 210ms after the event, retries 0, poll (create, waited 200ms, admit-only during the switch hold)
@@ -1652,7 +1670,8 @@ with the window in `unknown` means AX did not list or answer for it. A
 window the walk's filter dropped is left out of `unknown`, unless its role
 read did not answer. A window a watch gave up on is no evidence for the
 next watch while it stays on screen, so a later create from the same app
-gets its blind retry and then `nothing unknown on screen`. The last line ends `ax retry still
+whose look walks for it gets its blind retry and then `nothing unknown on
+screen`. The last line ends `ax retry still
 due for [4628]` instead of `left to the reconcile` when the walk's own quick
 looks at an unbound or unreadable window are not done yet. A create whose window a focus poll
 already admitted ends with a `.debug` `nothing unknown on screen` line

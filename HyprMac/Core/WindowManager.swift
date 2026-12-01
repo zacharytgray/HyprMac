@@ -139,6 +139,8 @@ class WindowManager {
     private var discoveryFollowUp = DiscoveryFollowUp()
     // hover and the window list tick: windows no event announced
     private var unseenWindowWatch = UnseenWindowWatch()
+    // a window create walks only when a look finds something to admit
+    private var createdWalkGate = CreatedWalkGate()
     // a press whose mouse-up never came, checked when it defers a poll
     private var stalePress = StalePressCheck()
 
@@ -1176,7 +1178,10 @@ class WindowManager {
                 self.dropStandInsNoLongerAllowed("destroyed")
                 self.destroyRecheck.noteDestroy(pid: pid)
                 self.pollingScheduler.schedule(trigger: .destroy)
-            case .windowCreated, .windowDeminiaturized:
+            case .windowCreated:
+                // onWindowCreated looks before anything walks
+                break
+            case .windowDeminiaturized:
                 // trailing: a poll already pending can run ms after this,
                 // before AX lists the window. the watch re-polls if this one
                 // misses it too
@@ -1205,6 +1210,9 @@ class WindowManager {
                 }
                 self.scheduleRestackRefresh(after: 0.05)
             }
+        }
+        axNotifications.onWindowCreated = { [weak self] pid, created in
+            self?.noteWindowCreated(pid: pid, created: created)
         }
 
         tilingEngine.gapSize = config.gapSize
@@ -1434,6 +1442,7 @@ class WindowManager {
         pollingScheduler.stop()
         discoveryFollowUp = DiscoveryFollowUp()
         unseenWindowWatch = UnseenWindowWatch()
+        createdWalkGate.reset()
         screenshotPicker.stop()
         stopMouseTracking()
         watchUniversalControlInput(nil)
@@ -3918,6 +3927,57 @@ class WindowManager {
         guard isRunning,
               unseenWindowWatch.hoverShouldLook(window.windowID, now: CFAbsoluteTimeGetCurrent()) else { return }
         pollForUnseen(unknownOnScreen([window]), via: "hover", after: 0.05)
+    }
+
+    /// A window create: one look at the debounce, a second where the blind
+    /// retry ran, and a walk only when a look finds something a walk could
+    /// admit or adopt (`CreatedWalkGate`).
+    private func noteWindowCreated(pid: pid_t, created: CreatedWindow) {
+        guard isRunning else { return }
+        let (entry, isNew) = createdWalkGate.note(pid: pid, created: created, now: CFAbsoluteTimeGetCurrent())
+        hyprLog(.debug, .discovery, "ax windowCreated pid=\(pid) wid=\(created.windowID.map(String.init) ?? "unread"): "
+                + (isNew ? "look due in \(Int(CreatedWalkGate.firstLook * 1000))ms" : "rides the pending look"))
+        if isNew { armCreatedLook(entry, after: CreatedWalkGate.firstLook) }
+    }
+
+    private func armCreatedLook(_ entry: Int, after delay: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            self?.runCreatedLook(entry)
+        }
+    }
+
+    private func runCreatedLook(_ id: Int) {
+        guard isRunning, let entry = createdWalkGate.entries[id] else { return }
+        let known = stateCache.knownWindowIDs
+        let filtered = accessibility.filteredWindowIDs
+        // ids only, then describe the few discovery does not hold
+        let fresh = (WindowStacking.onScreenIDs() ?? []).filter { $0 != 0 && !known.contains($0) && !filtered.contains($0) }
+        let unknown = CreatedWalkGate.unknownOnScreen(fresh.isEmpty ? [] : WindowStacking.describe(fresh),
+                                                      pid: entry.pid, known: known, filtered: filtered)
+        let reason = CreatedWalkGate.walkReason(
+            created: entry.created, unknownOnScreen: unknown,
+            isKnown: { known.contains($0) },
+            holdsElement: { [stateCache] window in
+                guard let id = window.windowID, let element = window.element,
+                      let cached = stateCache.cachedWindows[id] else { return false }
+                return CFEqual(cached.element, element)
+            })
+        let afterMS = Int(((CFAbsoluteTimeGetCurrent() - entry.since) * 1000).rounded())
+        switch createdWalkGate.decide(entry: id, reason: reason) {
+        case let .walk(pid, since, blindRetry, reason)?:
+            // the watch re-polls if this walk misses the window
+            discoveryFollowUp.watch(pid: pid, reason: "windowCreated", blindRetry: blindRetry, now: since)
+            let outcome = pollingScheduler.schedule(after: 0, trigger: .create, trailing: true)
+            hyprLog(.notice, .discovery, "ax windowCreated pid=\(pid): \(reason) at +\(afterMS)ms — \(outcome.description)"
+                    + (pollHoldReason.map { ", polls held: \($0)" } ?? ""))
+        case let .lookAgain(delay)?:
+            armCreatedLook(id, after: delay)
+        case let .letGo(pid, ids)?:
+            hyprLog(.debug, .discovery, "ax windowCreated pid=\(pid) \(ids): nothing new on screen by +\(afterMS)ms"
+                    + " — no walk")
+        case nil:
+            break
+        }
     }
 
     /// The window list tick (`UnseenWindowWatch`): on-screen ids diffed

@@ -394,3 +394,123 @@ final class StalePressCheckTests: XCTestCase {
         XCTAssertFalse(c.isStale(pressHeld: true, physicalDown: false, now: 0.3))
     }
 }
+
+// CreatedWalkGateTests pin when a window create walks the desktop: only
+// when a look finds a window a walk could admit or adopt.
+final class CreatedWalkGateTests: XCTestCase {
+
+    private let pid: pid_t = 55415
+
+    private func created(_ id: CGWindowID?) -> CreatedWindow {
+        CreatedWindow(windowID: id, element: nil)
+    }
+
+    private func win(_ id: CGWindowID, pid: pid_t = 55415, layer: Int = 0) -> StackedWindow {
+        StackedWindow(windowID: id, ownerPID: pid, layer: layer,
+                      bounds: CGRect(x: 0, y: 0, width: 400, height: 400))
+    }
+
+    private func reason(_ created: [CreatedWindow], unknown: [CGWindowID] = [],
+                        known: Set<CGWindowID> = [], holds: Set<CGWindowID> = []) -> String? {
+        CreatedWalkGate.walkReason(created: created, unknownOnScreen: unknown,
+                                   isKnown: { known.contains($0) },
+                                   holdsElement: { $0.windowID.map(holds.contains) ?? false })
+    }
+
+    func testACreateWithNothingUnknownOnScreenNeverWalks() {
+        // messages: a create for its known window, nothing new on screen
+        var gate = CreatedWalkGate()
+        let (entry, isNew) = gate.note(pid: pid, created: created(50016), now: 10)
+        XCTAssertTrue(isNew)
+        let first = reason([created(50016)], known: [50016], holds: [50016])
+        XCTAssertNil(first)
+        XCTAssertEqual(gate.decide(entry: entry, reason: first), .lookAgain(after: 0.3),
+                       "a second look where the blind retry walked")
+        XCTAssertEqual(gate.decide(entry: entry, reason: nil), .letGo(pid: pid, windowIDs: [50016]))
+        XCTAssertTrue(gate.entries.isEmpty)
+    }
+
+    func testACreateWithAnUnknownWindowOnScreenWalksAtTheFirstLook() {
+        var gate = CreatedWalkGate()
+        let (entry, _) = gate.note(pid: pid, created: created(48884), now: 10)
+        let first = reason([created(48884)], unknown: [48884])
+        XCTAssertEqual(first, "unknown on screen [48884]")
+        XCTAssertEqual(gate.decide(entry: entry, reason: first),
+                       .walk(pid: pid, since: 10, blindRetry: true, reason: "unknown on screen [48884]"),
+                       "the watch keeps its blind retry, as the create poll had")
+    }
+
+    func testAWindowThatShowsLateWalksAtTheSecondLook() {
+        // orca 13:20:12: not on screen at +200ms, admitted by the blind retry
+        var gate = CreatedWalkGate()
+        let (entry, _) = gate.note(pid: pid, created: created(52676), now: 10)
+        XCTAssertEqual(gate.decide(entry: entry, reason: reason([created(52676)])), .lookAgain(after: 0.3))
+        let second = reason([created(52676)], unknown: [52676])
+        XCTAssertEqual(gate.decide(entry: entry, reason: second),
+                       .walk(pid: pid, since: 10, blindRetry: false, reason: "unknown on screen [52676]"),
+                       "the blind retry is spent: later retries need evidence")
+    }
+
+    func testAWindowThatShowsAfterBothLooksIsLeftToTheListTick() {
+        var gate = CreatedWalkGate()
+        let (entry, _) = gate.note(pid: pid, created: created(60001), now: 10)
+        _ = gate.decide(entry: entry, reason: nil)
+        XCTAssertEqual(gate.decide(entry: entry, reason: nil), .letGo(pid: pid, windowIDs: [60001]))
+        // a moment later it shows: the next tick asks for it
+        var watch = UnseenWindowWatch()
+        let server = [win(1), win(60001)]
+        let found = watch.listTick(listed: server.map(\.windowID), skip: [1],
+                                   describe: { ids in server.filter { ids.contains($0.windowID) } },
+                                   isRegular: { _ in true }, ownPID: 2)
+        XCTAssertEqual(found, [pid: [60001]])
+    }
+
+    func testARecreatedElementOfAKnownWindowWalks() {
+        // granola orders its window out and back in: same id, new element.
+        // only a walk adopts the new one
+        XCTAssertEqual(reason([created(46897)], known: [46897], holds: []),
+                       "AX element re-created for 46897")
+        XCTAssertNil(reason([created(46897)], known: [46897], holds: [46897]))
+    }
+
+    func testAnUnreadWindowIDWalks() {
+        XCTAssertEqual(reason([created(nil)]), "window id unread")
+    }
+
+    func testAnUnknownIDNotOnScreenYetIsNoReasonToWalk() {
+        // a walk binds only windows the window server shows
+        XCTAssertNil(reason([created(70000)]))
+    }
+
+    func testABurstSharesOneLook() {
+        var gate = CreatedWalkGate()
+        let a = gate.note(pid: pid, created: created(1), now: 10)
+        let b = gate.note(pid: pid, created: created(2), now: 10.002)
+        let c = gate.note(pid: pid, created: created(3), now: 10.04)
+        XCTAssertTrue(a.isNew)
+        XCTAssertEqual([b.entry, c.entry], [a.entry, a.entry])
+        XCTAssertFalse(b.isNew || c.isNew)
+        // too close to the look: its own, so it still gets a full debounce
+        let d = gate.note(pid: pid, created: created(4), now: 10.1)
+        XCTAssertTrue(d.isNew)
+        let e = gate.note(pid: 99, created: created(5), now: 10.01)
+        XCTAssertTrue(e.isNew, "another app looks on its own")
+        XCTAssertEqual(gate.entries[a.entry]?.created.compactMap(\.windowID), [1, 2, 3])
+    }
+
+    func testUnknownOnScreenTakesEveryWalkedLayerAndSkipsKnownAndFiltered() {
+        let windows = [win(1), win(2), win(3, layer: 3), win(4, layer: 8), win(5, layer: 25),
+                       win(6, pid: 99), win(7), win(8)]
+        let unknown = CreatedWalkGate.unknownOnScreen(windows, pid: pid, known: [1], filtered: [7])
+        XCTAssertEqual(unknown, [2, 3, 4, 8], "a file panel sits on layer 3, a dialog on 8")
+    }
+
+    func testResetDropsPendingLooks() {
+        var gate = CreatedWalkGate()
+        let (entry, _) = gate.note(pid: pid, created: created(1), now: 10)
+        gate.reset()
+        XCTAssertNil(gate.decide(entry: entry, reason: "x"))
+        let (next, _) = gate.note(pid: pid, created: created(1), now: 11)
+        XCTAssertNotEqual(next, entry, "a stale timer never settles a new look")
+    }
+}
