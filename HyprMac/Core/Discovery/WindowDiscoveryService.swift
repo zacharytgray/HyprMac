@@ -223,7 +223,7 @@ final class WindowDiscoveryService {
          displayManager: DisplayManager,
          workspaceManager: WorkspaceManager,
          bundleIDForPID: @escaping (pid_t) -> String? = { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier },
-         isWindowSizeSettable: @escaping (HyprWindow) -> Bool? = { $0.isSizeSettable },
+         isWindowSizeSettable: @escaping (HyprWindow) -> Bool? = { $0.isResizable },
          windowTitle: @escaping (HyprWindow) -> String? = { $0.title },
          hasCloseButton: @escaping (HyprWindow) -> Bool? = { $0.hasCloseButton }) {
         self.stateCache = stateCache
@@ -1025,7 +1025,9 @@ final class WindowDiscoveryService {
                 // read once, at first sight. some apps make a window
                 // resizable a moment after it opens, so ask again
                 fixedSizeRechecks[w.windowID] = (0, now().addingTimeInterval(Self.fixedSizeRecheckDelays[0]))
-                hyprLog(.notice, .discovery, "auto-float \(reason.rawValue): '\(title ?? "?")' (\(w.windowID))"
+                // AX allowed the size: the app declared min equal to max
+                let declared = w.isSizeSettable == true ? " (declares one fixed size)" : ""
+                hyprLog(.notice, .discovery, "auto-float \(reason.rawValue)\(declared): '\(title ?? "?")' (\(w.windowID))"
                         + " \(bundleIDForPID(w.ownerPID) ?? "pid \(w.ownerPID)") — re-checked"
                         + " \(Self.fixedSizeRecheckDelays.count) times over"
                         + " \(Self.fixedSizeRecheckDelays.reduce(0, +))s"

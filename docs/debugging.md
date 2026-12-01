@@ -322,7 +322,8 @@ and writes it the same way. A min-size refusal read from a
 position-first window stays that window's: its `min-size record:` line ends in
 `shared=false` and the app hint does not move. An open or save panel's
 refusal stays the panel's the same way, and its line ends
-`shared=false filePanel=true`.
+`shared=false filePanel=true`. So does a window that declares one fixed size
+(min equal to max), `shared=false fixedSize=true`.
 
 With `defaults write <bundle id> HyprMacFrameWriteTrace -bool YES` (off by
 default in every build, since the reads run inside the write deadline), each
@@ -429,7 +430,8 @@ time since the previous setter to the same window.
   bundle id never gets one.
 - `min-size app hint: bundle=<id> old=<w>x<h> kept from=<id> actual=<w>x<h>
   source=accepted filePanel=true` — an open or save panel took a size below
-  the hint, and the hint stayed: the panel's sizes are its own.
+  the hint, and the hint stayed: the panel's sizes are its own. A window
+  that declares one fixed size logs `fixedSize=true` here instead.
 - `min-size app hint capped: wid=<id> old=<w>x<h> new=<w>x<h>
   source=declared` (`.notice`) — the window has declared a floor of its own
   below the hint it borrowed, so the borrowed entry came down to it.
@@ -1971,12 +1973,16 @@ AX walk within its budget again
 ```
 
 A new window whose size is not settable floats, and is asked again 0.5, 1.5
-and 3.5 s later. If it became resizable and is still floating, not on the
+and 3.5 s later. So does one whose app declares one fixed size, min equal to
+max on both axes (BetterTouchTool's About window, 1015x639), even though AX
+calls its size settable. Its line says `(declares one fixed size)`. Hypr+T,
+tile rules and maximize refuse it the same way. If it became resizable and is still floating, not on the
 scratchpad, and not on a disabled monitor, it goes back to tiling through
 the next retile. Its `discovery retile:` line names it as `unfloated=[…]`.
 
 ```
 auto-float window is not resizable: 'Untitled' (4630) com.example.App — re-checked 3 times over 3.5s
+auto-float window is not resizable (declares one fixed size): 'About BetterTouchTool' (64832) com.hegenberg.bettertouchtool-setapp — re-checked 3 times over 3.5s
 auto-float re-check: 'Untitled' (4630) is resizable now — handing it back to tiling
 ```
 

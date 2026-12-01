@@ -19,7 +19,8 @@ import Cocoa
 /// move, a tiled drag) sets it aside the way it sets an `observed` bound
 /// aside — it is somebody else's evidence, and this window has never been
 /// asked. A window that declares a smaller floor of its own is held to that
-/// instead, and an open or save panel never feeds the hint.
+/// instead. An open or save panel, and a window that declares one fixed
+/// size, never feed the hint.
 enum MinSizeProvenance: String {
     case seeded, observed, appHint
 }
@@ -94,6 +95,11 @@ class MinSizeMemory {
     /// `DeclaredSizeLimits`; tests leave it off so fake ids never reach a
     /// real window.
     var declaredMinimum: (CGWindowID) -> CGSize? = { _ in nil }
+    /// A window that declares min equal to max (`DeclaredSizeLimits
+    /// .isFixedSize`). It floats on admission, but a readback can still
+    /// reach here (a float rule changed, an earlier admission); its size is
+    /// its own, like a file panel's. Off in tests, as above.
+    var declaresFixedSize: (CGWindowID) -> Bool = { _ in false }
     /// Windows that kept their own length on an axis, see `FixedSize`.
     private var fixedWindows: [CGWindowID: FixedSize] = [:]
     /// Unproven evidence waiting for the retry to show it again.
@@ -276,9 +282,11 @@ class MinSizeMemory {
         known[id] = entry
         carriedHintAxes[id] = keep.isEmpty ? nil : keep
         mirror(entry, onto: window)
-        // an open or save panel's floor is the panel's, not the app's
+        // an open or save panel's floor is the panel's, not the app's, and
+        // so is a fixed-size window's
         let filePanel = sharedWithApp && window.isFilePanel
-        let shared = sharedWithApp && !filePanel
+        let fixedSize = sharedWithApp && !filePanel && declaresFixedSize(id)
+        let shared = sharedWithApp && !filePanel && !fixedSize
         // a carried axis is the app's own hint; it does not raise itself
         if shared { rememberAppHint(for: window, evidence) }
         hyprLog(.debug, .lifecycle, "min-size record: wid=\(id) "
@@ -286,6 +294,7 @@ class MinSizeMemory {
                 + "actual=\(Self.text(actual)) axis=\(axis) phase=\(phase.rawValue) "
                 + "source=readback" + (shared ? "" : " shared=false")
                 + (filePanel ? " filePanel=true" : "")
+                + (fixedSize ? " fixedSize=true" : "")
                 + (keep.isEmpty ? "" : " kept-hint=" + keep.map(\.rawValue).sorted().joined(separator: "+")))
         return true
     }
@@ -379,10 +388,11 @@ class MinSizeMemory {
             height: accepted.height > 0 && accepted.height < existing.height - delta
                 ? accepted.height : existing.height)
         guard lowered != existing else { return }
-        if window.isFilePanel {
+        if window.isFilePanel || declaresFixedSize(window.windowID) {
             hyprLog(.debug, .lifecycle, "min-size app hint: bundle=\(bundleID) "
                     + "old=\(Self.text(existing)) kept from=\(window.windowID) "
-                    + "actual=\(Self.text(accepted)) source=accepted filePanel=true")
+                    + "actual=\(Self.text(accepted)) source=accepted "
+                    + (window.isFilePanel ? "filePanel=true" : "fixedSize=true"))
             return
         }
         if isUsable(lowered) {

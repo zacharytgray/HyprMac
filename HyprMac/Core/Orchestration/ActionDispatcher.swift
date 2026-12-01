@@ -1392,7 +1392,7 @@ final class ActionDispatcher {
     }
 
     private func canFill(_ window: HyprWindow, on screen: NSScreen) -> Bool {
-        window.isSizeSettable != false && !window.isFullscreen
+        window.isResizable != false && !window.isFullscreen
             && !workspaceManager.isMonitorDisabled(screen)
     }
 

@@ -278,6 +278,7 @@ class WindowManager {
         self.tilingEngine = TilingEngine(displayManager: displayManager)
         self.tilingEngine.keepFixedSizeHints(in: .shared)
         self.tilingEngine.declaredMinimum = { DeclaredSizeLimits.read($0)?.min }
+        self.tilingEngine.declaresFixedSize = { DeclaredSizeLimits.read($0)?.isFixedSize == true }
         self.discovery = WindowDiscoveryService(
             stateCache: stateCache,
             accessibility: accessibility,
