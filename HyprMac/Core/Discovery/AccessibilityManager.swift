@@ -79,6 +79,12 @@ class AccessibilityManager {
     /// the filter answered, so they are not windows discovery has yet to
     /// see, and no follow-up poll waits for them.
     private(set) var filteredWindowIDs: Set<CGWindowID> = []
+    /// The window-server ids the last walk looked at: its own snapshot of
+    /// the window list, for the apps whose window list it read. A window
+    /// that showed after that snapshot, or one of an app the walk skipped
+    /// or that did not answer, is not in it, so no follow-up treats it as
+    /// walked past (`DiscoveryFollowUp.afterPoll`).
+    private(set) var lookedAtWindowIDs: Set<CGWindowID> = []
 
     /// Messaging timeout for the discovery walk. The process-wide default is
     /// one second, which is what one stalled app costs the main thread per
@@ -467,6 +473,7 @@ class AccessibilityManager {
         var unreadable: Set<CGWindowID> = []
         var filtered: Set<CGWindowID> = []
         var unbound: Set<CGWindowID> = []
+        var lookedAt: Set<CGWindowID> = []
         var skipped: [String] = []
         var overBudget: [pid_t] = []
         var overBudgetBundles: [String] = []
@@ -552,6 +559,7 @@ class AccessibilityManager {
                 continue
             }
             stallBackoff.noteSuccess(pid)
+            lookedAt.formUnion(cgEntries.map(\.windowID))
             if let n = axListFailures.removeValue(forKey: pid) {
                 hyprLog(.notice, .discovery, "AX window-list read recovered for \(bundle) after \(n) failed cycle(s)")
             }
@@ -789,6 +797,7 @@ class AccessibilityManager {
         pacing.finishWalk(skipped: overBudget, running: runningPIDs)
         unreadableWindowIDs = unreadable
         filteredWindowIDs = filtered
+        lookedAtWindowIDs = lookedAt
         readWindowIDs = Set(windows.map(\.windowID))
         unboundWindowIDs = unbound
         lastWalkDuration = now().timeIntervalSince(walkStarted)

@@ -149,15 +149,21 @@ struct DiscoveryFollowUp {
 
     /// Settle every watch against a finished poll. `admitted` holds the
     /// windows this poll made known, by app; `unknown` is the window
-    /// server's unknown on-screen windows read after it.
+    /// server's unknown on-screen windows read after it. `lookedAt` is
+    /// what the walk itself saw (`AccessibilityManager.lookedAtWindowIDs`),
+    /// nil for all of `unknown`. Only those count as walked past: a window
+    /// that showed after the walk read the window list, or one of an app
+    /// the walk skipped or that did not answer, was never looked at. Such a
+    /// window used to count anyway, so the tick never asked for it: a
+    /// stalled app's window sat on screen 1.7 s until its backoff ended.
     mutating func afterPoll(admitted: [pid_t: [CGWindowID]], unknown: [pid_t: [CGWindowID]],
-                            now: TimeInterval) -> [Outcome] {
+                            lookedAt: Set<CGWindowID>? = nil, now: TimeInterval) -> [Outcome] {
         let onScreen = Set(unknown.values.joined())
         for id in onScreen where firstSeen[id] == nil { firstSeen[id] = now }
         // admitted and departed windows drop out here, so read `onScreenMS`
         // for this poll's newcomers before calling
         firstSeen = firstSeen.filter { onScreen.contains($0.key) }
-        seenByPoll = onScreen
+        seenByPoll = lookedAt.map(onScreen.intersection) ?? onScreen
         asked = []
         givenUp.formIntersection(onScreen)
 

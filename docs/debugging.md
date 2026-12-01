@@ -1680,7 +1680,11 @@ already admitted ends with a `.debug` `nothing unknown on screen` line
 after one extra look.
 
 A focus or main-window change that names a known window still polls when
-the app has an unknown window on screen that no poll has seen yet:
+the app has an unknown window on screen that no poll has seen yet. A poll
+has seen a window only when its walk looked at it: the window was in the
+walk's snapshot of the window list and its app answered. A window of a
+stalled or skipped app, or one that showed while the poll ran, is still
+asked for:
 
 ```
 ax axMain pid=1159: window(s) [4628] on screen that no poll has seen — poll due in 150ms

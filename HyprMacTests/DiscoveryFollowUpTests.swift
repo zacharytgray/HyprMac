@@ -128,6 +128,24 @@ final class DiscoveryFollowUpTests: XCTestCase {
         XCTAssertEqual(out, [.admitted(pid: pid, windowIDs: [4628], afterMS: 500, retries: 1, reason: "windowCreated")])
     }
 
+    func testAWindowTheWalkNeverLookedAtIsStillAskedFor() {
+        // stall probe 12:30:28: the walk skipped the stalled app, the window
+        // showed before the poll read the window list after it. counting it
+        // walked past kept the tick quiet until the backoff ran out at +1.7 s
+        var f = DiscoveryFollowUp()
+        _ = f.afterPoll(admitted: [:], unknown: [pid: [23432], 99: [7]], lookedAt: [7, 8], now: 10)
+        XCTAssertEqual(f.seenByPoll, [7])
+        let asked = f.ask([pid: [23432], 99: [7]], reason: "window list", now: 10.1)
+        XCTAssertEqual(asked.map(\.pid), [pid], "only the window the walk looked at counts as seen")
+        XCTAssertEqual(asked.first?.windowIDs, [23432])
+    }
+
+    func testWithoutALookedAtSetEveryUnknownWindowCountsAsWalkedPast() {
+        var f = DiscoveryFollowUp()
+        _ = f.afterPoll(admitted: [:], unknown: [pid: [23432]], now: 10)
+        XCTAssertTrue(f.ask([pid: [23432]], reason: "window list", now: 10.1).isEmpty)
+    }
+
     func testCreateGetsOneBlindRetryThenSettlesWithNothingOnScreen() {
         // Dia sends its create after the focus poll already admitted the
         // window: nothing is left to find, so one extra look and done

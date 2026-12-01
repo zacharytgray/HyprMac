@@ -3870,7 +3870,8 @@ class WindowManager {
             return "AX \(allWindows.filter { $0.ownerPID == pid }.count), CG \(cg.count), "
                 + "unknown on screen \((unknown[pid] ?? []).sorted()), unreadable \(unreadable)"
         }
-        for outcome in discoveryFollowUp.afterPoll(admitted: admitted, unknown: unknown, now: now) {
+        for outcome in discoveryFollowUp.afterPoll(admitted: admitted, unknown: unknown,
+                                                   lookedAt: accessibility.lookedAtWindowIDs, now: now) {
             switch outcome {
             case let .admitted(pid, ids, afterMS, retries, reason):
                 hyprLog(.notice, .discovery, "new-window watch pid=\(pid) (\(reason)): admitted \(ids) "

@@ -292,7 +292,11 @@ These types decompose what would otherwise be a monolithic
   earlier watch gave up on, while it stays on screen. A
   focus or main-window event on an already known window polls only when the
   app has such a window that no poll has walked past yet, so a window
-  discovery rejects costs one poll, not one per focus change.
+  discovery rejects costs one poll, not one per focus change. Walked past
+  means the walk looked at it (`AccessibilityManager.lookedAtWindowIDs`):
+  it was in the walk's own window-list snapshot and its app's window list
+  answered. A window that showed after that snapshot, or one of an app the
+  walk skipped or that stalled, stays askable by hover, focus and the tick.
 - **`UnseenWindowWatch`** finds windows no event announced, for apps that
   post no AX event when a window opens. Hover reports the unknown layer-0
   window on top under the pointer (`MouseTrackingManager
