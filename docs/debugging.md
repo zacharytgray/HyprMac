@@ -2045,8 +2045,11 @@ window 4630 AX subscriptions incomplete after 5 tries (destroy err 0, miniaturiz
 ### "Why isn't this window managed?" (filtered windows, pop-ups, Quick Look)
 
 Discovery keeps only what `WindowAdmissionFilter` admits: standard windows,
-pop-ups (dialogs, alerts, palettes, windows of apps that are not regular),
-which always float, and Quick Look panels, which always float too.
+pop-ups (dialogs, alerts, palettes, fixed-size windows of apps that are not
+regular), which always float, and Quick Look panels, which always float too.
+A resizable standard window on layer 0 tiles even when its app is an
+accessory app (BetterTouchTool's settings); `app=notRegular` on a
+`pop-up admitted` line for a resizable `AXStandardWindow` is a bug.
 Everything else is dropped before it can claim a CG id. Each dropped window
 logs once per window id per launch, `[notice] [discovery]`:
 

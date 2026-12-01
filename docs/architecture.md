@@ -285,8 +285,12 @@ These types decompose what would otherwise be a monolithic
   (`WindowStacking.onScreenIDs`, `CGWindowListCreate`, about 0.1 ms of
   CPU) and describes just the ids discovery does not hold and the tick has
   not settled. Both go through `DiscoveryFollowUp.ask`, so each window costs
-  one `new-window` poll and one watch.
-- **`AXNotificationService`** owns one `AXObserver` per regular app and
+  one `new-window` poll and one watch. A closed window back on screen
+  under its old id counts as unknown (`DiscoveryFollowUp.heldIDs` leaves
+  out only hidden windows that keep a slot), and the tick asks for an
+  accessory app's window once it is big enough for the walk to read.
+- **`AXNotificationService`** owns one `AXObserver` per regular app, plus
+  one for any other app as soon as discovery admits a window of it, and
   translates their AX notifications (window created / destroyed /
   miniaturized / deminiaturized, focused-window changed, main-window
   changed) into `schedule(after:)` calls on `PollingScheduler`. Window
@@ -983,19 +987,25 @@ See `docs/tiling-algorithm.md` for the full algorithm walkthrough.
 
 ## Pop-ups
 
-Only standard windows of regular apps tile. Every other real window is a
-pop-up and floats, so a dialog can't end up buried behind a tile.
+Only standard windows tile. Every other real window is a pop-up and
+floats, so a dialog can't end up buried behind a tile.
 `WindowAdmissionFilter.classify` (`Core/Discovery`) decides, with plain
 values in:
 
 - **Standard** (tiles as always): role `AXWindow`, subrole
-  `AXStandardWindow` or none, not modal, and its app is regular.
+  `AXStandardWindow` or none, not modal, and its app is regular. An app
+  that is not regular gets the same when the window is on layer 0 and
+  resizable (`HyprWindow.isResizable`, AX can't say counts as yes):
+  BetterTouchTool's settings and configuration windows. BTT flips between
+  regular and accessory while its settings are open, and the same window
+  used to swap between tile and pop-up with it.
 - **Pop-up** (always floats): any other `AXWindow`. That covers dialogs
   and alerts (`AXDialog`, modal or not), Open and Save panels run with
   `runModal()` (they report `AXDialog` and `AXModal`, unlike the
   non-modal ones), palettes (`AXFloatingWindow`), system dialogs, and
-  every window of an app that is not regular, such as About This Mac
-  (System Information running as a UI element, `AXStandardWindow`).
+  the fixed-size windows of an app that is not regular, such as About
+  This Mac (System Information running as a UI element,
+  `AXStandardWindow`, its size not settable).
 - **Kept out**: roles other than `AXWindow` (sheets, menus, popovers,
   help tags); subroles in `deniedSubroles` (`AXUnknown`, which helper and
   overlay windows report, and `AXSiriUIAffordance`); and any pop-up whose
