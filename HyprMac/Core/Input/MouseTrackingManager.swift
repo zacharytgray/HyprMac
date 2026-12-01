@@ -155,6 +155,11 @@ class MouseTrackingManager {
     /// overlay) is open. The hit test skips our own windows, so without
     /// this the window under the panel takes focus, and its synthetic click.
     var isOwnUIOpen: () -> Bool = { false }
+    /// Universal Control is frontmost and still holds the keyboard. A front
+    /// switch now makes it keep the keys until a real click
+    /// (`UniversalControlHold`). Called on each eligible move: it also notes
+    /// that the pointer is back on this Mac.
+    var isKeyboardWithUniversalControl: () -> Bool = { false }
     // minimum spacing between eligible checks. skipped events are not replayed.
     // WindowManager derives this from the user-configured response rate.
     var hoverThrottleInterval: () -> CFAbsoluteTime = { Tuning.throttleInterval }
@@ -270,6 +275,11 @@ class MouseTrackingManager {
         if isOwnUIOpen() {
             noteBlocked("HyprMac panel open")
             hyprLog(.debug, .mouse, "ffm-bail: HyprMac panel open")
+            return false
+        }
+        if isKeyboardWithUniversalControl() {
+            noteBlocked("Universal Control has the keyboard")
+            hyprLog(.debug, .mouse, "ffm-bail: Universal Control has the keyboard")
             return false
         }
         if isMouseFocusSuppressed() {
@@ -430,10 +440,10 @@ class MouseTrackingManager {
             return
         }
         // the same gates the live hover path honours: a native menu, a Dock
-        // popup, and, after a mouse-up only, the moment after a keyboard
+        // popup, Universal Control holding the keys, and, after a mouse-up only, the moment after a keyboard
         // action. a click on a menu or the Dock used to refocus the tile
         // under the cursor through them
-        guard !menuTracking, !dockIsActive, !isOwnUIOpen() else { return }
+        guard !menuTracking, !dockIsActive, !isOwnUIOpen(), !isKeyboardWithUniversalControl() else { return }
         if afterMouseUp, isMouseFocusSuppressed() { return }
         let mouseNS = mouseLocationNS()
         let cgY = primaryScreenHeight() - mouseNS.y

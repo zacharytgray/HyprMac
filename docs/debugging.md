@@ -1074,7 +1074,7 @@ Log lines, all at notice level:
 |---|---|---|
 | `ffm paused: popup wid=<id> pid=<pid> layer=<n> bounds=<rect>` | mouse | hover focus stopped for an open menu |
 | `ffm resumed: popup <id> gone` | mouse | hover focus back |
-| `ffm blocked <n>s: <reason>` | mouse | hover refused for one reason for 5 s. The reason is a held button, a menu, the Dock, a HyprMac panel (the menu bar panel or an overlay, which the hit test sees through), the quiet window after an action, a raised window of the front app, an unmanaged window on top, or an app's pop-up on top (`pop-up <id> on top`) |
+| `ffm blocked <n>s: <reason>` | mouse | hover refused for one reason for 5 s. The reason is a held button, a menu, the Dock, a HyprMac panel (the menu bar panel or an overlay, which the hit test sees through), Universal Control holding the keyboard (see "Keys go nowhere after Universal Control"), the quiet window after an action, a raised window of the front app, an unmanaged window on top, or an app's pop-up on top (`pop-up <id> on top`) |
 | `ffm unblocked after <n>s: <reason>` | mouse | that reason ended |
 | `screenshot picker open\|closed: <reason>` | lifecycle | the dim comes down while macOS's picker is up. The picker stops at the dim panel over an inactive window, whatever its `ignoresMouseEvents` and `sharingType` say |
 | `press state stuck with no button held — clearing` | mouse | a mouse-up never arrived. Hover and window polling would have stood down until the next real click |
@@ -2229,7 +2229,13 @@ Read it field by field:
 - `remap=missing|unreadable` or `keyboardsWithoutRemap=[…]`: the Caps
   Lock → F18 entry is gone. HyprMac puts it back at once (see #103 above).
 - `keyTaps`: other apps' active taps that take key downs. One of them can
-  drop keys before HyprMac's tap.
+  drop keys before HyprMac's tap. `hid` ones run before HyprMac's session
+  tap; ` off` means macOS turned that tap off. Granola's `DictationUtils`
+  holds an active `hid` tap during meetings. All three misses of
+  2026-11-30 with it present fell inside Universal Control holds (below),
+  so nothing yet says it drops F18.
+- `front=Universal Control(<pid>)`: the keyboard is with Universal
+  Control. See "Keys go nowhere after Universal Control".
 
 Checked on the hub (macOS 15.8, 2026-11-30): with secure input held by a
 test app, front or not, a session tap saw 0 of the posted F18 events and
@@ -2243,6 +2249,73 @@ types on. HyprMac then logs `debug: stand-in physical Caps Lock down`:
 # Swift: DistributedNotificationCenter.default().postNotificationName(
 #   .init("com.zachgray.HyprMac.debug.capsLockPressed"), object: nil, userInfo: nil, deliverImmediately: true)
 ```
+
+### Keys go nowhere after Universal Control
+
+The pointer came back from an iPad or another Mac, hover still moved the dim,
+but typing went nowhere and Hypr presses missed until a click. The
+`hypr miss` line said `front=Universal Control(<pid>)` and `tapLastKey` was
+old: no key reached the tap at all.
+
+What Universal Control does (bundle id `com.apple.universalcontrol`), from
+its own log on a MacBook, 2026-11-30:
+
+1. When the keyboard moves to the other device, it filters the keyboard at
+   the HID level (`set masks: filter=20848`) and makes itself the front app
+   (`SetFrontProcess`).
+2. When the pointer comes back (`Move Target to Local`), it lets the pointer
+   go but keeps the keyboard (`filter=8`).
+3. About 1.1 s later, if it is still the front app, it fronts the app that
+   had the keyboard before, lets the keys go (`filter=0`) and logs
+   `Re-activating key focus appearance`.
+4. If any other app took the front first, it logs `Skipping key focus
+   activation (no longer front-most)` and keeps the keys until a real click
+   on this Mac (`Move Target to IDS …, keyboard true`).
+
+Hover focus fronted the window under the pointer 0.1 to 1 s after the
+return, so step 4 won. On that day 39 of 50 skips came 0 to 100 ms after a
+HyprMac `focusWithoutRaise`; the other 11 came from real clicks, which give
+the keys back anyway. The one hand-back that went through had no HyprMac
+focus in between. A synthetic click can't end it: `focusViaSyntheticClick`
+posts to the app's pid and never reaches the HID level Universal Control
+watches.
+
+HyprMac now waits (`UniversalControlHold`). While Universal Control is the
+front app, hover and refocus-under-cursor stand down; the first pointer move
+here starts a 3 s cap. When another app takes the front, the window under
+the pointer takes focus 0.1 s later. Log lines, `.notice`, `[focus]`:
+
+```
+Universal Control took the front (keyboard on the other device); hover focus waits until it hands the keyboard back
+Universal Control: pointer back on this Mac; hover waits for the keyboard, up to 3 s
+Universal Control handed the front to com.microsoft.teams2 pid=28035, 1.10s after the pointer came back; focusing the window under the pointer
+Universal Control still frontmost 3 s after the pointer came back; hover focus resumes
+```
+
+The last one means Universal Control kept the front past the cap, and hover
+went back to work. If keys still go nowhere then, a click gets them back.
+
+To read Universal Control's side on the Mac it happened on:
+
+```bash
+/usr/bin/log show --last 1h --style compact --predicate 'process == "UniversalControl" AND
+  (eventMessage CONTAINS[c] "key focus" OR eventMessage CONTAINS "Move Target" OR
+   eventMessage CONTAINS "set masks" OR eventMessage CONTAINS "SetFrontProcess")'
+```
+
+Debug builds take a stand-in for live checks on a Mac with no iPad: any app
+can play Universal Control. Post the distributed notification
+`com.zachgray.HyprMac.debug.universalControlStandIn` with userInfo
+`bundleID` (empty ends it). HyprMac logs `debug: Universal Control
+stand-in = <id>`.
+
+`focusWithoutRaise(<id>) activate dropped` at `.debug` is not this. It shows
+after nearly every hover focus to an inactive app: about 2,000 times in
+that MacBook's day, and focus went through on almost all of them. HyprMac is a background app, so macOS 14 and later treat its
+`NSRunningApplication.activate` as a request that the active app has to
+yield to, and drop it. The SkyLight front-process call and the synthetic
+click are what move focus; the line only says `activate()` did nothing on
+its own.
 
 ### HyprMac quit right after launch
 
