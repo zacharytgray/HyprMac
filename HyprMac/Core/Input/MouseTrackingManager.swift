@@ -421,7 +421,10 @@ class MouseTrackingManager {
     /// it. The other callers run right after a keyboard action themselves
     /// (a window hidden, a scratchpad toggle) and must not be gated by it,
     /// or a send-to-scratchpad left focus on the window it had just parked.
-    func refocusUnderCursor(afterMouseUp: Bool = false) {
+    /// `evenIfRecorded` focuses the window under the pointer even when the
+    /// record already names it: hover recorded it while Universal Control
+    /// held the keyboard and its front switch waited (`UniversalControlHold`).
+    func refocusUnderCursor(afterMouseUp: Bool = false, evenIfRecorded: Bool = false) {
         mainThreadOnly()
         // the synthetic click in focusForFFM would close an open menu
         if let popup = openPopup(maxAge: 0) {
@@ -459,7 +462,7 @@ class MouseTrackingManager {
                 noteCacheAgreement(stackID: topmostID, rect: rect, cached: cached, at: cgPoint)
                 // already focused: a refocus would re-fire the synthetic
                 // click and flash the border on every click in the window
-                guard topmostID != lastID, let target = cachedWindow(topmostID) else { return }
+                guard topmostID != lastID || evenIfRecorded, let target = cachedWindow(topmostID) else { return }
                 refocus(target)
                 return
             }
@@ -473,7 +476,7 @@ class MouseTrackingManager {
         // tile and that tile still exists — no refocus needed. when the
         // previously-focused window is gone, tiledPositions won't contain
         // its ID, the guard falls through, and a fallback is picked below.
-        if lastID != 0, let lastRect = tiledPositions()[lastID], lastRect.contains(cgPoint) {
+        if !evenIfRecorded, lastID != 0, let lastRect = tiledPositions()[lastID], lastRect.contains(cgPoint) {
             return
         }
 
