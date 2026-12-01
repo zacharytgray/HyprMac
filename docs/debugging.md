@@ -916,6 +916,20 @@ until another window is recorded. A bare Hypr press then logs
 never `ensureFocus-tiled` for the tile under the cursor on the other
 monitor.
 
+### Hover focus feels slow
+
+Each hover focus logs its main-thread cost at `.debug`:
+
+```
+ffm <id>: focus 12ms, chrome 9ms
+```
+
+`focus` runs from the hover to the synthetic click going out: the floater
+raise, the focus writes, and the click. `chrome` is the border, outlines and
+dim that follow. Neither waits on an AX frame read when the window list has
+the window (`HyprWindow.onScreenFrame`). The full-screen check still asks the
+front app over AX, with a 0.25 s timeout per read.
+
 ### Focus bounces between two tiles on every click
 
 Look for `focus A → B (refocus-under-cursor)` about 200 ms after a mouse-up,
@@ -1350,9 +1364,11 @@ Some windows stop updating their AX frame. CARROT Weather's floating window
 keeps its first centered position after every drag. The chrome (focus border,
 floater outlines, brackets, dim holes), the pointer warp, the synthetic focus
 click and the floater drag follow use the window list instead
-(`HyprWindow.onScreenFrame`). Frame writes and readback stay on AX. When the
-two disagree by more than 4 points, HyprMac logs this once per window every
-30 s:
+(`HyprWindow.onScreenFrame`). Frame writes and readback stay on AX. AX is
+asked only when the list lacks the window. To catch a stale AX frame anyway,
+HyprMac reads it at most once per window every 30 s, on a later main-loop turn
+so the focus or warp does not wait for it. When the two disagree by more than 4
+points, it logs:
 
 ```
 [notice] [border] frame disagreement: wid=<id> ax=(x, y, w, h) windowList=(x, y, w, h); chrome and pointer follow the window list
@@ -1911,7 +1927,7 @@ instead. Other lines:
 switch. `list read` and `walk` large mean the app's own replies were slow.
 A switch over 250 ms also logs `switch: ws<N> took …ms (walk, retile,
 focus and rest; park N a-bms, retile c-dms)`. Faster switches log the same
-spans at debug.
+line at debug.
 
 ### The wallpaper showed between two workspaces (#101)
 

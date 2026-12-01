@@ -1798,7 +1798,7 @@ class WindowManager {
             guard !self.isFullscreenSuppressed(focused: self.stateCache.cachedWindows[fid]) else { return }
             self.mouseTracker.invalidateWindowListCache()
             self.refreshFloatingBorders()
-            self.refreshDimming()
+            self.refreshDimming(fullScreenCheckedFor: fid)
         }
     }
 
@@ -1851,7 +1851,7 @@ class WindowManager {
         guard !isFullscreenSuppressed(focused: stateCache.cachedWindows[fid]) else { return }
         mouseTracker.invalidateWindowListCache()
         refreshFloatingBorders()
-        refreshDimming()
+        refreshDimming(fullScreenCheckedFor: fid)
     }
 
     /// Before a floater's tile attempt: take what `TileAttemptChrome` names
@@ -1903,8 +1903,14 @@ class WindowManager {
 
         suppressions.suppress(.activationSwitch, for: SuppressionDelay.activationSwitch)
         lastHoverFrontAt = ProcessInfo.processInfo.systemUptime
+        let start = lastHoverFrontAt
         tiledFocusRouter.focus(window, reason: "ffm", fallback: .activateAndClick)
+        let focused = ProcessInfo.processInfo.systemUptime
         updateFocusBorder(for: window)
+        // main-thread cost per hover, split where the click goes out
+        let ms = { (a: TimeInterval, b: TimeInterval) in Int(((b - a) * 1000).rounded()) }
+        hyprLog(.debug, .focus, "ffm \(window.windowID): focus \(ms(start, focused))ms, "
+                + "chrome \(ms(focused, ProcessInfo.processInfo.systemUptime))ms")
     }
 
     /// The modal pop-up of `window`'s app that holds it, if one is up: a
@@ -1932,7 +1938,9 @@ class WindowManager {
     /// `true` when a fullscreen window is currently driving the active Space.
     /// Checks `window` first (commonly the new focus target), falls back to
     /// the active app's focused-window AX query. Results are not cached:
-    /// two AX reads per call, on focus change rather than every frame.
+    /// up to three AX reads per call, on focus change rather than every
+    /// frame. The front app's two reads get the walk's short timeout, so a
+    /// hung app holds the main thread 0.25 s per read instead of the global 1 s.
     private func isFullscreenSuppressed(focused window: HyprWindow?) -> Bool {
         if let w = window, w.isFullscreen { return true }
         // also check the AX-reported focused window of the frontmost app;
@@ -1941,9 +1949,11 @@ class WindowManager {
         // video players spawn a separate fullscreen window).
         if let app = NSWorkspace.shared.frontmostApplication {
             let appEl = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(appEl, AccessibilityManager.discoveryMessagingTimeout)
             var focusedRaw: AnyObject?
             let err = AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, &focusedRaw)
             if err == .success, let focusedEl = focusedRaw {
+                AXUIElementSetMessagingTimeout(focusedEl as! AXUIElement, AccessibilityManager.discoveryMessagingTimeout)
                 var fsRaw: AnyObject?
                 let fsErr = AXUIElementCopyAttributeValue(focusedEl as! AXUIElement, "AXFullScreen" as CFString, &fsRaw)
                 if fsErr == .success, let n = fsRaw as? NSNumber, n.boolValue {
@@ -2008,7 +2018,8 @@ class WindowManager {
             // corners mode still marks the floaters; none hides them
             refreshFloatingBorders()
         }
-        refreshDimming(focusedID: window.windowID)
+        // the check at the top covered this window and the front app
+        refreshDimming(focusedID: window.windowID, fullScreenCheckedFor: window.windowID)
     }
 
     /// Show focus brackets around whichever window `ensureFocus` settled on.
@@ -2101,8 +2112,12 @@ class WindowManager {
     ///
     /// - Parameter focusedID: Override for the "bright" window. Defaults to
     ///   `focusBorder.trackedWindowID`, then `focusController.lastFocusedID`.
+    /// - Parameter fullScreenCheckedFor: the window the caller just ran
+    ///   `isFullscreenSuppressed` for and got `false`. When it is the
+    ///   focused window here too, its AX reads are not repeated.
     private func refreshDimming(focusedID: CGWindowID? = nil,
-                                tiledRectsOverride: [CGWindowID: CGRect]? = nil) {
+                                tiledRectsOverride: [CGWindowID: CGRect]? = nil,
+                                fullScreenCheckedFor: CGWindowID? = nil) {
         // the dim stays down while a screenshot picker is up
         if screenshotPicker.isOpen {
             dimmingOverlay.hideImmediately()
@@ -2138,7 +2153,7 @@ class WindowManager {
         dimmingOverlay.fillOverride = nil
         let fid = focusedID ?? focusBorder.trackedWindowID ?? focusController.lastFocusedID
         let focusedWindow = stateCache.cachedWindows[fid]
-        if isFullscreenSuppressed(focused: focusedWindow) {
+        if fullScreenCheckedFor != fid, isFullscreenSuppressed(focused: focusedWindow) {
             dimmingOverlay.hideAll()
             return
         }
@@ -3447,7 +3462,7 @@ class WindowManager {
         let fid = focusBorder.trackedWindowID ?? focusController.lastFocusedID
         guard !isFullscreenSuppressed(focused: stateCache.cachedWindows[fid]) else { return }
         refreshFloatingBorders()
-        refreshDimming()
+        refreshDimming(fullScreenCheckedFor: fid)
     }
 
     /// Compute per-border occluder rects and push them into the focus

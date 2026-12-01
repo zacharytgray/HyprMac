@@ -493,11 +493,16 @@ class HyprWindow: Equatable, Hashable {
     /// top-left CG coordinates, so no conversion. `listed` is a window-list
     /// snapshot by id; nil asks the window server about this one window.
     /// A window the list lacks falls back to AX.
+    ///
+    /// AX is asked only when the list has no usable frame. Hover focus and
+    /// the switch warp call this right after activating the app, when its
+    /// AX answers are slowest. The disagreement log samples AX later, off
+    /// the caller's path (`sampleFrameDisagreement`).
     func onScreenFrame(listed: [CGWindowID: CGRect]? = nil) -> CGRect? {
         let server = listed.map { $0[windowID] } ?? windowServerFrame
-        let ax = frame
-        Self.noteFrameDisagreement(windowID, server: server, ax: ax)
-        return Self.onScreenFrame(server: server, ax: ax)
+        guard Self.isUsableServerFrame(server) else { return frame }
+        sampleFrameDisagreement()
+        return server
     }
 
     var onScreenCenter: CGPoint? {
@@ -512,8 +517,13 @@ class HyprWindow: Equatable, Hashable {
 
     /// The window-list frame when it has one, else the AX frame.
     static func onScreenFrame(server: CGRect?, ax: CGRect?) -> CGRect? {
-        if let server, server.width > 1, server.height > 1 { return server }
-        return ax
+        isUsableServerFrame(server) ? server : ax
+    }
+
+    /// An empty or missing list entry is no frame.
+    static func isUsableServerFrame(_ server: CGRect?) -> Bool {
+        guard let server else { return false }
+        return server.width > 1 && server.height > 1
     }
 
     /// Points either frame may be off by before the two count as apart.
@@ -525,6 +535,29 @@ class HyprWindow: Equatable, Hashable {
         let t = frameDisagreementTolerance
         return abs(a.minX - b.minX) > t || abs(a.minY - b.minY) > t
             || abs(a.width - b.width) > t || abs(a.height - b.height) > t
+    }
+
+    private static var frameDisagreementSampled: [CGWindowID: CFAbsoluteTime] = [:]
+
+    /// Whether `id` is due an AX frame read for the disagreement log: at
+    /// most once per window per log interval.
+    static func frameDisagreementSampleDue(_ id: CGWindowID, now: CFAbsoluteTime) -> Bool {
+        if let last = frameDisagreementSampled[id], now - last < frameDisagreementLogInterval { return false }
+        if frameDisagreementSampled.count > 64 {
+            frameDisagreementSampled = frameDisagreementSampled.filter { now - $0.value < frameDisagreementLogInterval }
+        }
+        frameDisagreementSampled[id] = now
+        return true
+    }
+
+    // diagnostic only. reads both frames on a later main-loop turn, so the
+    // focus or warp that asked never waits on the app
+    private func sampleFrameDisagreement() {
+        guard Self.frameDisagreementSampleDue(windowID, now: CFAbsoluteTimeGetCurrent()) else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            Self.noteFrameDisagreement(self.windowID, server: self.windowServerFrame, ax: self.frame)
+        }
     }
 
     // one line per window per interval, so a stale AX frame shows in the log
