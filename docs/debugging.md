@@ -1850,12 +1850,20 @@ When the walk has not read the shown tab yet, the tab that left is held:
 [discovery] tab hold ran out: 30535 (orderedOut) — handled as a close
 ```
 
+A window its app ordered out with its AX element gone is a close at once,
+with no hold:
+
+```
+[notice] [discovery] 64810 ordered out with its AX element gone — a close, not a tab switch
+```
+
 `holding` is `.notice` when a hold begins and `.debug` when its reason
 changes, which a held key does several times a second.
 The reason is `standIn(<id>)` (a window of the app is on screen in the
 frame, unread), `unsized(<id>)` (a new tab still 0×0) or `orderedOut`
-(nothing in the frame yet, and the window server still has the tab off
-screen). `tab hold ended` follows a pair or a hold that ran out.
+(nothing in the frame yet, the window server still has the tab off
+screen, and its AX element still answers). `tab hold ended` follows a pair
+or a hold that ran out.
 
 A switch that still logs `window hidden` plus `assignNewWindow` or
 `window returned` for the same app was not paired. The shown tab stood

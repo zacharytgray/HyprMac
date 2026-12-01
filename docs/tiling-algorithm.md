@@ -277,7 +277,7 @@ tree, nothing written to it) for one of three reasons
 |---|---|---|
 | `standIn` | The window server shows a window of the app in the leaver's frame that discovery does not know and the walk did not read: the app is busy. | 5 s per stand-in. Another window in the frame starts it again, so a held key on a busy app keeps the tile. |
 | `unsized` | The walk read a new window of the app at 0×0: a new tab not sized yet. It is kept out of `newWindows` meanwhile. | 1 s |
-| `orderedOut` | Nothing stands in the frame, the app does not list the leaver, and the window server still has it off screen beside another off-screen window of the app (`WindowStacking.isOrderedOut`). | 0.5 s |
+| `orderedOut` | Nothing stands in the frame, the app does not list the leaver, the window server still has it off screen beside another off-screen window of the app (`WindowStacking.isOrderedOut`), and its AX element still answers. | 0.5 s |
 
 Selecting a background tab sends only a main-window change. That event
 polls when the app's focused window is one discovery holds as hidden, so
@@ -285,6 +285,15 @@ the tile takes the shown tab within a poll instead of at the next
 reconcile. The window a hold waits on gets the quick re-polls, and
 `secondsUntilAHoldEnds` asks for the poll that ends it. A hold that runs
 out is a close.
+
+A window ordered out with its AX element gone is a close, not a tab, and
+closes in the same poll. AppKit destroys a window's element when the app
+orders it out, but a background tab keeps its own. BetterTouchTool orders
+its settings window out on close, beside other off-screen windows of its
+own, and every close waited out the half-second hold. The off-screen
+window's frame can't tell them apart: a background tab keeps the frame it
+had when it was last shown, so after a tile pass resizes the group it
+stands somewhere else.
 
 What stays ordinary: a window its app destroyed with nothing in its frame
 closes in the same poll (the last tab, or any plain close), and so does a

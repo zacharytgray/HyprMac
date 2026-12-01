@@ -400,6 +400,29 @@ final class NativeTabRegressionTests: XCTestCase {
 
     // MARK: - what a fix must not break
 
+    /// An app that orders a closed window out instead of destroying it
+    /// (BetterTouchTool), beside another off-screen window of its own: AppKit
+    /// destroyed the window's AX element, so it is no tab and gives its space
+    /// back in the same poll, not after the half-second hold.
+    func testAnOrderOutCloseGivesItsSpaceBackInTheSamePoll() throws {
+        let h = try makeHarness()
+        let s = tileThree(h)
+        h.discovery.elementAnswers = { id, _ in id != 102 }
+
+        h.windowServer.onScreen = [
+            StackedWindow(windowID: 101, ownerPID: terminal, bounds: s.layout.rects[101]),
+            StackedWindow(windowID: 103, ownerPID: terminal, bounds: s.layout.rects[103]),
+        ]
+        h.windowServer.backgroundTabs = [102, 900]
+        h.accessibility.defaultState = .absent
+        let changes = runPoll(h, walk: [s.left, s.bottom], unreadable: [])
+
+        XCTAssertEqual(changes.goneIDs, [102])
+        XCTAssertEqual(h.leafIDs(), [101, 103])
+        XCTAssertEqual(h.rects()[103], s.layout.slot.union(s.layout.rects[103]!),
+                       "the bottom tile takes the freed slot at once")
+    }
+
     /// Closing the last tab is an ordinary close: nothing takes the slot and
     /// the neighbours get the space back.
     func testClosingTheLastTabStillGivesItsSpaceBack() throws {
@@ -448,6 +471,8 @@ extension NativeTabRegressionTests {
             h.windowServer.backgroundTabs.contains(id)
                 && !h.windowServer.backgroundTabs.subtracting([id]).isEmpty
         }
+        // a background tab keeps its AX element
+        h.discovery.elementAnswers = { _, _ in true }
         h.dispatcher.refreshPositionCache = { [unowned h] in h.refreshCache($0) }
     }
 

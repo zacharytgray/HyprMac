@@ -108,6 +108,8 @@ final class TabSwitchTests: XCTestCase {
         var clock = Date(timeIntervalSince1970: 2_000_000)
         var onScreen: [StackedWindow] = []
         var orderedOut: Set<CGWindowID> = []
+        /// windows whose AX element AppKit destroyed: ordered out, not a tab
+        var destroyedElements: Set<CGWindowID> = []
 
         init() {
             let display = DisplayManager()
@@ -120,6 +122,7 @@ final class TabSwitchTests: XCTestCase {
             service.now = { [unowned self] in self.clock }
             service.onScreenWindows = { [unowned self] in self.onScreen }
             service.isOrderedOutBesideAnother = { [unowned self] id, _ in self.orderedOut.contains(id) }
+            service.elementAnswers = { [unowned self] id, _ in !self.destroyedElements.contains(id) }
         }
 
         func poll(_ windows: [HyprWindow], unreadable: Set<CGWindowID> = []) -> WindowChanges {
@@ -256,6 +259,30 @@ final class TabSwitchTests: XCTestCase {
         XCTAssertTrue(scene.poll([]).goneIDs.isEmpty)
         scene.clock.addTimeInterval(0.6)
         XCTAssertEqual(scene.poll([]).goneIDs, [1])
+    }
+
+    // BetterTouchTool orders its settings window out on close, beside other
+    // off-screen windows of its own. that waited out the half-second hold
+    func testAWindowOrderedOutWithItsElementGoneIsGoneInTheSamePoll() {
+        let scene = Scene()
+        _ = scene.poll([window(1, at: slot)])
+        scene.orderedOut = [1]
+        scene.destroyedElements = [1]
+
+        XCTAssertEqual(scene.poll([]).goneIDs, [1])
+        XCTAssertNil(scene.service.secondsUntilAHoldEnds, "nothing held")
+    }
+
+    func testABackgroundTabsElementStillAnswersSoItIsHeld() {
+        // AX could not say: held, as before
+        let scene = Scene()
+        _ = scene.poll([window(1, at: slot)])
+        scene.orderedOut = [1]
+        scene.service.elementAnswers = { _, _ in nil }
+
+        XCTAssertTrue(scene.poll([]).goneIDs.isEmpty)
+        scene.clock.addTimeInterval(0.3)
+        XCTAssertEqual(scene.poll([window(2, at: slot)]).tabSwitches.map(\.hiddenID), [1])
     }
 
     func testAClosedWindowIsGoneInTheSamePoll() {
