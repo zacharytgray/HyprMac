@@ -1976,7 +1976,11 @@ A new window whose size is not settable floats, and is asked again 0.5, 1.5
 and 3.5 s later. So does one whose app declares one fixed size, min equal to
 max on both axes (BetterTouchTool's About window, 1015x639), even though AX
 calls its size settable. Its line says `(declares one fixed size)`. Hypr+T,
-tile rules and maximize refuse it the same way. If it became resizable and is still floating, not on the
+tile rules and maximize refuse it the same way. A new window often reads
+no limits for its first 100 ms or so, so one found that fast can still take
+one refused pass. The admission retry asks again and floats it where it is,
+with no second pass and no "always float" prompt:
+`admission recovery: <id> declares one fixed size — floated in place on ws<n> without a retry`. If it became resizable and is still floating, not on the
 scratchpad, and not on a disabled monitor, it goes back to tiling through
 the next retile. Its `discovery retile:` line names it as `unfloated=[…]`.
 

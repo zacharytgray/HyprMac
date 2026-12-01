@@ -4592,9 +4592,12 @@ private extension WindowManager {
             // fallback retile, which walks once and refreshes the cache for
             // the key. a walk per float was eight walks for eight windows
             self?.floatingController.floatInPlace(window, reason: reason)
-            // HyprMac tried, failed twice, and gave up: offer a rule once
+            // HyprMac tried, failed twice, and gave up: offer a rule once.
+            // a fixed size floats anyway, so no rule is needed
+            guard reason != AdmissionRecovery.fixedSizeCause else { return }
             self?.offerFailedTilePrompt(window.windowID)
         }
+        admissionRecovery.isResizable = { $0.isResizable }
         admissionRecovery.isTiled = { [weak self] id in
             guard let self, let workspace = self.workspaceManager.workspaceFor(id),
                   let screen = self.workspaceManager.homeScreenForWorkspace(workspace) else { return false }
