@@ -419,7 +419,7 @@ final class FloatingWindowController {
     var throttle = RaiseBehindThrottle()
     // the stack may have changed: redraw floater cutouts and outlines
     var onRestack: () -> Void = {}
-    var isWindowSizeSettable: (HyprWindow) -> Bool? = { $0.isSizeSettable }
+    var isWindowSizeSettable: (HyprWindow) -> Bool? = { $0.isResizable }
     // red flash on a float→tile the tree or the screen refused.
     var rejectFloatToTile: ((HyprWindow, TilingEngine.ForceInsertFailure) -> Void)?
     // a floater's marks go before its tile attempt: the pass blocks the

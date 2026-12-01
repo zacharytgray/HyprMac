@@ -47,7 +47,7 @@ final class FloatingRuleCommands {
         NSRunningApplication(processIdentifier: $0.ownerPID)?.localizedName
     }
     var title: (HyprWindow) -> String? = { $0.title }
-    var isSizeSettable: (HyprWindow) -> Bool? = { $0.isSizeSettable }
+    var isSizeSettable: (HyprWindow) -> Bool? = { $0.isResizable }
 
     static let noRuleMessage = "No rule covers this window"
     static let cannotTileMessage = "This window cannot be tiled"

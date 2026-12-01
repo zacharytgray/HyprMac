@@ -417,7 +417,8 @@ class AccessibilityManager {
     /// background app) for its windows: only when the window server shows
     /// it owning a visible window on the normal layer big enough to be a
     /// pop-up. Most such apps own none, so the walk asks nothing more of
-    /// them than before. Their windows only ever float.
+    /// them than before. Their resizable standard windows tile; the rest
+    /// float (`WindowAdmissionFilter.classify`).
     static func isWalkedOtherApp(policy: NSApplication.ActivationPolicy, pid: pid_t, bundleID: String?,
                                  excludedBundleIDs: Set<String>, windows: [WindowAdmissionFilter.CGWindowFacts],
                                  ownPID: pid_t = getpid()) -> Bool {
@@ -619,6 +620,15 @@ class AccessibilityManager {
                         popUpID = self.windowID(for: axWin)
                         popUpCG = popUpID.flatMap { id in cgEntries.first { $0.windowID == id } }
                         return popUpCG?.facts
+                    },
+                    // an accessory app's standard window only, after cgWindow
+                    isResizable: {
+                        var settable = DarwinBoolean(false)
+                        let sizeSettable: Bool? = AXUIElementIsAttributeSettable(
+                            axWin, kAXSizeAttribute as CFString, &settable) == .success ? settable.boolValue : nil
+                        return HyprWindow.isResizable(sizeSettable: sizeSettable, declared: {
+                            popUpID.flatMap(DeclaredSizeLimits.read)
+                        })
                     }
                 )
 

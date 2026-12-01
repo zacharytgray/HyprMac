@@ -42,6 +42,15 @@ struct DeclaredSizeLimits: Equatable {
         return limits.min.width <= 1 && limits.min.height <= 1
     }
 
+    /// One size on both axes: the min equals the max and both are real
+    /// limits. BetterTouchTool's About window declares 1015x639 for each
+    /// while AX still calls its size settable. Such a window can't take a
+    /// tile, so it floats like one AX can't resize (`HyprWindow.isResizable`).
+    var isFixedSize: Bool {
+        min.width > 1 && min.height > 1
+            && abs(max.width - min.width) < 1 && abs(max.height - min.height) < 1
+    }
+
     /// How a declared minimum compares with the one the app enforced.
     enum Verdict: String {
         case match, declaredLow, declaredHigh, undeclared, unreadable

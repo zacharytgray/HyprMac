@@ -66,7 +66,8 @@ struct DiscoveryFollowUp {
     private(set) var lastEvent: [pid_t: (kind: String, at: TimeInterval)] = [:]
     private(set) var lastCreate: [pid_t: TimeInterval] = [:]
 
-    /// Unknown on-screen layer-0 windows by app. `filtered` are the windows
+    /// Unknown on-screen layer-0 windows by app. `hidden` is the hidden
+    /// windows to leave alone (`heldIDs`). `filtered` are the windows
     /// the last walk read and its filter kept out: a browser's dropdown or
     /// hover card is listed by AX and answered for, so it is not a window a
     /// later poll could still admit. Every one of them used to cost its
@@ -82,6 +83,23 @@ struct DiscoveryFollowUp {
             result[w.ownerPID, default: []].append(w.windowID)
         }
         return result
+    }
+
+    /// The ids an unseen-window check leaves alone: known windows, hidden
+    /// ones that keep a slot (minimized, Cmd-H'd, on another Space) and
+    /// what the last walk filtered out. A closed window is hidden with no
+    /// slot, so its id back on screen is a reopen to poll for.
+    /// BetterTouchTool reuses its settings window's id, and that window sat
+    /// under the pointer unmanaged until the reconcile.
+    static func heldIDs(_ cache: WindowStateCache, filtered: Set<CGWindowID>) -> Set<CGWindowID> {
+        cache.knownWindowIDs.union(cache.reservedHiddenWindowIDs).union(filtered)
+    }
+
+    /// `unknownOnScreen` against what `cache` holds (`heldIDs`).
+    static func unknownOnScreen(_ windows: [StackedWindow], cache: WindowStateCache,
+                                filtered: Set<CGWindowID>, ownPID: pid_t) -> [pid_t: [CGWindowID]] {
+        unknownOnScreen(windows, known: cache.knownWindowIDs, hidden: cache.reservedHiddenWindowIDs,
+                        filtered: filtered, ownPID: ownPID)
     }
 
     mutating func noteEvent(_ kind: String, pid: pid_t, now: TimeInterval) {
@@ -104,6 +122,23 @@ struct DiscoveryFollowUp {
         let fresh = ids.filter { !seenByPoll.contains($0) && !asked.contains($0) }
         asked.formUnion(fresh)
         return fresh
+    }
+
+    /// Window-server evidence of unknown windows, by app: the ones no poll
+    /// has walked past or been asked for yet, each app's watched from now.
+    /// The caller asks one poll for what comes back. A window counts once:
+    /// asking again before the poll, or after a poll walked past it, gives
+    /// nothing.
+    mutating func ask(_ unknown: [pid_t: [CGWindowID]], reason: String,
+                      now: TimeInterval) -> [(pid: pid_t, windowIDs: [CGWindowID])] {
+        var result: [(pid: pid_t, windowIDs: [CGWindowID])] = []
+        for (pid, ids) in unknown.sorted(by: { $0.key < $1.key }) {
+            let fresh = unpolled(ids, now: now)
+            guard !fresh.isEmpty else { continue }
+            watch(pid: pid, reason: reason, blindRetry: false, now: now)
+            result.append((pid, fresh.sorted()))
+        }
+        return result
     }
 
     /// How long `id` has been on screen as far as HyprMac saw, nil if never.
@@ -161,5 +196,122 @@ struct DiscoveryFollowUp {
         watches[pid] = nil
         lastEvent[pid] = nil
         lastCreate[pid] = nil
+    }
+}
+
+/// Notices windows discovery has not seen between polls, for apps that post
+/// no AX event when a window opens. BetterTouchTool's settings windows sent
+/// none, and sat untiled under the pointer for 8 s until the reconcile.
+///
+/// Two sources. Hover names the unknown window under the pointer, at most
+/// once per `hoverRecheck` per window. A short tick diffs the window
+/// server's on-screen ids, which costs about a fifth of a full window list
+/// read, and describes only ids it has not settled yet. What either finds
+/// goes through `DiscoveryFollowUp.ask`, so a window costs one poll.
+///
+/// Pure: the caller supplies the clock, the lists and the app lookup.
+struct UnseenWindowWatch {
+    /// how often the on-screen ids are diffed. about 0.1 ms of CPU a read
+    /// with 20 windows, so 2 reads a second stay far under 0.1% of a core
+    static let listInterval: TimeInterval = 0.5
+    /// one hover look per window this often at most
+    static let hoverRecheck: TimeInterval = 1
+    /// ticks a window that is not ready yet (fading in, still tiny, its app
+    /// not regular yet) is described again before it is let go
+    static let notReadyLooks = 6
+
+    enum Verdict: Equatable {
+        /// an ordinary window the walk would read: worth a poll
+        case candidate
+        /// never one: another layer, or our own
+        case rejected
+        /// may become one in a moment
+        case notReady
+    }
+
+    /// on-screen ids already decided, until they leave the screen
+    private(set) var settled: Set<CGWindowID> = []
+    /// known windows on screen at the last tick
+    private(set) var knownOnScreen: Set<CGWindowID> = []
+    private(set) var looks: [CGWindowID: Int] = [:]
+    private var hoverLooked: [CGWindowID: TimeInterval] = [:]
+
+    /// Whether hover may look at `id` now, at most once per `hoverRecheck`.
+    mutating func hoverShouldLook(_ id: CGWindowID, now: TimeInterval) -> Bool {
+        hoverLooked = hoverLooked.filter { now - $0.value < Self.hoverRecheck }
+        guard hoverLooked[id] == nil else { return false }
+        hoverLooked[id] = now
+        return true
+    }
+
+    /// One tick. `listed` is the on-screen ids, `skip` the ids discovery
+    /// already holds (known, hidden with a slot, filtered by the last
+    /// walk). Returns
+    /// the windows worth a poll, by app. `describe` runs only when an id is
+    /// neither skipped nor settled, which is rare between window changes.
+    mutating func listTick(listed: [CGWindowID], skip: Set<CGWindowID>,
+                           describe: ([CGWindowID]) -> [StackedWindow],
+                           isRegular: (pid_t) -> Bool, ownPID: pid_t) -> [pid_t: [CGWindowID]] {
+        let present = Set(listed)
+        settled.formIntersection(present)
+        looks = looks.filter { present.contains($0.key) }
+        let fresh = listed.filter { $0 != 0 && !skip.contains($0) && !settled.contains($0) }
+        guard !fresh.isEmpty else { return [:] }
+        let described = describe(fresh)
+        // the window server no longer has one it did not describe
+        settled.formUnion(Set(fresh).subtracting(described.map(\.windowID)))
+        var result: [pid_t: [CGWindowID]] = [:]
+        for window in described {
+            let id = window.windowID
+            switch Self.verdict(window, isRegular: isRegular, ownPID: ownPID) {
+            case .candidate:
+                settled.insert(id)
+                looks[id] = nil
+                result[window.ownerPID, default: []].append(id)
+            case .rejected:
+                settled.insert(id)
+                looks[id] = nil
+            case .notReady:
+                let count = (looks[id] ?? 0) + 1
+                if count >= Self.notReadyLooks {
+                    settled.insert(id)
+                    looks[id] = nil
+                } else {
+                    looks[id] = count
+                }
+            }
+        }
+        return result
+    }
+
+    /// Known windows that left the on-screen list since the last tick and
+    /// are still known: closed, minimized, Cmd-H'd or on another Space. An
+    /// app with no AX observer, or one that refused the destroy
+    /// subscription, sends no event for a close, which then waited for the
+    /// 10 s reconcile. The caller polls once for them; a window a poll
+    /// already let go is no longer known and asks nothing.
+    mutating func departures(listed: [CGWindowID], known: Set<CGWindowID>) -> Set<CGWindowID> {
+        let onScreen = Set(listed).intersection(known)
+        let left = knownOnScreen.intersection(known).subtracting(onScreen)
+        knownOnScreen = onScreen
+        return left
+    }
+
+    /// What a window the tick has not settled is. The same size and
+    /// visibility bar as `DiscoveryFollowUp.unknownOnScreen`. A window of
+    /// an app that is not regular counts once it is big enough for the walk
+    /// to ask that app (`AccessibilityManager.isWalkedOtherApp`):
+    /// BetterTouchTool shows its settings while still an accessory app.
+    /// An app can turn regular as it shows its first window, so a smaller
+    /// one is not final.
+    static func verdict(_ window: StackedWindow, isRegular: (pid_t) -> Bool, ownPID: pid_t) -> Verdict {
+        guard window.layer == 0, window.ownerPID != ownPID else { return .rejected }
+        let side = DiscoveryFollowUp.minimumSide
+        guard window.alpha > 0.01, let bounds = window.bounds,
+              bounds.width >= side, bounds.height >= side else { return .notReady }
+        let walkedAnyway = bounds.width >= WindowAdmissionFilter.minimumPopUpSide
+            && bounds.height >= WindowAdmissionFilter.minimumPopUpSide
+        guard walkedAnyway || isRegular(window.ownerPID) else { return .notReady }
+        return .candidate
     }
 }

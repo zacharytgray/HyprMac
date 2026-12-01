@@ -223,7 +223,7 @@ final class WindowDiscoveryService {
          displayManager: DisplayManager,
          workspaceManager: WorkspaceManager,
          bundleIDForPID: @escaping (pid_t) -> String? = { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier },
-         isWindowSizeSettable: @escaping (HyprWindow) -> Bool? = { $0.isSizeSettable },
+         isWindowSizeSettable: @escaping (HyprWindow) -> Bool? = { $0.isResizable },
          windowTitle: @escaping (HyprWindow) -> String? = { $0.title },
          hasCloseButton: @escaping (HyprWindow) -> Bool? = { $0.hasCloseButton }) {
         self.stateCache = stateCache
@@ -290,8 +290,8 @@ final class WindowDiscoveryService {
         case standIn(CGWindowID)
         /// the walk read a new window of its app that has no size yet
         case unsized(CGWindowID)
-        /// it is ordered out beside another window of its app, and nothing
-        /// stands in its frame yet
+        /// it is ordered out beside another window of its app, its AX
+        /// element still answers, and nothing stands in its frame yet
         case orderedOut
 
         var span: TimeInterval {
@@ -310,6 +310,9 @@ final class WindowDiscoveryService {
     /// position cache is rebuilt from every walk, so it has nothing for a
     /// window held through one.
     private var lastWalkFrames: [CGWindowID: CGRect] = [:]
+    /// Each known window's AX element at the last walk that read it, kept
+    /// through a hold the same way
+    private var lastWalkElements: [CGWindowID: AXUIElement] = [:]
 
     /// What the window server shows on screen, front to back. Asked only
     /// when a window left with nothing read in its frame.
@@ -327,6 +330,20 @@ final class WindowDiscoveryService {
     /// tab looks like. A window its app destroyed is a close.
     var isOrderedOutBesideAnother: (CGWindowID, pid_t) -> Bool = { id, pid in
         WindowStacking.isOrderedOut(id, besideAnotherOf: pid)
+    }
+    /// Whether a window's AX element still answers. AppKit destroys the
+    /// element of a window it orders out, but a background tab keeps its
+    /// own: that tells BetterTouchTool's order-out close from a tab sent to
+    /// the background. A background tab's frame goes stale while it waits,
+    /// so its frame tells nothing. nil when AX could not say. Tests script
+    /// it by window id.
+    var elementAnswers: (CGWindowID, AXUIElement) -> Bool? = { _, element in
+        var value: AnyObject?
+        switch AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value) {
+        case .success: return true
+        case .invalidUIElement: return false
+        default: return nil
+        }
     }
 
     /// The pairing's view of a known window missing from the walk. nil for
@@ -380,6 +397,15 @@ final class WindowDiscoveryService {
                 reason = .unsized(unsized.windowID)
             } else if state(leaver.windowID, leaver.pid) != .present,
                       isOrderedOutBesideAnother(leaver.windowID, leaver.pid) {
+                // an order-out close: nothing to wait for
+                if let element = lastWalkElements[leaver.windowID] ?? stateCache.cachedWindows[leaver.windowID]?.element,
+                   elementAnswers(leaver.windowID, element) == false {
+                    if tabHolds[leaver.windowID] == nil {
+                        hyprLog(.notice, .discovery, "\(leaver.windowID) ordered out with its AX element gone"
+                                + " — a close, not a tab switch")
+                    }
+                    continue
+                }
                 reason = .orderedOut
             } else {
                 continue
@@ -945,8 +971,10 @@ final class WindowDiscoveryService {
         inFullScreenIDs = (readKnown.isEmpty ? [] : windowsOnFullScreenSpaces(readKnown))
             .union(inFullScreenIDs.intersection(stateCache.knownWindowIDs).subtracting(currentIDs))
         lastWalkFrames = lastWalkFrames.filter { stateCache.knownWindowIDs.contains($0.key) }
+        lastWalkElements = lastWalkElements.filter { stateCache.knownWindowIDs.contains($0.key) }
         for w in snapshot where stateCache.knownWindowIDs.contains(w.windowID) {
             if let frame = w.cachedFrame ?? w.frame { lastWalkFrames[w.windowID] = frame }
+            lastWalkElements[w.windowID] = w.element
         }
 
         // macOS hands the keyboard on when a focused dialog closes: no
@@ -1025,7 +1053,9 @@ final class WindowDiscoveryService {
                 // read once, at first sight. some apps make a window
                 // resizable a moment after it opens, so ask again
                 fixedSizeRechecks[w.windowID] = (0, now().addingTimeInterval(Self.fixedSizeRecheckDelays[0]))
-                hyprLog(.notice, .discovery, "auto-float \(reason.rawValue): '\(title ?? "?")' (\(w.windowID))"
+                // AX allowed the size: the app declared min equal to max
+                let declared = w.isSizeSettable == true ? " (declares one fixed size)" : ""
+                hyprLog(.notice, .discovery, "auto-float \(reason.rawValue)\(declared): '\(title ?? "?")' (\(w.windowID))"
                         + " \(bundleIDForPID(w.ownerPID) ?? "pid \(w.ownerPID)") — re-checked"
                         + " \(Self.fixedSizeRecheckDelays.count) times over"
                         + " \(Self.fixedSizeRecheckDelays.reduce(0, +))s"

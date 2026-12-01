@@ -59,6 +59,26 @@ final class AdmissionRecoveryTests: XCTestCase {
         XCTAssertEqual(harness.scheduled.count, 1)
     }
 
+    /// a window that declares one fixed size often reads 0x0 at its first
+    /// pass and min = max by the retry. it floats then, with no second
+    /// refused pass and no "always float this app" prompt reason
+    func testAWindowThatTurnsOutFixedSizeFloatsWithoutTheRetry() {
+        recovery.isResizable = { $0.windowID == 26 ? false : true }
+        recovery.note(failedAdmission([26]))
+        harness.fire()
+        XCTAssertTrue(harness.attempts.isEmpty)
+        XCTAssertEqual(harness.floated.map(\.id), [26])
+        XCTAssertEqual(harness.floated.map(\.reason), [AdmissionRecovery.fixedSizeCause])
+        XCTAssertTrue(recovery.pendingWindowIDs.isEmpty)
+    }
+
+    func testAnUnansweredResizeQuestionStillRetries() {
+        recovery.isResizable = { _ in nil }
+        recovery.note(failedAdmission([26]))
+        harness.fire()
+        XCTAssertEqual(harness.attempts.map(\.newcomers), [[26]])
+    }
+
     func testPreflightRefusalFloatsWithoutAnotherSizingAttempt() throws {
         recovery.note(failedAdmission([], published: [11], failure: nil, restored: [], refused: [26]))
         harness.fire()

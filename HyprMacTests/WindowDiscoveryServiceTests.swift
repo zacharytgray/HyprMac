@@ -2175,6 +2175,24 @@ final class WindowDiscoveryServiceTests: XCTestCase {
         // new window: retile
         XCTAssertTrue(compute(svc, snapshot: [makeWindow(id: 1, pid: 1)]).needsRetile)
     }
+
+    /// 'About BetterTouchTool' declares 1015x639 as min and max while AX
+    /// calls its size settable. it was tiled, refused the slot, and its
+    /// width became the app's min-size hint
+    func testAWindowDeclaringOneFixedSizeFloatsOnAdmission() {
+        let declared = DeclaredSizeLimits(min: CGSize(width: 1015, height: 639),
+                                          max: CGSize(width: 1015, height: 639),
+                                          preferred: CGSize(width: 1015, height: 639))
+        let (svc, cache, _) = makeService(
+            bundleIDForPID: { _ in "com.hegenberg.bettertouchtool-setapp" },
+            isWindowSizeSettable: { _ in HyprWindow.isResizable(sizeSettable: true, declared: { declared }) })
+        let w = makeWindow(id: 64832, pid: 44495)
+        let changes = compute(svc, snapshot: [w])
+        XCTAssertEqual(changes.newWindows.map(\.windowID), [64832])
+        XCTAssertTrue(cache.floatingWindowIDs.contains(64832))
+        XCTAssertTrue(w.isFloating)
+    }
+
 }
 
 /// the walk's backoff for apps whose window list does not answer
