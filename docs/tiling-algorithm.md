@@ -806,7 +806,8 @@ coordinates, and a migrated tree has still never had a layout accepted.
 
 `intendedTileRects` omits every window under a marked key. Directional focus
 and directional swap then fall back to the window's own frame for all of
-them together, which is the only consistent thing to do when the tree and the
+them together (for directional focus, the window list's frame, which asks no
+app), which is the only consistent thing to do when the tree and the
 screen disagree. A visible nonfloating window that is in no tree at all — a
 newcomer stranded by a discarded candidate — is never dropped from the
 candidate set for having no intended rect; it is picked on its actual frame.
