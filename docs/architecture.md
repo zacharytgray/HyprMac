@@ -259,14 +259,29 @@ These types decompose what would otherwise be a monolithic
   workspace transition when that comes sooner. A deferral that finds the
   press flag set with no button physically down twice, 0.25 s apart, clears
   the stale press (a missed mouse-up) so the poll can run.
-  A window create asks for a *trailing* poll: when a poll is already due
-  sooner, that one still runs and a second runs 0.2 s after the create,
-  since the earlier one can land before AX lists the window. Each poll
+  A window create walks only when a look says a walk can do something
+  (`CreatedWalkGate`). Most creates can't: 673 of 799 create walks on a
+  MacBook found nothing. The look runs at the old 0.2 s debounce, with a
+  burst sharing one look, and again 0.3 s later, where the create poll's
+  blind retry ran. It reads the on-screen ids, describes only the ones
+  discovery does not hold, and checks the event's own element. It walks for
+  an on-screen window of the app that discovery neither knows nor filtered
+  out, on any layer the walk reads (0, 3 and 8, so dialogs and file panels
+  count); for a known window whose held AX element no longer answers (an
+  app that ordered it out and back in; only a walk adopts the new element);
+  or when the element's id does not read. The event's own element is no
+  test for that: TextEdit's differs from the one the walk lists, and both
+  answer. The walk is then a *trailing* poll: when a poll is
+  already due sooner, that one still runs and a second runs at once. A
+  window that shows after both looks meets the 0.5 s window-list tick, as
+  it met nothing but the tick after the blind retry before. A deminiaturize
+  still polls at 0.2 s without a look. Each poll
   carries its triggers (`PollTrigger`) for the log lines. New-window work
   (`create`, `new-window`, `follow-up`, `focus`, `ax-retry`) also gets its own
   attempt at its deadline: under a finished workspace switch's hold it runs
   the admit-only pass instead of waiting (see "Suppression timing").
-- **`DiscoveryFollowUp`** watches an app after a window create (or a focus
+- **`DiscoveryFollowUp`** watches an app after a create look decides to
+  walk (or a focus
   or main-window event that showed an unseen window) until a poll admits a
   window of that app. A poll that misses asks for another at 0.3, 0.6 and
   1.2 s. The first retry after a create is blind; later ones need an
@@ -277,7 +292,11 @@ These types decompose what would otherwise be a monolithic
   earlier watch gave up on, while it stays on screen. A
   focus or main-window event on an already known window polls only when the
   app has such a window that no poll has walked past yet, so a window
-  discovery rejects costs one poll, not one per focus change.
+  discovery rejects costs one poll, not one per focus change. Walked past
+  means the walk looked at it (`AccessibilityManager.lookedAtWindowIDs`):
+  it was in the walk's own window-list snapshot and its app's window list
+  answered. A window that showed after that snapshot, or one of an app the
+  walk skipped or that stalled, stays askable by hover, focus and the tick.
 - **`UnseenWindowWatch`** finds windows no event announced, for apps that
   post no AX event when a window opens. Hover reports the unknown layer-0
   window on top under the pointer (`MouseTrackingManager

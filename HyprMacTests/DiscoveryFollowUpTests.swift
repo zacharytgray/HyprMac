@@ -128,6 +128,24 @@ final class DiscoveryFollowUpTests: XCTestCase {
         XCTAssertEqual(out, [.admitted(pid: pid, windowIDs: [4628], afterMS: 500, retries: 1, reason: "windowCreated")])
     }
 
+    func testAWindowTheWalkNeverLookedAtIsStillAskedFor() {
+        // stall probe 12:30:28: the walk skipped the stalled app, the window
+        // showed before the poll read the window list after it. counting it
+        // walked past kept the tick quiet until the backoff ran out at +1.7 s
+        var f = DiscoveryFollowUp()
+        _ = f.afterPoll(admitted: [:], unknown: [pid: [23432], 99: [7]], lookedAt: [7, 8], now: 10)
+        XCTAssertEqual(f.seenByPoll, [7])
+        let asked = f.ask([pid: [23432], 99: [7]], reason: "window list", now: 10.1)
+        XCTAssertEqual(asked.map(\.pid), [pid], "only the window the walk looked at counts as seen")
+        XCTAssertEqual(asked.first?.windowIDs, [23432])
+    }
+
+    func testWithoutALookedAtSetEveryUnknownWindowCountsAsWalkedPast() {
+        var f = DiscoveryFollowUp()
+        _ = f.afterPoll(admitted: [:], unknown: [pid: [23432]], now: 10)
+        XCTAssertTrue(f.ask([pid: [23432]], reason: "window list", now: 10.1).isEmpty)
+    }
+
     func testCreateGetsOneBlindRetryThenSettlesWithNothingOnScreen() {
         // Dia sends its create after the focus poll already admitted the
         // window: nothing is left to find, so one extra look and done
@@ -392,5 +410,126 @@ final class StalePressCheckTests: XCTestCase {
         _ = c.isStale(pressHeld: true, physicalDown: false, now: 0)
         c.reset()
         XCTAssertFalse(c.isStale(pressHeld: true, physicalDown: false, now: 0.3))
+    }
+}
+
+// CreatedWalkGateTests pin when a window create walks the desktop: only
+// when a look finds a window a walk could admit or adopt.
+final class CreatedWalkGateTests: XCTestCase {
+
+    private let pid: pid_t = 55415
+
+    private func created(_ id: CGWindowID?) -> CreatedWindow {
+        CreatedWindow(windowID: id, element: nil)
+    }
+
+    private func win(_ id: CGWindowID, pid: pid_t = 55415, layer: Int = 0) -> StackedWindow {
+        StackedWindow(windowID: id, ownerPID: pid, layer: layer,
+                      bounds: CGRect(x: 0, y: 0, width: 400, height: 400))
+    }
+
+    private func reason(_ created: [CreatedWindow], unknown: [CGWindowID] = [],
+                        known: Set<CGWindowID> = [], live: Set<CGWindowID> = []) -> String? {
+        CreatedWalkGate.walkReason(created: created, unknownOnScreen: unknown,
+                                   isKnown: { known.contains($0) },
+                                   elementLive: { $0.windowID.map(live.contains) ?? false })
+    }
+
+    func testACreateWithNothingUnknownOnScreenNeverWalks() {
+        // messages: a create for its known window, nothing new on screen
+        var gate = CreatedWalkGate()
+        let (entry, isNew) = gate.note(pid: pid, created: created(50016), now: 10)
+        XCTAssertTrue(isNew)
+        let first = reason([created(50016)], known: [50016], live: [50016])
+        XCTAssertNil(first)
+        XCTAssertEqual(gate.decide(entry: entry, reason: first), .lookAgain(after: 0.3),
+                       "a second look where the blind retry walked")
+        XCTAssertEqual(gate.decide(entry: entry, reason: nil), .letGo(pid: pid, windowIDs: [50016]))
+        XCTAssertTrue(gate.entries.isEmpty)
+    }
+
+    func testACreateWithAnUnknownWindowOnScreenWalksAtTheFirstLook() {
+        var gate = CreatedWalkGate()
+        let (entry, _) = gate.note(pid: pid, created: created(48884), now: 10)
+        let first = reason([created(48884)], unknown: [48884])
+        XCTAssertEqual(first, "unknown on screen [48884]")
+        XCTAssertEqual(gate.decide(entry: entry, reason: first),
+                       .walk(pid: pid, since: 10, blindRetry: true, reason: "unknown on screen [48884]"),
+                       "the watch keeps its blind retry, as the create poll had")
+    }
+
+    func testAWindowThatShowsLateWalksAtTheSecondLook() {
+        // orca 13:20:12: not on screen at +200ms, admitted by the blind retry
+        var gate = CreatedWalkGate()
+        let (entry, _) = gate.note(pid: pid, created: created(52676), now: 10)
+        XCTAssertEqual(gate.decide(entry: entry, reason: reason([created(52676)])), .lookAgain(after: 0.3))
+        let second = reason([created(52676)], unknown: [52676])
+        XCTAssertEqual(gate.decide(entry: entry, reason: second),
+                       .walk(pid: pid, since: 10, blindRetry: false, reason: "unknown on screen [52676]"),
+                       "the blind retry is spent: later retries need evidence")
+    }
+
+    func testAWindowThatShowsAfterBothLooksIsLeftToTheListTick() {
+        var gate = CreatedWalkGate()
+        let (entry, _) = gate.note(pid: pid, created: created(60001), now: 10)
+        _ = gate.decide(entry: entry, reason: nil)
+        XCTAssertEqual(gate.decide(entry: entry, reason: nil), .letGo(pid: pid, windowIDs: [60001]))
+        // a moment later it shows: the next tick asks for it
+        var watch = UnseenWindowWatch()
+        let server = [win(1), win(60001)]
+        let found = watch.listTick(listed: server.map(\.windowID), skip: [1],
+                                   describe: { ids in server.filter { ids.contains($0.windowID) } },
+                                   isRegular: { _ in true }, ownPID: 2)
+        XCTAssertEqual(found, [pid: [60001]])
+    }
+
+    func testAKnownWindowWhoseHeldElementIsDeadWalks() {
+        // granola orders its window out and back in: same id, new element,
+        // and the old one answers -25202. only a walk adopts the new one
+        XCTAssertEqual(reason([created(46897)], known: [46897], live: []),
+                       "AX element re-created for 46897")
+        // a destroy poll already adopted it, or the app named another live element
+        XCTAssertNil(reason([created(46897)], known: [46897], live: [46897]))
+    }
+
+    func testAnUnreadWindowIDWalks() {
+        XCTAssertEqual(reason([created(nil)]), "window id unread")
+    }
+
+    func testAnUnknownIDNotOnScreenYetIsNoReasonToWalk() {
+        // a walk binds only windows the window server shows
+        XCTAssertNil(reason([created(70000)]))
+    }
+
+    func testABurstSharesOneLook() {
+        var gate = CreatedWalkGate()
+        let a = gate.note(pid: pid, created: created(1), now: 10)
+        let b = gate.note(pid: pid, created: created(2), now: 10.002)
+        let c = gate.note(pid: pid, created: created(3), now: 10.04)
+        XCTAssertTrue(a.isNew)
+        XCTAssertEqual([b.entry, c.entry], [a.entry, a.entry])
+        XCTAssertFalse(b.isNew || c.isNew)
+        // too close to the look: its own, so it still gets a full debounce
+        let d = gate.note(pid: pid, created: created(4), now: 10.1)
+        XCTAssertTrue(d.isNew)
+        let e = gate.note(pid: 99, created: created(5), now: 10.01)
+        XCTAssertTrue(e.isNew, "another app looks on its own")
+        XCTAssertEqual(gate.entries[a.entry]?.created.compactMap(\.windowID), [1, 2, 3])
+    }
+
+    func testUnknownOnScreenTakesEveryWalkedLayerAndSkipsKnownAndFiltered() {
+        let windows = [win(1), win(2), win(3, layer: 3), win(4, layer: 8), win(5, layer: 25),
+                       win(6, pid: 99), win(7), win(8)]
+        let unknown = CreatedWalkGate.unknownOnScreen(windows, pid: pid, known: [1], filtered: [7])
+        XCTAssertEqual(unknown, [2, 3, 4, 8], "a file panel sits on layer 3, a dialog on 8")
+    }
+
+    func testResetDropsPendingLooks() {
+        var gate = CreatedWalkGate()
+        let (entry, _) = gate.note(pid: pid, created: created(1), now: 10)
+        gate.reset()
+        XCTAssertNil(gate.decide(entry: entry, reason: "x"))
+        let (next, _) = gate.note(pid: pid, created: created(1), now: 11)
+        XCTAssertNotEqual(next, entry, "a stale timer never settles a new look")
     }
 }
