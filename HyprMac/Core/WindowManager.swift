@@ -1185,6 +1185,11 @@ class WindowManager {
                 let outcome = self.pollingScheduler.schedule(after: 0.2, trigger: .create, trailing: true)
                 hyprLog(.notice, .discovery, "ax \(kind) pid=\(pid): \(outcome.description)"
                         + (self.pollHoldReason.map { ", polls held: \($0)" } ?? ""))
+                // a stalled app's create poll would skip it while it backs off
+                if self.accessibility.isStalled(pid: pid), let stack = WindowStacking.onScreen() {
+                    self.askStalledAppsSoon(self.unknownOnScreen(stack.filter { $0.ownerPID == pid }),
+                                            via: "ax \(kind)", pollAfter: nil)
+                }
             case .windowMiniaturized:
                 self.dropStandInsNoLongerAllowed("minimized")
                 self.pollingScheduler.schedule(after: 0.2)
@@ -3855,6 +3860,10 @@ class WindowManager {
             }
         }
 
+        // a stalled app's window is on screen now: ask it next walk, not
+        // when its backoff runs out
+        askStalledAppsSoon(unknown, via: "poll", pollAfter: 0.05)
+
         func walk(_ pid: pid_t) -> String {
             let cg = stack.filter { $0.ownerPID == pid && $0.layer == 0 }
             let unreadable = cg.filter { accessibility.unreadableWindowIDs.contains($0.windowID) }.count
@@ -3953,13 +3962,37 @@ class WindowManager {
     @discardableResult
     private func pollForUnseen(_ unknown: [pid_t: [CGWindowID]], via: String,
                                after delay: TimeInterval) -> Bool {
+        let stalled = askStalledAppsSoon(unknown, via: via, pollAfter: nil)
         let asked = discoveryFollowUp.ask(unknown, reason: via, now: CFAbsoluteTimeGetCurrent())
+        // a window a poll already walked past asks no poll above
+        if stalled && asked.isEmpty { pollingScheduler.schedule(after: delay, trigger: .axRetry) }
         for (pid, ids) in asked {
             let outcome = pollingScheduler.schedule(after: delay, trigger: .newWindow, trailing: true)
             hyprLog(.notice, .discovery, "\(via) pid=\(pid): window(s) \(ids) on screen that no poll has seen — "
                     + outcome.description + (pollHoldReason.map { ", polls held: \($0)" } ?? ""))
         }
         return !asked.isEmpty
+    }
+
+    /// A stalled app the window server shows with a window discovery does
+    /// not know is asked on the next walk, backoff or not, ahead of stalled
+    /// apps with nothing new (`StallBackoff`). `pollAfter` asks for that
+    /// walk; nil when the caller has a poll coming.
+    @discardableResult
+    private func askStalledAppsSoon(_ unknown: [pid_t: [CGWindowID]], via: String,
+                                    pollAfter delay: TimeInterval?) -> Bool {
+        var noted: [(pid: pid_t, ids: [CGWindowID])] = []
+        for (pid, ids) in unknown.sorted(by: { $0.key < $1.key }) {
+            let fresh = accessibility.noteUnknownWindows(ids, of: pid)
+            if !fresh.isEmpty { noted.append((pid, fresh)) }
+        }
+        guard !noted.isEmpty else { return false }
+        let outcome = delay.map { pollingScheduler.schedule(after: $0, trigger: .axRetry).description }
+        for (pid, ids) in noted {
+            hyprLog(.notice, .discovery, "stalled pid=\(pid) shows new window(s) \(ids) (\(via)) — asked on the next walk"
+                    + (outcome.map { ", \($0)" } ?? ""))
+        }
+        return true
     }
 
     /// What holds polls off right now, nil when nothing does.

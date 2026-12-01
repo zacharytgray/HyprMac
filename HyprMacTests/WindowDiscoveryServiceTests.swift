@@ -2329,6 +2329,134 @@ extension StallBackoffTests {
     }
 }
 
+/// a stalled app the window server shows with a new window is asked at
+/// once. find my's window sat on screen 300 ms while it backed off and
+/// word took the walk's one probe (perf audit 2026-11-30, item 4)
+extension StallBackoffTests {
+    func testAStalledAppWithANewWindowIsAskedBeforeItsBackoffEnds() {
+        var backoff = StallBackoff()
+        backoff.noteFailure(7, now: t0)
+        backoff.noteFailure(7, now: t0.addingTimeInterval(0.5))
+        let soon = t0.addingTimeInterval(0.8)
+        XCTAssertTrue(backoff.isBackingOff(7, now: soon))
+        XCTAssertEqual(backoff.probeTargets(among: [7], now: soon), [])
+
+        XCTAssertEqual(backoff.noteUnknownWindows([65444], of: 7, now: soon), [65444])
+
+        XCTAssertEqual(backoff.probeTargets(among: [7], now: soon), [7])
+        XCTAssertEqual(backoff.secondsUntilNextProbe(now: soon)!, StallBackoff.newWindowRetry, accuracy: 0.001)
+        backoff.noteProbe(7, now: soon)
+        backoff.noteSuccess(7)
+        XCTAssertTrue(backoff.stalledPIDs.isEmpty)
+        XCTAssertEqual(backoff.probeTargets(among: [7], now: soon), [])
+    }
+
+    /// the find my case: word, never probed, used to win the one probe
+    func testAnAppWithANewWindowWinsOverOneWithNothingNew() {
+        var backoff = StallBackoff()
+        let findMy: pid_t = 58500, word: pid_t = 900
+        backoff.noteFailure(findMy, now: t0)
+        backoff.noteProbe(findMy, now: t0.addingTimeInterval(0.5))
+        backoff.noteFailure(findMy, now: t0.addingTimeInterval(0.5))
+        backoff.noteFailure(word, now: t0.addingTimeInterval(1.0))
+        let bothDue = t0.addingTimeInterval(2)
+        XCTAssertEqual(backoff.probeTarget(among: [findMy, word], now: bothDue), word, "the old rule")
+
+        _ = backoff.noteUnknownWindows([65444], of: findMy, now: t0.addingTimeInterval(1.9))
+
+        XCTAssertEqual(backoff.probeTargets(among: [findMy, word], now: bothDue), [findMy])
+    }
+
+    func testAnAppThatAnswersIsNotOwedAnAsk() {
+        var backoff = StallBackoff()
+        XCTAssertEqual(backoff.noteUnknownWindows([1], of: 7, now: t0), [], "not stalled")
+        XCTAssertEqual(backoff.probeTargets(among: [7], now: t0), [])
+    }
+
+    /// a napping app behind a window it already showed keeps its backoff
+    func testTheSameWindowEarnsOneEarlyAsk() {
+        var backoff = StallBackoff()
+        backoff.noteFailure(7, now: t0)
+        let early = t0.addingTimeInterval(0.1)
+        _ = backoff.noteUnknownWindows([1], of: 7, now: early)
+        backoff.noteProbe(7, now: early)
+        backoff.noteFailure(7, now: early)
+
+        let later = t0.addingTimeInterval(0.2)
+        XCTAssertEqual(backoff.noteUnknownWindows([1], of: 7, now: later), [])
+        XCTAssertEqual(backoff.probeTargets(among: [7], now: later), [], "nothing new on screen")
+        XCTAssertEqual(backoff.noteUnknownWindows([1, 2], of: 7, now: later), [2])
+        XCTAssertEqual(backoff.probeTargets(among: [7], now: later), [7], "a second new window")
+    }
+
+    /// an early ask that fails does not push the backoff out
+    func testAFailedEarlyAskKeepsTheBackoffItCutShort() {
+        var backoff = StallBackoff()
+        backoff.noteFailure(7, now: t0)
+        backoff.noteFailure(7, now: t0.addingTimeInterval(0.5))
+        let early = t0.addingTimeInterval(0.8)
+        _ = backoff.noteUnknownWindows([1], of: 7, now: early)
+        backoff.noteProbe(7, now: early)
+
+        XCTAssertEqual(backoff.noteListReadFailure(7, error: .cannotComplete, now: early)!, 0.7, accuracy: 0.001)
+
+        XCTAssertTrue(backoff.isBackingOff(7, now: t0.addingTimeInterval(1.4)))
+        let due = t0.addingTimeInterval(1.5)
+        XCTAssertTrue(backoff.isDue(7, now: due))
+        XCTAssertEqual(backoff.probeTargets(among: [7], now: due), [7])
+        backoff.noteProbe(7, now: due)
+        XCTAssertEqual(backoff.noteFailure(7, now: due), 2, "a due probe's failure doubles as before")
+    }
+
+    /// once due, an app whose new window is still unknown keeps first place
+    /// after its early ask failed
+    func testAFailedEarlyAskStillGoesFirstWhenDue() {
+        var backoff = StallBackoff()
+        backoff.noteFailure(1, now: t0)
+        backoff.noteFailure(2, now: t0)
+        let early = t0.addingTimeInterval(0.1)
+        _ = backoff.noteUnknownWindows([10], of: 1, now: early)
+        backoff.noteProbe(1, now: early)
+        backoff.noteFailure(1, now: early)
+        let due = t0.addingTimeInterval(0.6)
+        XCTAssertEqual(backoff.probeTargets(among: [1, 2], now: due), [1])
+    }
+
+    /// each probe costs at most one 0.25 s timeout; two fit the budget
+    func testAtMostTwoNewWindowAppsAreAskedPerWalk() {
+        var backoff = StallBackoff()
+        for pid: pid_t in [1, 2, 3] { backoff.noteFailure(pid, now: t0) }
+        _ = backoff.noteUnknownWindows([30], of: 3, now: t0.addingTimeInterval(0.1))
+        _ = backoff.noteUnknownWindows([10], of: 1, now: t0.addingTimeInterval(0.2))
+        _ = backoff.noteUnknownWindows([20], of: 2, now: t0.addingTimeInterval(0.3))
+        let walk = t0.addingTimeInterval(0.35)
+        let first = backoff.probeTargets(among: [1, 2, 3], now: walk)
+        XCTAssertEqual(first, [3, 1], "oldest first")
+        XCTAssertEqual(StallBackoff.maxNewWindowProbes, 2)
+        for pid in first { backoff.noteProbe(pid, now: walk); backoff.noteFailure(pid, now: walk) }
+        XCTAssertEqual(backoff.probeTargets(among: [1, 2, 3], now: walk), [2])
+    }
+
+    func testAQuitAppIsOwedNothing() {
+        var backoff = StallBackoff()
+        backoff.noteFailure(7, now: t0)
+        _ = backoff.noteUnknownWindows([1], of: 7, now: t0)
+        backoff.retain([])
+        XCTAssertEqual(backoff.probeTargets(among: [7], now: t0), [])
+        XCTAssertNil(backoff.secondsUntilNextProbe(now: t0))
+    }
+
+    func testTheManagerOnlyNotesStalledApps() {
+        let ax = AccessibilityManager()
+        ax.now = { [t0] in t0 }
+        XCTAssertEqual(ax.noteUnknownWindows([1], of: 7), [])
+        ax.stallBackoff.noteFailure(7, now: t0)
+        XCTAssertTrue(ax.isStalled(pid: 7))
+        XCTAssertEqual(ax.noteUnknownWindows([1], of: 7), [1])
+        XCTAssertTrue(ax.isBackingOff(pid: 7), "other single-app reads still skip it")
+    }
+}
+
 /// the discovery walk's whole-walk time budget
 final class WalkPacingTests: XCTestCase {
     func testPastTheBudgetOnlyAppsKnownToBeFastAreAsked() {

@@ -409,7 +409,14 @@ costs a quarter second and is held rather than judged. An app whose
 window list timed out is not asked again until a backoff is up, half a
 second doubling to eight (`StallBackoff`), and only one stalled app is
 asked per walk, the one asked longest ago, so a walk pays at most one
-timeout however many apps are stalled and no app starves another. A walk
+timeout however many apps are stalled and no app starves another. A
+stalled app the window server shows with a window discovery does not know
+(seen by a poll, a `windowCreated`, hover or the window list tick) is asked
+on the next walk, backoff or not, ahead of stalled apps with nothing new;
+up to two such apps a walk, two quarter-second timeouts inside the budget.
+Each new window earns one early ask, and a failed early ask leaves the
+backoff where it was, so an app napping behind a window it already showed
+is asked no more often than before. A walk
 also has a 500 ms budget (`WalkPacing`): past it, only apps known to
 answer fast are asked, and the rest are held and go first next walk. The
 walk logs its duration and what it
