@@ -200,6 +200,86 @@ final class DiscoveryFollowUpTests: XCTestCase {
         XCTAssertNil(f.lastEvent[pid])
         XCTAssertNil(f.lastCreate[pid])
     }
+
+    // MARK: - windows no event announced (BetterTouchTool, 2026-11-30)
+
+    func testAskCountsEachUnknownWindowOnce() {
+        var f = DiscoveryFollowUp()
+        XCTAssertEqual(f.ask([pid: [64801, 64810]], reason: "hover", now: 0).map(\.windowIDs), [[64801, 64810]])
+        XCTAssertEqual(f.watches[pid]?.reason, "hover")
+        XCTAssertTrue(f.ask([pid: [64801]], reason: "hover", now: 0.1).isEmpty, "already asked, before the poll")
+        // the poll walks past without admitting it
+        _ = f.afterPoll(admitted: [:], unknown: [pid: [64801, 64810]], now: 0.2)
+        XCTAssertTrue(f.ask([pid: [64801]], reason: "window list", now: 0.3).isEmpty, "a poll already saw it")
+        XCTAssertEqual(f.ask([pid: [64801, 64832]], reason: "window list", now: 0.4).map(\.windowIDs), [[64832]])
+    }
+
+    func testHoverLooksAtAWindowOnceASecond() {
+        var watch = UnseenWindowWatch()
+        XCTAssertTrue(watch.hoverShouldLook(64801, now: 0))
+        XCTAssertFalse(watch.hoverShouldLook(64801, now: 0.012))
+        XCTAssertFalse(watch.hoverShouldLook(64801, now: 0.99))
+        XCTAssertTrue(watch.hoverShouldLook(64810, now: 0.5), "another window has its own limit")
+        XCTAssertTrue(watch.hoverShouldLook(64801, now: 1.0))
+    }
+
+    func testTheListTickAsksForANewLayerZeroWindowOfARegularApp() {
+        var watch = UnseenWindowWatch()
+        var described: [[CGWindowID]] = []
+        let server = [win(1), win(2), win(3, layer: 3), win(4, pid: 77)]
+        func tick() -> [pid_t: [CGWindowID]] {
+            watch.listTick(listed: server.map(\.windowID), skip: [1],
+                           describe: { ids in described.append(ids); return server.filter { ids.contains($0.windowID) } },
+                           isRegular: { $0 == self.pid }, ownPID: 2)
+        }
+        XCTAssertEqual(tick(), [pid: [2]], "known 1 and layer-3 window 3 are not asked about")
+        XCTAssertEqual(described, [[2, 3, 4]], "the known id is never described")
+        XCTAssertEqual(tick(), [:])
+        XCTAssertEqual(described.last, [4], "only the not-yet-regular app's window is looked at again")
+    }
+
+    func testTheListTickDescribesNothingWhenEveryIdIsKnown() {
+        var watch = UnseenWindowWatch()
+        let found = watch.listTick(listed: [1, 2, 3], skip: [1, 2, 3],
+                                   describe: { _ in XCTFail("described a known id"); return [] },
+                                   isRegular: { _ in true }, ownPID: 2)
+        XCTAssertEqual(found, [:])
+    }
+
+    func testTheListTickWaitsForAWindowStillFadingIn() {
+        var watch = UnseenWindowWatch()
+        var window = win(9, alpha: 0)
+        func tick() -> [pid_t: [CGWindowID]] {
+            watch.listTick(listed: [9], skip: [], describe: { _ in [window] },
+                           isRegular: { _ in true }, ownPID: 2)
+        }
+        XCTAssertEqual(tick(), [:])
+        window = win(9)
+        XCTAssertEqual(tick(), [pid: [9]])
+        XCTAssertEqual(tick(), [:], "asked once")
+    }
+
+    func testTheListTickLetsGoOfAWindowThatNeverGetsReady() {
+        var watch = UnseenWindowWatch()
+        var looks = 0
+        for _ in 0..<(UnseenWindowWatch.notReadyLooks + 3) {
+            _ = watch.listTick(listed: [9], skip: [], describe: { _ in looks += 1; return [self.win(9, size: 10)] },
+                               isRegular: { _ in true }, ownPID: 2)
+        }
+        XCTAssertEqual(looks, UnseenWindowWatch.notReadyLooks)
+        // gone and back: a new window as far as the tick knows
+        _ = watch.listTick(listed: [], skip: [], describe: { _ in [] }, isRegular: { _ in true }, ownPID: 2)
+        XCTAssertEqual(watch.listTick(listed: [9], skip: [], describe: { _ in [self.win(9)] },
+                                      isRegular: { _ in true }, ownPID: 2), [pid: [9]])
+    }
+
+    func testTheListTickNeverAsksForOwnOrOtherLayerWindows() {
+        XCTAssertEqual(UnseenWindowWatch.verdict(win(1, layer: 8), isRegular: { _ in true }, ownPID: 2), .rejected)
+        XCTAssertEqual(UnseenWindowWatch.verdict(win(1, pid: 2), isRegular: { _ in true }, ownPID: 2), .rejected)
+        XCTAssertEqual(UnseenWindowWatch.verdict(win(1), isRegular: { _ in false }, ownPID: 2), .notReady)
+        XCTAssertEqual(UnseenWindowWatch.verdict(win(1), isRegular: { _ in true }, ownPID: 2), .candidate)
+    }
+
 }
 
 // StalePressCheckTests pin when a press with no button held counts as a

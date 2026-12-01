@@ -1663,6 +1663,19 @@ the app has an unknown window on screen that no poll has seen yet:
 ax axMain pid=1159: window(s) [4628] on screen that no poll has seen — poll due in 150ms
 ```
 
+Some apps post no AX event at all when they open a window (BetterTouchTool's
+settings). Two more sources catch those (`UnseenWindowWatch`). Hover asks
+when the window on top under the pointer is one discovery does not know, at
+most once a second per window. A tick every 0.5 s diffs the window server's
+on-screen ids against what discovery holds and asks for a new layer-0
+window of a regular app. Each window logs once, then the usual
+`new-window watch` lines follow:
+
+```
+hover pid=44495: window(s) [64801] on screen that no poll has seen — poll due in 50ms
+window list pid=44495: window(s) [64801, 64810] on screen that no poll has seen — poll due in 50ms
+```
+
 If the 10 s reconcile timer is what found a window, one line says whether
 the app sent anything:
 

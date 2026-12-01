@@ -277,6 +277,15 @@ These types decompose what would otherwise be a monolithic
   focus or main-window event on an already known window polls only when the
   app has such a window that no poll has walked past yet, so a window
   discovery rejects costs one poll, not one per focus change.
+- **`UnseenWindowWatch`** finds windows no event announced, for apps that
+  post no AX event when a window opens. Hover reports the unknown layer-0
+  window on top under the pointer (`MouseTrackingManager
+  .onUnmanagedTopmost`), at most once a second per window. A 0.5 s tick
+  (`PollingScheduler.onListCheck`) reads the on-screen ids only
+  (`WindowStacking.onScreenIDs`, `CGWindowListCreate`, about 0.1 ms of
+  CPU) and describes just the ids discovery does not hold and the tick has
+  not settled. Both go through `DiscoveryFollowUp.ask`, so each window costs
+  one `new-window` poll and one watch.
 - **`AXNotificationService`** owns one `AXObserver` per regular app and
   translates their AX notifications (window created / destroyed /
   miniaturized / deminiaturized, focused-window changed, main-window
@@ -351,7 +360,8 @@ Polling / discovery (parallel):
 ```
 AXNotificationService (per-app AXObserver)     ┐
 NSWorkspace notifications (launch/hide/…)       ├→ PollingScheduler.schedule(after:)
-PollingScheduler.timer (10s reconcile net)     ┘        (coalesced)
+PollingScheduler.timer (10s reconcile net)     │        (coalesced)
+UnseenWindowWatch (hover, 0.5s id diff)        ┘
   → WindowManager.pollWindowChanges
     → AccessibilityManager.getAllWindows
     → AXNotificationService.ensureWindowSubscriptions   (window-level subs)

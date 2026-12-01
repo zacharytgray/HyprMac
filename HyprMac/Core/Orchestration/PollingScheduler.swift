@@ -9,8 +9,8 @@ enum PollTrigger: String {
     case reconcile
     case create
     case focus
-    /// a focus or main-window event for an app with a window on screen that
-    /// no poll has looked at yet
+    /// a window on screen that no poll has looked at yet, named by a focus
+    /// or main-window event, by hover, or by the window list tick
     case newWindow = "new-window"
     case followUp = "follow-up"
     case destroy
@@ -57,6 +57,10 @@ enum PollTrigger: String {
 /// A trailing request (a window create) also keeps its own deadline when
 /// an earlier pending poll would run first: that earlier poll can land
 /// milliseconds after the create, before AX lists the window.
+///
+/// A third, cheap timer runs `onListCheck` every `listCheckInterval`: a
+/// diff of the window server's on-screen ids that asks a poll for a window
+/// no event announced (`UnseenWindowWatch`). It never polls by itself.
 ///
 /// The discovery work itself is not in this class — the callback supplied
 /// at construction (`onPoll`) does that. The `@objc` notification handlers
@@ -125,6 +129,10 @@ final class PollingScheduler {
 
     private let periodicInterval: TimeInterval
     private var timer: Timer?
+    private let listCheckInterval: TimeInterval
+    private var listTimer: Timer?
+    /// The between-polls window list check. nil runs no timer.
+    var onListCheck: (() -> Void)?
     private var isStarted = false
     private var pendingPoll = false
     private var pendingDelay: TimeInterval?
@@ -170,8 +178,10 @@ final class PollingScheduler {
     /// `periodicInterval` defaults to the 10s reconcile net; tests inject a
     /// short interval to exercise timer behavior without a 10s wait.
     init(periodicInterval: TimeInterval = PollingScheduler.defaultReconcileInterval,
+         listCheckInterval: TimeInterval = UnseenWindowWatch.listInterval,
          onPoll: @escaping () -> Void) {
         self.periodicInterval = periodicInterval
+        self.listCheckInterval = listCheckInterval
         self.onPoll = onPoll
     }
 
@@ -183,6 +193,15 @@ final class PollingScheduler {
         isStarted = true
         timer = Timer.scheduledTimer(withTimeInterval: periodicInterval, repeats: true) { [weak self] _ in
             self?.reconcileTick()
+        }
+        if onListCheck != nil, listCheckInterval > 0 {
+            let list = Timer(timeInterval: listCheckInterval, repeats: true) { [weak self] _ in
+                self?.onListCheck?()
+            }
+            // lets the system batch the wakeups
+            list.tolerance = listCheckInterval / 5
+            RunLoop.main.add(list, forMode: .default)
+            listTimer = list
         }
         if pendingPoll, let delay = pendingDelay {
             pendingRequestedAt = now()
@@ -206,6 +225,8 @@ final class PollingScheduler {
     func stop() {
         timer?.invalidate()
         timer = nil
+        listTimer?.invalidate()
+        listTimer = nil
         isStarted = false
         clearPending()
         clearAdmit()

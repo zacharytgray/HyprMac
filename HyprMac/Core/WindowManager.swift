@@ -136,6 +136,8 @@ class WindowManager {
 
     // re-polls an app's announced window until a poll admits it
     private var discoveryFollowUp = DiscoveryFollowUp()
+    // hover and the window list tick: windows no event announced
+    private var unseenWindowWatch = UnseenWindowWatch()
     // a press whose mouse-up never came, checked when it defers a poll
     private var stalePress = StalePressCheck()
 
@@ -515,6 +517,7 @@ class WindowManager {
                 sessionInterrupted: self.discovery.isSessionInterrupted)
         }
         pollingScheduler.onAdmitDuringHold = { [weak self] in self?.admitNewWindowsDuringHold() }
+        pollingScheduler.onListCheck = { [weak self] in self?.checkWindowListForUnseen() }
 
         hotkeyManager.onAction = { [weak self] action in
             guard let self else { return }
@@ -607,6 +610,7 @@ class WindowManager {
             return self.stateCache.tiledPositions.filter { self.scratchpad.isSummoned($0.key) }
         }
         mouseTracker.onFocusForFFM = { [weak self] w in self?.focusForFFM(w) }
+        mouseTracker.onUnmanagedTopmost = { [weak self] w in self?.pollIfUnseen(underPointer: w) }
         // a floater's stand-in counts as the floater for hover
         mouseTracker.standInFloaterAt = { [weak self] point in self?.floaterStandIn.floater(at: point) }
         mouseTracker.onUpdateFocusBorder = { [weak self] w in self?.updateFocusBorder(for: w) }
@@ -1389,6 +1393,7 @@ class WindowManager {
         axNotifications.detachAll()
         pollingScheduler.stop()
         discoveryFollowUp = DiscoveryFollowUp()
+        unseenWindowWatch = UnseenWindowWatch()
         screenshotPicker.stop()
         stopMouseTracking()
         if !keepPauseShortcut { hotkeyManager.stop() }
@@ -3848,18 +3853,52 @@ class WindowManager {
     @discardableResult
     private func pollIfUnseenWindow(pid: pid_t, via: String, after delay: TimeInterval) -> Bool {
         guard let stack = WindowStacking.onScreen() else { return false }
-        let now = CFAbsoluteTimeGetCurrent()
-        let unknown = DiscoveryFollowUp.unknownOnScreen(
-            stack.filter { $0.ownerPID == pid }, known: stateCache.knownWindowIDs,
-            hidden: stateCache.hiddenWindowIDs, filtered: accessibility.filteredWindowIDs,
-            ownPID: getpid())[pid] ?? []
-        let unseen = discoveryFollowUp.unpolled(unknown, now: now)
-        guard !unseen.isEmpty else { return false }
-        discoveryFollowUp.watch(pid: pid, reason: via, blindRetry: false, now: now)
-        let outcome = pollingScheduler.schedule(after: delay, trigger: .newWindow, trailing: true)
-        hyprLog(.notice, .discovery, "ax \(via) pid=\(pid): window(s) \(unseen.sorted()) on screen that no poll has seen — "
-                + outcome.description + (pollHoldReason.map { ", polls held: \($0)" } ?? ""))
-        return true
+        return pollForUnseen(unknownOnScreen(stack.filter { $0.ownerPID == pid }), via: "ax \(via)", after: delay)
+    }
+
+    /// Hover found `window` on top under the pointer and does not manage
+    /// it. Asked at most once a second per window, and polls only for one
+    /// discovery does not know. No list read: hover's own is fresh.
+    private func pollIfUnseen(underPointer window: StackedWindow) {
+        guard isRunning,
+              unseenWindowWatch.hoverShouldLook(window.windowID, now: CFAbsoluteTimeGetCurrent()) else { return }
+        pollForUnseen(unknownOnScreen([window]), via: "hover", after: 0.05)
+    }
+
+    /// The window list tick (`UnseenWindowWatch`): on-screen ids diffed
+    /// against what discovery holds. Only ids it has not settled are
+    /// described, so a quiet desktop costs one ids-only read.
+    private func checkWindowListForUnseen() {
+        guard isRunning, let listed = WindowStacking.onScreenIDs() else { return }
+        let skip = stateCache.knownWindowIDs.union(stateCache.hiddenWindowIDs)
+            .union(accessibility.filteredWindowIDs)
+        let found = unseenWindowWatch.listTick(
+            listed: listed, skip: skip, describe: WindowStacking.describe,
+            isRegular: { NSRunningApplication(processIdentifier: $0)?.activationPolicy == .regular },
+            ownPID: getpid())
+        guard !found.isEmpty else { return }
+        pollForUnseen(found, via: "window list", after: 0.05)
+    }
+
+    private func unknownOnScreen(_ windows: [StackedWindow]) -> [pid_t: [CGWindowID]] {
+        DiscoveryFollowUp.unknownOnScreen(
+            windows, known: stateCache.knownWindowIDs, hidden: stateCache.hiddenWindowIDs,
+            filtered: accessibility.filteredWindowIDs, ownPID: getpid())
+    }
+
+    /// One prompt poll for unknown on-screen windows no poll has seen yet.
+    /// Each window counts once (`DiscoveryFollowUp.ask`), so its notice
+    /// line logs once too.
+    @discardableResult
+    private func pollForUnseen(_ unknown: [pid_t: [CGWindowID]], via: String,
+                               after delay: TimeInterval) -> Bool {
+        let asked = discoveryFollowUp.ask(unknown, reason: via, now: CFAbsoluteTimeGetCurrent())
+        for (pid, ids) in asked {
+            let outcome = pollingScheduler.schedule(after: delay, trigger: .newWindow, trailing: true)
+            hyprLog(.notice, .discovery, "\(via) pid=\(pid): window(s) \(ids) on screen that no poll has seen — "
+                    + outcome.description + (pollHoldReason.map { ", polls held: \($0)" } ?? ""))
+        }
+        return !asked.isEmpty
     }
 
     /// What holds polls off right now, nil when nothing does.

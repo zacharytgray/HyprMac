@@ -145,6 +145,11 @@ class MouseTrackingManager {
     var cachedWindow: (CGWindowID) -> HyprWindow? = { _ in nil }
     var tiledPositions: () -> [CGWindowID: CGRect] = { [:] }
     var onFocusForFFM: (HyprWindow) -> Void = { _ in }
+    // a normal-layer window on top under the pointer that hover does not
+    // manage. discovery may never have seen it: an app that posts no AX
+    // event when it opens a window. called on every such move; the
+    // receiver rate-limits
+    var onUnmanagedTopmost: (StackedWindow) -> Void = { _ in }
     // the floater whose stand-in panel is under a CG point. the hit test
     // skips our own windows, so without this hover reaches the tile below
     var standInFloaterAt: (CGPoint) -> CGWindowID? = { _ in nil }
@@ -372,6 +377,10 @@ class MouseTrackingManager {
             // an unmanaged normal-layer window is above the tiled window
             // here, such as a popover or autocomplete panel.
             noteBlocked("unmanaged window \(topmostID) on top")
+            if !floating.contains(topmostID),
+               let window = stackedWindows()?.first(where: { $0.windowID == topmostID }), window.layer == 0 {
+                onUnmanagedTopmost(window)
+            }
             hyprLog(.debug, .mouse, "ffm-bail: topmost \(topmostID) not in managed (managed.count=\(managed.count), cached=\(cachedWindow(topmostID) != nil), floating=\(floating.contains(topmostID)))")
             return nil
         case .none:
