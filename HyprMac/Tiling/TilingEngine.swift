@@ -361,6 +361,13 @@ class TilingEngine {
         set { minSizes.declaredMinimum = newValue }
     }
 
+    /// Whether a window declares one fixed size, min equal to max. Its
+    /// sizes are its own and never move the app's hint. Off the same way.
+    var declaresFixedSize: (CGWindowID) -> Bool {
+        get { minSizes.declaresFixedSize }
+        set { minSizes.declaresFixedSize = newValue }
+    }
+
     /// Everything `MinSizeMemory` currently believes, with the evidence
     /// behind each entry, for the state dump.
     var knownMinimumSizes: [CGWindowID: MinSizeMemory.Entry] { minSizes.snapshot }

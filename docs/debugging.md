@@ -322,7 +322,8 @@ and writes it the same way. A min-size refusal read from a
 position-first window stays that window's: its `min-size record:` line ends in
 `shared=false` and the app hint does not move. An open or save panel's
 refusal stays the panel's the same way, and its line ends
-`shared=false filePanel=true`.
+`shared=false filePanel=true`. So does a window that declares one fixed size
+(min equal to max), `shared=false fixedSize=true`.
 
 With `defaults write <bundle id> HyprMacFrameWriteTrace -bool YES` (off by
 default in every build, since the reads run inside the write deadline), each
@@ -429,7 +430,8 @@ time since the previous setter to the same window.
   bundle id never gets one.
 - `min-size app hint: bundle=<id> old=<w>x<h> kept from=<id> actual=<w>x<h>
   source=accepted filePanel=true` — an open or save panel took a size below
-  the hint, and the hint stayed: the panel's sizes are its own.
+  the hint, and the hint stayed: the panel's sizes are its own. A window
+  that declares one fixed size logs `fixedSize=true` here instead.
 - `min-size app hint capped: wid=<id> old=<w>x<h> new=<w>x<h>
   source=declared` (`.notice`) — the window has declared a floor of its own
   below the hint it borrowed, so the borrowed entry came down to it.
@@ -1663,6 +1665,25 @@ the app has an unknown window on screen that no poll has seen yet:
 ax axMain pid=1159: window(s) [4628] on screen that no poll has seen — poll due in 150ms
 ```
 
+Some apps post no AX event at all when they open a window (BetterTouchTool's
+settings). Two more sources catch those (`UnseenWindowWatch`). Hover asks
+when the window on top under the pointer is one discovery does not know, at
+most once a second per window. A tick every 0.5 s diffs the window server's
+on-screen ids against what discovery holds and asks for a new layer-0
+window of a regular app, or one at least 104.5 pt a side of any app (the
+walk asks an accessory app once it owns such a window). A closed window
+shown again under its old id counts as new for both: BetterTouchTool reuses
+its settings window's id. A minimized or Cmd-H'd window keeps its slot and
+its own return path. Each window logs once, then the usual
+`new-window watch` lines follow. The tick also polls once when a known
+window leaves the screen, for an app that sends no destroy event
+(`window list: known window(s) [<id>] left the screen — poll due in 50ms`):
+
+```
+hover pid=44495: window(s) [64801] on screen that no poll has seen — poll due in 50ms
+window list pid=44495: window(s) [64801, 64810] on screen that no poll has seen — poll due in 50ms
+```
+
 If the 10 s reconcile timer is what found a window, one line says whether
 the app sent anything:
 
@@ -1835,12 +1856,20 @@ When the walk has not read the shown tab yet, the tab that left is held:
 [discovery] tab hold ran out: 30535 (orderedOut) — handled as a close
 ```
 
+A window its app ordered out with its AX element gone is a close at once,
+with no hold:
+
+```
+[notice] [discovery] 64810 ordered out with its AX element gone — a close, not a tab switch
+```
+
 `holding` is `.notice` when a hold begins and `.debug` when its reason
 changes, which a held key does several times a second.
 The reason is `standIn(<id>)` (a window of the app is on screen in the
 frame, unread), `unsized(<id>)` (a new tab still 0×0) or `orderedOut`
-(nothing in the frame yet, and the window server still has the tab off
-screen). `tab hold ended` follows a pair or a hold that ran out.
+(nothing in the frame yet, the window server still has the tab off
+screen, and its AX element still answers). `tab hold ended` follows a pair
+or a hold that ran out.
 
 A switch that still logs `window hidden` plus `assignNewWindow` or
 `window returned` for the same app was not paired. The shown tab stood
@@ -1958,12 +1987,20 @@ AX walk within its budget again
 ```
 
 A new window whose size is not settable floats, and is asked again 0.5, 1.5
-and 3.5 s later. If it became resizable and is still floating, not on the
+and 3.5 s later. So does one whose app declares one fixed size, min equal to
+max on both axes (BetterTouchTool's About window, 1015x639), even though AX
+calls its size settable. Its line says `(declares one fixed size)`. Hypr+T,
+tile rules and maximize refuse it the same way. A new window often reads
+no limits for its first 100 ms or so, so one found that fast can still take
+one refused pass. The admission retry asks again and floats it where it is,
+with no second pass and no "always float" prompt:
+`admission recovery: <id> declares one fixed size — floated in place on ws<n> without a retry`. If it became resizable and is still floating, not on the
 scratchpad, and not on a disabled monitor, it goes back to tiling through
 the next retile. Its `discovery retile:` line names it as `unfloated=[…]`.
 
 ```
 auto-float window is not resizable: 'Untitled' (4630) com.example.App — re-checked 3 times over 3.5s
+auto-float window is not resizable (declares one fixed size): 'About BetterTouchTool' (64832) com.hegenberg.bettertouchtool-setapp — re-checked 3 times over 3.5s
 auto-float re-check: 'Untitled' (4630) is resizable now — handing it back to tiling
 ```
 
@@ -2014,8 +2051,11 @@ window 4630 AX subscriptions incomplete after 5 tries (destroy err 0, miniaturiz
 ### "Why isn't this window managed?" (filtered windows, pop-ups, Quick Look)
 
 Discovery keeps only what `WindowAdmissionFilter` admits: standard windows,
-pop-ups (dialogs, alerts, palettes, windows of apps that are not regular),
-which always float, and Quick Look panels, which always float too.
+pop-ups (dialogs, alerts, palettes, fixed-size windows of apps that are not
+regular), which always float, and Quick Look panels, which always float too.
+A resizable standard window on layer 0 tiles even when its app is an
+accessory app (BetterTouchTool's settings); `app=notRegular` on a
+`pop-up admitted` line for a resizable `AXStandardWindow` is a bug.
 Everything else is dropped before it can claim a CG id. Each dropped window
 logs once per window id per launch, `[notice] [discovery]`:
 

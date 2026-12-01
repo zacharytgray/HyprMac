@@ -10,12 +10,18 @@ import ApplicationServices
 /// `AXWindow`, subrole `AXStandardWindow` (or none), not modal. They are
 /// the only windows that tile.
 ///
+/// A standard window of an app that is not regular (an accessory or
+/// menu bar app) tiles too when it sits on the normal layer and can be
+/// resized: BetterTouchTool's settings and configuration windows. Such
+/// apps flip between regular and accessory while their settings are
+/// open, and the same window must not swap between tile and pop-up.
+///
 /// Every other real window is a pop-up and gets in as a floater: dialogs
 /// and alerts (modal or not), Open and Save panels run modally, inspector
-/// and utility palettes, system dialogs, and any window of an app that is
-/// not a regular app (About This Mac is System Information running as a
-/// UI element). A pop-up always floats where its app put it, so it can't be
-/// buried behind tiles. It must also be:
+/// and utility palettes, system dialogs, and the fixed-size windows of an
+/// app that is not regular (About This Mac is System Information running
+/// as a UI element). A pop-up always floats where its app put it, so it
+/// can't be buried behind tiles. It must also be:
 ///
 /// - not a subrole that is decoration, not a window (`deniedSubroles`);
 /// - backed by its own CG window, found through `_AXUIElementGetWindow`
@@ -137,14 +143,17 @@ enum WindowAdmissionFilter {
     /// pop-up candidate, so a standard window costs no extra AX reads.
     /// `cgWindow` is the entry for the id `_AXUIElementGetWindow` returned,
     /// or nil when there is no such id or no on-screen entry for it.
-    /// `isRegularApp` is false for an accessory or background app; none of
-    /// its windows tile.
+    /// `isRegularApp` is false for an accessory or background app. Its
+    /// standard windows tile only when on the normal layer and
+    /// `isResizable` does not say no (nil is an app that did not answer);
+    /// `isResizable` is asked for nothing else.
     static func classify(role: String?,
                          subrole: String?,
                          isModal: Bool,
                          isRegularApp: Bool = true,
                          isFullScreen: () -> Bool,
-                         cgWindow: () -> CGWindowFacts?) -> Verdict {
+                         cgWindow: () -> CGWindowFacts?,
+                         isResizable: () -> Bool? = { false }) -> Verdict {
         guard role == kAXWindowRole as String else { return .dropped(.role) }
         if isQuickLookSubrole(subrole) {
             if isModal { return .dropped(.modal) }
@@ -162,6 +171,12 @@ enum WindowAdmissionFilter {
             return .dropped(.tooSmall)
         }
         guard popUpLayers(isRegularApp: isRegularApp).contains(cg.layer) else { return .dropped(.layer) }
+        // an accessory app's settings window tiles like any app's. fixed
+        // size ones (About This Mac) stay pop-ups
+        if !isRegularApp, !isModal, standardSubrole, cg.layer == Int(CGWindowLevelForKey(.normalWindow)),
+           isResizable() != false {
+            return .standard
+        }
         return .popUp
     }
 }

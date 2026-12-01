@@ -203,6 +203,12 @@ final class AdmissionRecovery {
     /// whether that budget has room for another round
     var budgetLeft: () -> Bool = { true }
     var floatInPlace: (HyprWindow, String) -> Void = { _, _ in }
+    /// whether HyprMac can size the window now (`HyprWindow.isResizable`).
+    /// A declared fixed size often reaches WindowServer after the first
+    /// pass, so the retry asks again. nil: no answer, retry as usual
+    var isResizable: (HyprWindow) -> Bool? = { _ in nil }
+    /// the float reason for a window that turned out to have one fixed size
+    static let fixedSizeCause = "declares one fixed size"
     /// whether the window is in a published tree right now. The fallback
     /// retile, or a newer layout, may have tiled a pending window since the
     /// round gave up on it; floating it then would tear it out of the slot
@@ -475,6 +481,16 @@ final class AdmissionRecovery {
             case .notYet:
                 hold(id)
             case .ready:
+                // no slot fits a window with one fixed size: no retry
+                if !isTiled(id), let window = liveWindow(id), isResizable(window) == false {
+                    hyprLog(.notice, .tiling, "admission recovery: \(id) \(Self.fixedSizeCause)"
+                            + " — floated in place on ws\(record.workspace) without a retry")
+                    floatInPlace(window, Self.fixedSizeCause)
+                    records.removeValue(forKey: id)
+                    clearUnverified(record.workspace, record.screen)
+                    floated[record.workspace] = record.screen
+                    continue
+                }
                 guard !record.attempted else {
                     // its one attempt is spent; the evidence only unblocks
                     // the verdict

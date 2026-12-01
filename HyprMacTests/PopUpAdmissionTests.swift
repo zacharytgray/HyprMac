@@ -3,7 +3,8 @@ import XCTest
 @testable import HyprMac
 
 // pop-ups: every real window on the normal layer floats, whoever owns it,
-// and only standard windows of regular apps tile. AX and CG facts go in as
+// and only standard windows tile: any of a regular app, and the resizable
+// layer-0 ones of an app that is not regular (BetterTouchTool's settings). AX and CG facts go in as
 // plain values, read on the macOS 15.7 hub: NSAlert and runModal Open and
 // Save panels are AXDialog, modal, on layer 8 while their app is active and
 // layer 0 when it isn't; a plain NSPanel is AXDialog on layer 0; a utility
@@ -20,9 +21,10 @@ final class PopUpAdmissionTests: XCTestCase {
     }
 
     private func classify(role: String? = "AXWindow", subrole: String?, modal: Bool = false,
-                          regular: Bool = true, cg: Filter.CGWindowFacts?) -> Filter.Verdict {
+                          regular: Bool = true, resizable: Bool? = false,
+                          cg: Filter.CGWindowFacts?) -> Filter.Verdict {
         Filter.classify(role: role, subrole: subrole, isModal: modal, isRegularApp: regular,
-                        isFullScreen: { false }, cgWindow: { cg })
+                        isFullScreen: { false }, cgWindow: { cg }, isResizable: { resizable })
     }
 
     // MARK: - admitted
@@ -54,11 +56,49 @@ final class PopUpAdmissionTests: XCTestCase {
     }
 
     func testAboutThisMacIsAPopUp() {
-        // a UI element app's standard window never tiles
+        // a UI element app's fixed-size standard window never tiles
         XCTAssertEqual(classify(subrole: "AXStandardWindow", regular: false, cg: cg(0, width: 280, height: 527)),
                        .popUp)
         XCTAssertEqual(classify(subrole: nil, regular: false, cg: cg(0)), .popUp)
         XCTAssertEqual(classify(subrole: "AXDialog", regular: false, cg: cg(0)), .popUp)
+    }
+
+    // BetterTouchTool's settings window floated as a pop-up whenever BTT
+    // was an accessory app, and tiled while it was regular
+    func testAnAccessoryAppsResizableStandardWindowTiles() {
+        for subrole in ["AXStandardWindow", nil] as [String?] {
+            XCTAssertEqual(classify(subrole: subrole, regular: false, resizable: true,
+                                    cg: cg(0, width: 850, height: 644)), .standard, subrole ?? "nil")
+            // an app that did not answer is not called fixed
+            XCTAssertEqual(classify(subrole: subrole, regular: false, resizable: nil,
+                                    cg: cg(0, width: 850, height: 644)), .standard, subrole ?? "nil")
+        }
+    }
+
+    func testAnAccessoryAppsFixedSizeWindowStillFloats() {
+        // About BetterTouchTool declares min = max, About This Mac can't be sized
+        XCTAssertEqual(classify(subrole: "AXStandardWindow", regular: false, resizable: false,
+                                cg: cg(0, width: 1015, height: 639)), .popUp)
+    }
+
+    func testAnAccessoryAppsDialogsPanelsAndRaisedWindowsNeverTile() {
+        func verdict(_ subrole: String?, modal: Bool = false, layer: Int = 0) -> Filter.Verdict {
+            Filter.classify(role: "AXWindow", subrole: subrole, isModal: modal, isRegularApp: false,
+                            isFullScreen: { false }, cgWindow: { self.cg(layer, width: 600, height: 400) },
+                            isResizable: { XCTFail("asked only of a layer-0 standard window"); return true })
+        }
+        for subrole in ["AXDialog", "AXFloatingWindow", "AXSystemDialog", "AXSystemFloatingWindow"] {
+            XCTAssertEqual(verdict(subrole), .popUp, subrole)
+        }
+        XCTAssertEqual(verdict("AXStandardWindow", modal: true), .popUp, "a modal one")
+        XCTAssertEqual(verdict("AXStandardWindow", layer: 3), .dropped(.layer), "a launcher above layer 0")
+    }
+
+    func testARegularAppsStandardWindowIsNeverAskedIfResizable() {
+        let verdict = Filter.classify(role: "AXWindow", subrole: "AXStandardWindow", isModal: false,
+                                      isRegularApp: true, isFullScreen: { false }, cgWindow: { nil },
+                                      isResizable: { XCTFail("no extra read"); return false })
+        XCTAssertEqual(verdict, .standard, "a fixed-size one floats later, through admission")
     }
 
     func testStandardWindowsOfRegularAppsStillTileWithNoExtraReads() {

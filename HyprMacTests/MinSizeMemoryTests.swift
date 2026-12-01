@@ -644,4 +644,44 @@ final class MinSizeMemoryTests: XCTestCase {
         memory.prime([next])
         XCTAssertEqual(memory.minimumSize(for: next), CGSize(width: 829, height: 0))
     }
+    // MARK: - one fixed size (BetterTouchTool's About window)
+
+    private func bttWindow(_ id: CGWindowID) -> HyprWindow {
+        let window = makeWindow(id: id)
+        window.bundleID = "com.hegenberg.bettertouchtool-setapp"
+        window.isFilePanel = false
+        return window
+    }
+
+    /// the 2026-11-30 log: About refused 850 and stood at 1015, and that
+    /// width became every BTT window's floor
+    func testAFixedSizeWindowsRefusalDoesNotBecomeTheAppsHint() {
+        let memory = MinSizeMemory()
+        memory.declaresFixedSize = { $0 == 64832 }
+        let about = bttWindow(64832)
+        memory.recordObserved(about, target: CGSize(width: 850, height: 644),
+                              actual: CGSize(width: 1015, height: 639),
+                              widthConflict: true, heightConflict: false, phase: .candidate)
+
+        let settings = bttWindow(64810)
+        memory.prime([settings])
+        XCTAssertEqual(memory.minimumSize(for: about), CGSize(width: 1015, height: 0),
+                       "the window keeps its own floor")
+        XCTAssertNil(memory.entry(for: 64810), "the app's other windows borrow nothing")
+    }
+
+    func testAFixedSizeWindowsAcceptLeavesTheAppsHintAlone() {
+        let memory = MinSizeMemory()
+        memory.declaresFixedSize = { $0 == 64832 }
+        memory.recordObserved(bttWindow(64801), target: CGSize(width: 700, height: 644),
+                              actual: CGSize(width: 740, height: 644),
+                              widthConflict: true, heightConflict: false, phase: .candidate)
+        let about = bttWindow(64832)
+        memory.prime([about])
+        memory.adoptOwnEvidence(about, accepted: CGSize(width: 300, height: 200))
+
+        let next = bttWindow(64833)
+        memory.prime([next])
+        XCTAssertEqual(memory.minimumSize(for: next), CGSize(width: 740, height: 0))
+    }
 }

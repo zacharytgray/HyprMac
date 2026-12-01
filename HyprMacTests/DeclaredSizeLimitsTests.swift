@@ -2,8 +2,8 @@ import XCTest
 import Cocoa
 @testable import HyprMac
 
-// the declared-vs-enforced verdict behind the measurement logs. the
-// declared limits feed nothing else, so the verdict is all there is to pin
+// the declared-vs-enforced verdict behind the measurement logs, and the
+// one-fixed-size reading that floats a window AX still calls resizable
 
 final class DeclaredSizeLimitsTests: XCTestCase {
 
@@ -126,4 +126,41 @@ final class DeclaredSizeLimitsTests: XCTestCase {
         engine.forgetMinimumSize(windowID: CGWindowID.max - 7)
         XCTAssertEqual(drain().count, 1, "the first read was already scheduled; it finds the window gone")
     }
+
+    // MARK: - one fixed size (BetterTouchTool's About window)
+
+    private func fixed(_ w: CGFloat, _ h: CGFloat) -> DeclaredSizeLimits {
+        DeclaredSizeLimits(min: CGSize(width: w, height: h), max: CGSize(width: w, height: h),
+                           preferred: CGSize(width: w, height: h))
+    }
+
+    func testMinEqualToMaxOnBothAxesIsOneFixedSize() {
+        XCTAssertTrue(fixed(1015, 639).isFixedSize)
+        XCTAssertTrue(DeclaredSizeLimits(min: CGSize(width: 1015, height: 639),
+                                         max: CGSize(width: 1015.5, height: 639), preferred: .zero).isFixedSize)
+    }
+
+    func testAnOpenAxisOrNoLimitsIsNotFixed() {
+        // System Settings: a fixed width, any height
+        XCTAssertFalse(DeclaredSizeLimits(min: CGSize(width: 715, height: 470),
+                                          max: CGSize(width: 715, height: 100_000), preferred: .zero).isFixedSize)
+        XCTAssertFalse(limits(min: CGSize(width: 740, height: 540)).isFixedSize)
+        // a window that can't resize reads all zeros, and a new one 0x0 for a while
+        XCTAssertFalse(fixed(0, 0).isFixedSize)
+        XCTAssertFalse(fixed(1, 1).isFixedSize)
+    }
+
+    func testOneFixedSizeMakesAWindowAXCanSizeNotResizable() {
+        var reads = 0
+        func read(_ limits: DeclaredSizeLimits?) -> () -> DeclaredSizeLimits? { { reads += 1; return limits } }
+        XCTAssertEqual(HyprWindow.isResizable(sizeSettable: true, declared: read(fixed(1015, 639))), false)
+        XCTAssertEqual(HyprWindow.isResizable(sizeSettable: true, declared: read(limits(min: CGSize(width: 740, height: 540)))), true)
+        XCTAssertEqual(HyprWindow.isResizable(sizeSettable: true, declared: read(nil)), true, "a failed read is no evidence")
+        XCTAssertEqual(reads, 3)
+        XCTAssertEqual(HyprWindow.isResizable(sizeSettable: false, declared: read(nil)), false)
+        XCTAssertNil(HyprWindow.isResizable(sizeSettable: nil, declared: read(fixed(1015, 639))),
+                     "an app that did not answer is not floated for good")
+        XCTAssertEqual(reads, 3, "no SkyLight read unless AX said yes")
+    }
+
 }

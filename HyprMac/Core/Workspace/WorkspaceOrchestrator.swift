@@ -205,7 +205,7 @@ final class WorkspaceOrchestrator {
         guard sourceIDs.count > 1 else { return }
         // a direct ask: no rule refuses it. only a window that can't take a
         // tile is turned away
-        if FloatingAdmissionPolicy.reason(rule: nil, isSizeSettable: focused.isSizeSettable) != nil {
+        if FloatingAdmissionPolicy.reason(rule: nil, isSizeSettable: focused.isResizable) != nil {
             rejectTransfer(focused, message: "This window cannot be tiled")
             return
         }

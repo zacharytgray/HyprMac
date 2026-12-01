@@ -290,6 +290,21 @@ class HyprWindow: Equatable, Hashable {
         return settable.boolValue
     }
 
+    /// Whether HyprMac can give this window another size: AX lets the
+    /// size be set, and the app did not declare one fixed size
+    /// (`DeclaredSizeLimits.isFixedSize`). nil when AX could not answer.
+    /// Admission, Hypr+T, rules and maximize all ask this one.
+    var isResizable: Bool? {
+        Self.isResizable(sizeSettable: isSizeSettable, declared: { DeclaredSizeLimits.read(windowID) })
+    }
+
+    /// The declared limits are read only when AX says yes, so a window AX
+    /// can't size, or an app that did not answer, costs no SkyLight call.
+    static func isResizable(sizeSettable: Bool?, declared: () -> DeclaredSizeLimits?) -> Bool? {
+        guard sizeSettable == true else { return sizeSettable }
+        return declared()?.isFixedSize != true
+    }
+
     private static let heuristicMinimumSizes: [String: CGSize] = [
         "com.apple.Safari": CGSize(width: 420, height: 300),
         "com.google.Chrome": CGSize(width: 500, height: 340),
