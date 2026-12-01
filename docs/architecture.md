@@ -267,9 +267,11 @@ These types decompose what would otherwise be a monolithic
   discovery does not hold, and checks the event's own element. It walks for
   an on-screen window of the app that discovery neither knows nor filtered
   out, on any layer the walk reads (0, 3 and 8, so dialogs and file panels
-  count); for a known window on a new AX element (an app that ordered it
-  out and back in; only a walk adopts the element); or when the element's
-  id does not read. The walk is then a *trailing* poll: when a poll is
+  count); for a known window whose held AX element no longer answers (an
+  app that ordered it out and back in; only a walk adopts the new element);
+  or when the element's id does not read. The event's own element is no
+  test for that: TextEdit's differs from the one the walk lists, and both
+  answer. The walk is then a *trailing* poll: when a poll is
   already due sooner, that one still runs and a second runs at once. A
   window that shows after both looks meets the 0.5 s window-list tick, as
   it met nothing but the tick after the blind retry before. A deminiaturize

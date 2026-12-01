@@ -980,8 +980,9 @@ before the fix they kept the one on the dead element:
 
 Now the poll that sees the new element swaps the object in both places
 (`WindowManager.adoptRecreatedElements`), and a tile pass does the same for the
-walk it is handed. A create whose element is a known window's new one walks
-for that reason alone (`ax windowCreated pid=<pid>: AX element re-created for
+walk it is handed. Usually the destroy poll of the old element adopts it
+first. A create look that finds the held element dead walks for that reason
+alone (`ax windowCreated pid=<pid>: AX element re-created for
 <id>`), even with nothing new on screen. One notice line per window:
 
 ```
@@ -1615,7 +1616,8 @@ A create first gets a look, not a walk (`CreatedWalkGate`): 0.2 s after
 the event, and once more 0.3 s later. The first line says why the look
 walks: `unknown on screen [ids]` (a window of the app discovery neither
 knows nor filtered out, on layer 0, 3 or 8), `AX element re-created for
-<id>` (a known window on a new element) or `window id unread`, and at
+<id>` (a known window whose held element no longer answers) or `window id
+unread`, and at
 `+Nms` after the event. A create the looks found nothing for logs only at
 `.debug`, and walks nothing:
 

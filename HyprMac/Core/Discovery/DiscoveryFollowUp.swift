@@ -334,8 +334,8 @@ struct CreatedWindow {
 /// ran: the 0.2 s debounce, and the blind retry 0.3 s after it. A look
 /// walks when the app has an on-screen window discovery does not know (on
 /// a layer the walk reads), or when the event's own window is one
-/// discovery knows on another AX element (re-created: only a walk adopts
-/// the new one), or when its id did not read. Otherwise the create is
+/// discovery knows whose AX element no longer answers (the app re-created
+/// it: only a walk adopts the new one), or when its id did not read. Otherwise the create is
 /// let go; a window that shows later still meets the 0.5 s window-list
 /// tick and the reconcile, as it did after the blind retry before.
 ///
@@ -399,14 +399,17 @@ struct CreatedWalkGate {
 
     /// Why a look walks, nil for no walk. `unknownOnScreen` is the app's
     /// on-screen windows discovery neither knows nor filtered out.
-    /// `isKnown` and `holdsElement` ask discovery about one event window.
+    /// `isKnown` and `elementLive` ask discovery about one event window:
+    /// whether the element it holds for that id still answers. The event's
+    /// own element is no test: TextEdit's differs from the one a walk
+    /// lists, and both answer.
     static func walkReason(created: [CreatedWindow], unknownOnScreen: [CGWindowID],
                            isKnown: (CGWindowID) -> Bool,
-                           holdsElement: (CreatedWindow) -> Bool) -> String? {
+                           elementLive: (CreatedWindow) -> Bool) -> String? {
         if !unknownOnScreen.isEmpty { return "unknown on screen \(unknownOnScreen.sorted())" }
         for window in created {
             guard let id = window.windowID else { return "window id unread" }
-            if isKnown(id), !holdsElement(window) { return "AX element re-created for \(id)" }
+            if isKnown(id), !elementLive(window) { return "AX element re-created for \(id)" }
         }
         return nil
     }

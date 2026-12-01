@@ -3957,10 +3957,13 @@ class WindowManager {
         let reason = CreatedWalkGate.walkReason(
             created: entry.created, unknownOnScreen: unknown,
             isKnown: { known.contains($0) },
-            holdsElement: { [stateCache] window in
-                guard let id = window.windowID, let element = window.element,
-                      let cached = stateCache.cachedWindows[id] else { return false }
-                return CFEqual(cached.element, element)
+            elementLive: { [stateCache] window in
+                guard let id = window.windowID, let cached = stateCache.cachedWindows[id] else { return false }
+                if let element = window.element, CFEqual(cached.element, element) { return true }
+                // a re-created window's old element answers -25202. the walk
+                // set its 0.25 s timeout
+                var role: AnyObject?
+                return AXUIElementCopyAttributeValue(cached.element, kAXRoleAttribute as CFString, &role) == .success
             })
         let afterMS = Int(((CFAbsoluteTimeGetCurrent() - entry.since) * 1000).rounded())
         switch createdWalkGate.decide(entry: id, reason: reason) {

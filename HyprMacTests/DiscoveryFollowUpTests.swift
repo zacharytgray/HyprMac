@@ -411,10 +411,10 @@ final class CreatedWalkGateTests: XCTestCase {
     }
 
     private func reason(_ created: [CreatedWindow], unknown: [CGWindowID] = [],
-                        known: Set<CGWindowID> = [], holds: Set<CGWindowID> = []) -> String? {
+                        known: Set<CGWindowID> = [], live: Set<CGWindowID> = []) -> String? {
         CreatedWalkGate.walkReason(created: created, unknownOnScreen: unknown,
                                    isKnown: { known.contains($0) },
-                                   holdsElement: { $0.windowID.map(holds.contains) ?? false })
+                                   elementLive: { $0.windowID.map(live.contains) ?? false })
     }
 
     func testACreateWithNothingUnknownOnScreenNeverWalks() {
@@ -422,7 +422,7 @@ final class CreatedWalkGateTests: XCTestCase {
         var gate = CreatedWalkGate()
         let (entry, isNew) = gate.note(pid: pid, created: created(50016), now: 10)
         XCTAssertTrue(isNew)
-        let first = reason([created(50016)], known: [50016], holds: [50016])
+        let first = reason([created(50016)], known: [50016], live: [50016])
         XCTAssertNil(first)
         XCTAssertEqual(gate.decide(entry: entry, reason: first), .lookAgain(after: 0.3),
                        "a second look where the blind retry walked")
@@ -465,12 +465,13 @@ final class CreatedWalkGateTests: XCTestCase {
         XCTAssertEqual(found, [pid: [60001]])
     }
 
-    func testARecreatedElementOfAKnownWindowWalks() {
-        // granola orders its window out and back in: same id, new element.
-        // only a walk adopts the new one
-        XCTAssertEqual(reason([created(46897)], known: [46897], holds: []),
+    func testAKnownWindowWhoseHeldElementIsDeadWalks() {
+        // granola orders its window out and back in: same id, new element,
+        // and the old one answers -25202. only a walk adopts the new one
+        XCTAssertEqual(reason([created(46897)], known: [46897], live: []),
                        "AX element re-created for 46897")
-        XCTAssertNil(reason([created(46897)], known: [46897], holds: [46897]))
+        // a destroy poll already adopted it, or the app named another live element
+        XCTAssertNil(reason([created(46897)], known: [46897], live: [46897]))
     }
 
     func testAnUnreadWindowIDWalks() {
