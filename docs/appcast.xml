@@ -3,6 +3,15 @@
     <channel>
         <title>HyprMac</title>
         <item>
+            <title>0.30.0-beta.2</title>
+            <pubDate>Mon, 30 Nov 2026 19:32:31 -0600</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>300002</sparkle:version>
+            <sparkle:shortVersionString>0.30.0-beta.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/zacharytgray/HyprMac/releases/download/v0.30.0-beta.2/HyprMac.dmg" length="12036421" type="application/octet-stream" sparkle:edSignature="ZUAJWYIjuHfT3hhSJ55+UWmNq5C+tAiEbglRb+Lr+belqWo8zprd8CnloUKf1XAmENPZb00i+ZiqeZFjF4eOAg=="/>
+        </item>
+        <item>
             <title>0.30.0-beta.1</title>
             <pubDate>Mon, 30 Nov 2026 10:17:25 -0600</pubDate>
             <sparkle:channel>beta</sparkle:channel>
