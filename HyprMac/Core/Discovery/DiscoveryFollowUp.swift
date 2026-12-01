@@ -231,6 +231,8 @@ struct UnseenWindowWatch {
 
     /// on-screen ids already decided, until they leave the screen
     private(set) var settled: Set<CGWindowID> = []
+    /// known windows on screen at the last tick
+    private(set) var knownOnScreen: Set<CGWindowID> = []
     private(set) var looks: [CGWindowID: Int] = [:]
     private var hoverLooked: [CGWindowID: TimeInterval] = [:]
 
@@ -280,6 +282,19 @@ struct UnseenWindowWatch {
             }
         }
         return result
+    }
+
+    /// Known windows that left the on-screen list since the last tick and
+    /// are still known: closed, minimized, Cmd-H'd or on another Space. An
+    /// app with no AX observer, or one that refused the destroy
+    /// subscription, sends no event for a close, which then waited for the
+    /// 10 s reconcile. The caller polls once for them; a window a poll
+    /// already let go is no longer known and asks nothing.
+    mutating func departures(listed: [CGWindowID], known: Set<CGWindowID>) -> Set<CGWindowID> {
+        let onScreen = Set(listed).intersection(known)
+        let left = knownOnScreen.intersection(known).subtracting(onScreen)
+        knownOnScreen = onScreen
+        return left
     }
 
     /// What a window the tick has not settled is. The same size and

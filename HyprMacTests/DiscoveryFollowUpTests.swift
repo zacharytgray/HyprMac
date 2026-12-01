@@ -292,6 +292,22 @@ final class DiscoveryFollowUpTests: XCTestCase {
                        .notReady)
     }
 
+    // a close from an app with no observer waited up to 10 s for the
+    // reconcile (21:04:41.865 close → 21:04:50.007 gone)
+    func testTheListTickNoticesAKnownWindowLeavingTheScreenOnce() {
+        var watch = UnseenWindowWatch()
+        XCTAssertEqual(watch.departures(listed: [1, 2, 3], known: [1, 2]), [], "the first tick has nothing to compare")
+        XCTAssertEqual(watch.departures(listed: [1, 3], known: [1, 2]), [2], "2 left the screen, still known")
+        XCTAssertEqual(watch.departures(listed: [1, 3], known: [1, 2]), [], "asked once")
+        // a poll already let 1 go when the tick runs: nothing to ask
+        XCTAssertEqual(watch.departures(listed: [3], known: [2]), [])
+        // an unknown id leaving is the new-window side's business
+        XCTAssertEqual(watch.departures(listed: [], known: [2]), [])
+        // back on screen, then gone again: asked again
+        XCTAssertEqual(watch.departures(listed: [2], known: [2]), [])
+        XCTAssertEqual(watch.departures(listed: [], known: [2]), [2])
+    }
+
     // MARK: - a closed window reopened under its old id
 
     private func cache(closed: Set<CGWindowID>, minimized: Set<CGWindowID>, known: Set<CGWindowID> = [])

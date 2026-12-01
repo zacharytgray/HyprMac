@@ -3874,8 +3874,14 @@ class WindowManager {
             listed: listed, skip: skip, describe: WindowStacking.describe,
             isRegular: { NSRunningApplication(processIdentifier: $0)?.activationPolicy == .regular },
             ownPID: getpid())
-        guard !found.isEmpty else { return }
-        pollForUnseen(found, via: "window list", after: 0.05)
+        if !found.isEmpty { pollForUnseen(found, via: "window list", after: 0.05) }
+        // a close from an app that sent no destroy event
+        let left = unseenWindowWatch.departures(listed: listed, known: stateCache.knownWindowIDs)
+        if !left.isEmpty {
+            let outcome = pollingScheduler.schedule(after: 0.05, trigger: .destroy)
+            hyprLog(.notice, .discovery, "window list: known window(s) \(left.sorted()) left the screen — "
+                    + outcome.description + (pollHoldReason.map { ", polls held: \($0)" } ?? ""))
+        }
     }
 
     /// A closed window back on screen under its old id counts as unknown

@@ -288,7 +288,10 @@ These types decompose what would otherwise be a monolithic
   one `new-window` poll and one watch. A closed window back on screen
   under its old id counts as unknown (`DiscoveryFollowUp.heldIDs` leaves
   out only hidden windows that keep a slot), and the tick asks for an
-  accessory app's window once it is big enough for the walk to read.
+  accessory app's window once it is big enough for the walk to read. The
+  tick also polls once when a known window leaves the on-screen list
+  (`departures`), so a close from an app that sends no destroy event
+  doesn't wait for the reconcile.
 - **`AXNotificationService`** owns one `AXObserver` per regular app, plus
   one for any other app as soon as discovery admits a window of it, and
   translates their AX notifications (window created / destroyed /

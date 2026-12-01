@@ -1675,7 +1675,9 @@ walk asks an accessory app once it owns such a window). A closed window
 shown again under its old id counts as new for both: BetterTouchTool reuses
 its settings window's id. A minimized or Cmd-H'd window keeps its slot and
 its own return path. Each window logs once, then the usual
-`new-window watch` lines follow:
+`new-window watch` lines follow. The tick also polls once when a known
+window leaves the screen, for an app that sends no destroy event
+(`window list: known window(s) [<id>] left the screen — poll due in 50ms`):
 
 ```
 hover pid=44495: window(s) [64801] on screen that no poll has seen — poll due in 50ms
