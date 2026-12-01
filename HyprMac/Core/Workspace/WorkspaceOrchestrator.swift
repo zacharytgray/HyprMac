@@ -633,7 +633,7 @@ final class WorkspaceOrchestrator {
         if totalMS > Self.slowSwitchMS {
             hyprLog(.notice, .lifecycle, "switch: ws\(number) took \(totalMS)ms (walk \(walkMS)ms, retile \(tileMS)ms, focus and rest \(totalMS - walkMS - tileMS)ms; \(phases))")
         } else {
-            hyprLog(.debug, .lifecycle, "switch: ws\(number) took \(totalMS)ms (\(phases))")
+            hyprLog(.debug, .lifecycle, "switch: ws\(number) took \(totalMS)ms (walk \(walkMS)ms, retile \(tileMS)ms, focus and rest \(totalMS - walkMS - tileMS)ms; \(phases))")
         }
     }
 

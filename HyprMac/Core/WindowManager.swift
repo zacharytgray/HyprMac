@@ -1903,8 +1903,14 @@ class WindowManager {
 
         suppressions.suppress(.activationSwitch, for: SuppressionDelay.activationSwitch)
         lastHoverFrontAt = ProcessInfo.processInfo.systemUptime
+        let start = lastHoverFrontAt
         tiledFocusRouter.focus(window, reason: "ffm", fallback: .activateAndClick)
+        let focused = ProcessInfo.processInfo.systemUptime
         updateFocusBorder(for: window)
+        // main-thread cost per hover, split where the click goes out
+        let ms = { (a: TimeInterval, b: TimeInterval) in Int(((b - a) * 1000).rounded()) }
+        hyprLog(.debug, .focus, "ffm \(window.windowID): focus \(ms(start, focused))ms, "
+                + "chrome \(ms(focused, ProcessInfo.processInfo.systemUptime))ms")
     }
 
     /// The modal pop-up of `window`'s app that holds it, if one is up: a

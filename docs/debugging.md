@@ -916,6 +916,18 @@ until another window is recorded. A bare Hypr press then logs
 never `ensureFocus-tiled` for the tile under the cursor on the other
 monitor.
 
+### Hover focus feels slow
+
+Each hover focus logs its main-thread cost at `.debug`:
+
+```
+ffm <id>: focus 12ms, chrome 9ms
+```
+
+`focus` runs from the hover to the synthetic click going out: the floater
+raise, the focus writes, and the click. `chrome` is the border, outlines and
+dim that follow.
+
 ### Focus bounces between two tiles on every click
 
 Look for `focus A → B (refocus-under-cursor)` about 200 ms after a mouse-up,
@@ -1911,7 +1923,7 @@ instead. Other lines:
 switch. `list read` and `walk` large mean the app's own replies were slow.
 A switch over 250 ms also logs `switch: ws<N> took …ms (walk, retile,
 focus and rest; park N a-bms, retile c-dms)`. Faster switches log the same
-spans at debug.
+line at debug.
 
 ### The wallpaper showed between two workspaces (#101)
 
