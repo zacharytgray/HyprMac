@@ -1,6 +1,8 @@
 // Persistent focus indicator around the active window, plus outline-only
 // borders around every visible floating window. Implemented as borderless
-// `NSPanel`s at `.floating` tier with `CALayer` masking for occlusion.
+// `NSPanel`s at `.floating` tier with `CALayer` masking for occlusion. A
+// mark on a window above that tier, like a modal dialog, goes just above
+// the window (`ChromeLevel`).
 
 import Cocoa
 
@@ -50,6 +52,27 @@ enum FloaterOutlineGeometry {
         let r = max(0, min(cornerRadius - borderWidth / 2, center.width / 2, center.height / 2))
         let line = CGPath(roundedRect: center, cornerWidth: r, cornerHeight: r, transform: nil)
         return line.copy(strokingWithWidth: borderWidth, lineCap: .butt, lineJoin: .miter, miterLimit: 10)
+    }
+}
+
+/// The level a mark's panel takes for the window it marks.
+///
+/// Marks sit at the floating level, above the dim and every normal-layer
+/// window, and a palette on the floating layer shares it. A modal dialog
+/// sits higher, on the modal panel layer (8) while its app is active, so a
+/// mark at the floating level drew under it. Its marks go one level above
+/// it, the lowest level that is still on top. They never go higher than
+/// that, so they stay under menus, the Dock and the menu bar. A window
+/// back on the normal layer takes its marks back to the floating level.
+enum ChromeLevel {
+    static let normal = NSWindow.Level.floating
+
+    /// `layer` is the window's live CG layer; nil when the window list has
+    /// no entry for it.
+    static func forWindow(layer: Int?) -> NSWindow.Level {
+        guard let layer, layer > normal.rawValue,
+              WindowAdmissionFilter.walkedLayers.contains(layer) else { return normal }
+        return NSWindow.Level(rawValue: layer + 1)
     }
 }
 
@@ -237,6 +260,14 @@ class FocusBorder {
     /// `config.chromeFadeDurationSec`.
     var fadeDurationSec: TimeInterval = Tuning.showAnimationDurationSec
 
+    /// Live CG layers by window id. Each mark's panel takes its level from
+    /// the window it marks (`ChromeLevel`). Tests inject it.
+    var windowLayers: ([CGWindowID]) -> [CGWindowID: Int] = WindowStacking.layers(of:)
+
+    private func markLevel(for windowID: CGWindowID) -> NSWindow.Level {
+        ChromeLevel.forWindow(layer: windowLayers([windowID])[windowID])
+    }
+
     /// Repaint existing persistent chrome without changing geometry or
     /// restarting its animations. Active rejection feedback keeps its red.
     func refreshAppearance(focusColor: CGColor, floatingColor: CGColor) {
@@ -284,6 +315,10 @@ class FocusBorder {
         // result. Keep the one-shot red panel intact; the owner re-resolves
         // current focus when the bounded feedback interval finishes.
         guard errorFeedback.permitsPersistentShow else { return }
+        // the window's layer can change under an unchanged frame: a modal
+        // dialog drops to the normal layer when its app deactivates
+        let level = markLevel(for: windowID)
+        if let panel, panel.level != level { panel.level = level }
         if isGliding(to: rect, windowID: windowID) { return }
         cancelGlide()
         // idempotent re-show: already painted on this window at this frame
@@ -329,6 +364,7 @@ class FocusBorder {
             }
         } else {
             p = makePanel(frame: nsRect)
+            p.level = level
             panel = p
         }
 
@@ -424,6 +460,14 @@ class FocusBorder {
                 o.shadowColor, o.shadowPath)
     }
 
+    /// The focused border's panel level, nil before it first shows. For tests.
+    var currentFocusedPanelLevel: NSWindow.Level? { panel?.level }
+
+    /// A floater outline's panel level. For tests.
+    func currentFloaterPanelLevel(for windowID: CGWindowID) -> NSWindow.Level? {
+        floatingPanels[windowID]?.panel.level
+    }
+
     /// Synchronous style snapshot used by regression tests and diagnostics.
     func currentFocusedBorderCornerRadius() -> CGFloat? {
         glowView?.layer?.cornerRadius
@@ -452,6 +496,7 @@ class FocusBorder {
 
         floaterFrames = frames
         let expansion = Tuning.floatingBorderWidth / 2
+        let layers = frames.isEmpty ? [:] : windowLayers(Array(frames.keys))
         for (windowID, frame) in frames {
             let nsRect = panelRect(for: frame, expansion: Self.floaterPanelExpansion)
             let windowRadius = WindowCornerRadius.resolve(for: windowID)
@@ -477,6 +522,9 @@ class FocusBorder {
             outline.shadowOffset = .zero
             stampOutlineShape(outline, cornerRadius: windowRadius + expansion)
             CATransaction.commit()
+
+            let level = ChromeLevel.forWindow(layer: layers[windowID])
+            if border.panel.level != level { border.panel.level = level }
 
             // no fade in: a window that just floated, or came back with a
             // workspace, is marked the moment it shows
@@ -744,6 +792,8 @@ class FocusBorder {
             p = makePanel(frame: nsRect)
             panel = p
         }
+        // the shake draws on the window too, a modal dialog included
+        p.level = windowID == 0 ? ChromeLevel.normal : markLevel(for: windowID)
 
         let red = NSColor.systemRed.cgColor
         if let layer = glowView?.layer {
@@ -1091,7 +1141,9 @@ class FocusBorder {
         p.isFloatingPanel = true
         // .floating keeps borders above the dim panel (.floating - 1, or
         // .normal in scrim mode) and above all .normal-level app windows.
-        p.level = .floating
+        // show, flashError and updateFloatingBorders raise it for a window
+        // above that (ChromeLevel)
+        p.level = ChromeLevel.normal
         p.backgroundColor = .clear
         p.isOpaque = false
         p.hasShadow = false

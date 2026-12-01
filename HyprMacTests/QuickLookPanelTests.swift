@@ -30,13 +30,15 @@ final class QuickLookPanelTests: XCTestCase {
         }
     }
 
-    func testOtherWindowKindsStayOut() {
+    func testOtherWindowKindsArePopUpsOrStayOut() {
         XCTAssertEqual(classify(role: "AXSheet", subrole: nil), .dropped(.role))
         XCTAssertEqual(classify(role: nil, subrole: "AXStandardWindow"), .dropped(.role))
-        for subrole in ["AXDialog", "AXSystemDialog", "AXFloatingWindow", "AXSystemFloatingWindow", "AXUnknown"] {
-            XCTAssertEqual(classify(subrole: subrole), .dropped(.subrole), subrole)
+        // dialogs and palettes float (PopUpAdmissionTests has the rest)
+        for subrole in ["AXDialog", "AXSystemDialog", "AXFloatingWindow", "AXSystemFloatingWindow"] {
+            XCTAssertEqual(classify(subrole: subrole), .popUp, subrole)
         }
-        XCTAssertEqual(classify(subrole: "AXStandardWindow", modal: true), .dropped(.modal))
+        XCTAssertEqual(classify(subrole: "AXUnknown"), .dropped(.subrole))
+        XCTAssertEqual(classify(subrole: "AXStandardWindow", modal: true), .popUp)
     }
 
     func testAQuickLookPanelIsManagedFromTheNormalOrFloatingLayer() {
@@ -47,9 +49,10 @@ final class QuickLookPanelTests: XCTestCase {
     }
 
     func testOnlyTheExactQuickLookSubrolePasses() {
-        // a different spelling on another macOS lands in the drop log instead
+        // a different spelling on another macOS floats as a pop-up instead,
+        // and logs as one
         for subrole in ["quick look", "QuickLook", "AXQuickLook", "Quick Look Panel"] {
-            XCTAssertEqual(classify(subrole: subrole), .dropped(.subrole), subrole)
+            XCTAssertEqual(classify(subrole: subrole), .popUp, subrole)
         }
     }
 

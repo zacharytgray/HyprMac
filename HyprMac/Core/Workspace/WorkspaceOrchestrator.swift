@@ -38,6 +38,8 @@ final class WorkspaceOrchestrator {
     var currentFocusedWindow: () -> HyprWindow? = { nil }
     var actualFocusedWindow: () -> HyprWindow? = { nil }
     var focusTransferredWindow: (HyprWindow) -> Void = { $0.focusWithoutRaise() }
+    // the modal pop-up of a window's app that holds it (WindowManager.modalPopUp)
+    var modalHolder: (HyprWindow) -> HyprWindow? = { _ in nil }
     /// a switch put the incoming floaters back, before the retile brings
     /// the tiles back over them
     var didRevealFloaters: (Set<CGWindowID>) -> Void = { _ in }
@@ -464,11 +466,13 @@ final class WorkspaceOrchestrator {
             // already has focus here keeps it: pressing the key for the
             // workspace you are on doesn't move focus to the first tile
             let focusedHere = returnsToLeftWindow() ? focusController.lastFocusedID : 0
-            if let best = visibleWindows.first(where: { $0.windowID == preferredWindowID })
+            if let pick = visibleWindows.first(where: { $0.windowID == preferredWindowID })
                 ?? visibleWindows.first(where: { $0.windowID == maximizedHere })
                 ?? visibleWindows.first(where: { $0.windowID == focusedHere })
                 ?? visibleWindows.first(where: { !stateCache.floatingWindowIDs.contains($0.windowID) })
                 ?? visibleWindows.first {
+                // a window its app's modal dialog holds: macOS fronts the dialog
+                let best = modalHolder(pick) ?? pick
                 willFocusSwitchPick(best)
                 best.focus()
                 warp(toSwitchPick: best, preferredWindowID: preferredWindowID,
@@ -600,7 +604,9 @@ final class WorkspaceOrchestrator {
             newWorkspaceWindows.first { $0.windowID == id && !stateCache.floatingWindowIDs.contains(id) }
         }.flatMap { returnsToLeftWindow() ? $0 : nil }
         let tiled = newWorkspaceWindows.first { !stateCache.floatingWindowIDs.contains($0.windowID) }
-        if let best = preferred ?? departed ?? maximized ?? departedTile ?? tiled ?? newWorkspaceWindows.first {
+        if let pick = preferred ?? departed ?? maximized ?? departedTile ?? tiled ?? newWorkspaceWindows.first {
+            // a window its app's modal dialog holds: macOS fronts the dialog
+            let best = modalHolder(pick) ?? pick
             willFocusSwitchPick(best)
             best.focus()
             warp(toSwitchPick: best, preferredWindowID: preferredWindowID,

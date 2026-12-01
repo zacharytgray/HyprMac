@@ -65,7 +65,7 @@ enum WhatsNewFeatures {
         WhatsNewFeature(
             icon: "wrench.and.screwdriver",
             title: "Fixes",
-            description: "The color swatches open the color picker again, broken since 0.28.0. The Hypr corner brackets leave the old window at once. A launching app no longer freezes HyprMac. Open and Save panels float where the app puts them, so the tiles stay put.",
+            description: "The color swatches open the color picker again, broken since 0.28.0. The Hypr corner brackets leave the old window at once. A launching app no longer freezes HyprMac. Open and Save panels float where the app puts them, so the tiles stay put. Dialogs, alerts, palettes and About This Mac float in front of the tiles too.",
             credit: "Amin-El-Sayed"
         ),
     ]

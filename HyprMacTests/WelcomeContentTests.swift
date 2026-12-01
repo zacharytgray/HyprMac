@@ -18,6 +18,7 @@ final class WelcomeContentTests: XCTestCase {
         XCTAssertTrue(features[2].description.contains("Restore Default Keys"))
         XCTAssertTrue(features[4].description.contains("0.28.0"))
         XCTAssertTrue(features[4].description.contains("Open and Save panels"))
+        XCTAssertTrue(features[4].description.contains("Dialogs, alerts, palettes and About This Mac"))
         XCTAssertEqual(WelcomeContent.productURL.absoluteString, "https://hyprmac.app/")
     }
 

@@ -95,6 +95,19 @@ enum WindowStacking {
         return CGRect(dictionaryRepresentation: raw as CFDictionary)
     }
 
+    /// The live CG layer of each id the window server still has. One
+    /// read for all of them. A modal dialog's layer changes with its app:
+    /// 8 while the app is active, 0 when it is not.
+    static func layers(of ids: [CGWindowID]) -> [CGWindowID: Int] {
+        var pointers = ids.filter { $0 != 0 }.map { UnsafeRawPointer(bitPattern: UInt($0)) }
+        guard !pointers.isEmpty,
+              let array = CFArrayCreate(kCFAllocatorDefault, &pointers, pointers.count, nil),
+              let list = CGWindowListCreateDescriptionFromArray(array) as? [[String: Any]] else { return [:] }
+        var out: [CGWindowID: Int] = [:]
+        for window in decode(list) { out[window.windowID] = window.layer }
+        return out
+    }
+
     static func decode(_ raw: [[String: Any]]) -> [StackedWindow] {
         raw.compactMap(StackedWindow.init(info:))
     }

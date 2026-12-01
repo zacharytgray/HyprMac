@@ -85,6 +85,10 @@ struct WindowChanges {
     /// shown one known, with the hidden one's floating state); the caller
     /// hands over the workspace, the leaf and the focus.
     var tabSwitches: [TabSwitch] = []
+    /// `true` when the focused window was a pop-up that closed. macOS has
+    /// already handed the keyboard on, so the caller follows it and moves
+    /// nothing (`focusedWindowGone` stays false).
+    var focusedPopUpGone = false
 
     /// `true` when at least one observed change warrants a retile.
     /// Stale-state sweeps do not bump this — they are silent state
@@ -208,6 +212,11 @@ final class WindowDiscoveryService {
     /// deactivated, Quick Look's full-screen view — and each opening is a
     /// new floating window.
     private var quickLookPanelIDs: Set<CGWindowID> = []
+    /// Known windows the walk admitted as pop-ups (`HyprWindow.popUp`):
+    /// dialogs, alerts, palettes and windows of apps that are not regular.
+    /// Like a Quick Look panel, a pop-up that leaves the walk is forgotten,
+    /// not kept as a ghost, and is never taken for a native tab.
+    private var popUpIDs: Set<CGWindowID> = []
 
     init(stateCache: WindowStateCache,
          accessibility: AccessibilityManager,
@@ -326,14 +335,17 @@ final class WindowDiscoveryService {
     private func leaver(_ id: CGWindowID, runningPIDs: Set<pid_t>) -> TabSwitchPairing.Leaver? {
         guard let pid = stateCache.windowOwners[id], runningPIDs.contains(pid),
               !quickLookPanelIDs.contains(id),
-              stateCache.cachedWindows[id]?.isQuickLookPanel != true else { return nil }
+              stateCache.cachedWindows[id]?.isQuickLookPanel != true,
+              !popUpIDs.contains(id),
+              stateCache.cachedWindows[id]?.isPopUpWindow != true else { return nil }
         let frames = [stateCache.tiledPositions[id], lastWalkFrames[id]].compactMap { $0 }
         return frames.isEmpty ? nil : TabSwitchPairing.Leaver(windowID: id, pid: pid, frames: frames)
     }
 
     /// The walk's windows discovery does not know: new, or back from hidden.
     private func arrivals(in snapshot: [HyprWindow]) -> [TabSwitchPairing.Arrival] {
-        snapshot.filter { !stateCache.knownWindowIDs.contains($0.windowID) && !$0.isQuickLookPanel }
+        snapshot.filter { !stateCache.knownWindowIDs.contains($0.windowID) && !$0.isQuickLookPanel
+            && !$0.isPopUpWindow }
             .map { TabSwitchPairing.Arrival(windowID: $0.windowID, pid: $0.ownerPID,
                                             frame: $0.cachedFrame ?? $0.frame) }
     }
@@ -784,6 +796,7 @@ final class WindowDiscoveryService {
         var reopenFloated: Set<CGWindowID> = []
         var reopenTiled: Set<CGWindowID> = []
         var goneIDs: Set<CGWindowID> = []
+        var focusedPopUpGone = false
         var fullyForgotten: Set<CGWindowID> = []
 
         // before the passes below: a shown tab is neither returned nor new
@@ -834,6 +847,8 @@ final class WindowDiscoveryService {
             // pass, so the cached window is the other place a panel shows up
             let isQuickLookPanel = quickLookPanelIDs.contains(id)
                 || stateCache.cachedWindows[id]?.isQuickLookPanel == true
+            let isPopUp = popUpIDs.contains(id) || stateCache.cachedWindows[id]?.isPopUpWindow == true
+            if isPopUp, id == focusedWindowID { focusedPopUpGone = true }
             stateCache.tiledPositions.removeValue(forKey: id)
             stateCache.cachedWindows.removeValue(forKey: id)
 
@@ -845,6 +860,14 @@ final class WindowDiscoveryService {
                 fullyForgotten.insert(id)
                 hiddenAt.removeValue(forKey: id)
                 hyprLog(.notice, .discovery, "quick look panel gone: \(id) (\(bundle)) — forgotten with its floating state, no ghost")
+            } else if isPopUp {
+                // a dialog or palette is not a window to keep a place for: it
+                // comes back as a new one, where its app puts it
+                let bundle = stateCache.windowOwners[id].flatMap(bundleIDForPID) ?? "?"
+                stateCache.forget(id)
+                fullyForgotten.insert(id)
+                hiddenAt.removeValue(forKey: id)
+                hyprLog(.notice, .discovery, "pop-up gone: \(id) (\(bundle)) — forgotten with its floating state, no ghost")
             } else if let pid = stateCache.windowOwners[id], runningPIDs.contains(pid) {
                 // app still running — window minimized/hidden/closed-but-app-alive.
                 // keep cache state intact apart from moving to hidden, so an
@@ -914,6 +937,8 @@ final class WindowDiscoveryService {
             snapshot.filter { !shownTabs.contains($0.windowID) }, justReturned: reopened)
 
         quickLookPanelIDs = Set(snapshot.lazy.filter(\.isQuickLookPanel).map(\.windowID))
+        popUpIDs = popUpIDs.intersection(stateCache.knownWindowIDs)
+            .union(snapshot.lazy.filter(\.isPopUpWindow).map(\.windowID))
         // one window-server question per cycle unless a full-screen Space is
         // shown. a held window keeps its standing until it is back or gone
         let readKnown = currentIDs.intersection(stateCache.knownWindowIDs)
@@ -924,7 +949,12 @@ final class WindowDiscoveryService {
             if let frame = w.cachedFrame ?? w.frame { lastWalkFrames[w.windowID] = frame }
         }
 
-        let focusedGone = goneIDs.contains(focusedWindowID)
+        // macOS hands the keyboard on when a focused dialog closes: no
+        // refocus under the cursor overrides it
+        let focusedGone = goneIDs.contains(focusedWindowID) && !focusedPopUpGone
+        if focusedPopUpGone {
+            hyprLog(.notice, .focus, "focused pop-up \(focusedWindowID) gone — focus left to macOS")
+        }
 
         var changes = WindowChanges(
             newWindows: newWindows,
@@ -942,6 +972,7 @@ final class WindowDiscoveryService {
         changes.ruleFloated = titled.floated.union(reopenFloated)
         changes.reopenedAfterClose = reopenedAfterClose
         changes.tabSwitches = pairs
+        changes.focusedPopUpGone = focusedPopUpGone
         return changes
     }
 
@@ -970,20 +1001,24 @@ final class WindowDiscoveryService {
         stateCache.popupWindowIDs.remove(w.windowID)
         stateCache.filePanelWindowIDs.remove(w.windowID)
         // an Open or Save panel floats where its app put it. one AX read, here
-        let filePanel = !w.isQuickLookPanel && FloatingAdmissionPolicy.floatsAsFilePanel(
+        let filePanel = !w.isQuickLookPanel && !w.isPopUpWindow && FloatingAdmissionPolicy.floatsAsFilePanel(
             rule: verdict, isFilePanel: { w.isFilePanel })
         if filePanel { stateCache.filePanelWindowIDs.insert(w.windowID) }
+        if w.isPopUpWindow { popUpIDs.insert(w.windowID) }
         if let reason = FloatingAdmissionPolicy.reason(
             rule: verdict,
             isSizeSettable: sizeSettable,
             isQuickLookPanel: w.isQuickLookPanel,
-            isFilePanel: filePanel
+            isFilePanel: filePanel,
+            isPopUp: w.isPopUpWindow
         ) {
             stateCache.setFloating(true, window: w)
             let title = windowTitle(w)
             // one of the app's pop-ups, which hover must not focus (#114).
-            // Never tile floats them too, so any floating reason counts
-            let popup = !w.isQuickLookPanel && FloatingAdmissionPolicy.isPopup(
+            // Never tile floats them too, so any floating reason counts. a
+            // dialog or palette is left out of hover anyway, and stays in
+            // front like any floater
+            let popup = !w.isQuickLookPanel && !w.isPopUpWindow && FloatingAdmissionPolicy.isPopup(
                 isSizeSettable: sizeSettable, title: title, hasCloseButton: { self.hasCloseButton(w) })
             if popup { stateCache.popupWindowIDs.insert(w.windowID) }
             if reason == .fixedSize {
@@ -995,6 +1030,10 @@ final class WindowDiscoveryService {
                         + " \(Self.fixedSizeRecheckDelays.count) times over"
                         + " \(Self.fixedSizeRecheckDelays.reduce(0, +))s"
                         + (popup ? "; a pop-up, hover leaves it alone" : ""))
+            } else if reason == .popUp, let popUp = w.popUp {
+                hyprLog(.notice, .discovery, "auto-float pop-up: '\(title ?? "?")' (\(w.windowID))"
+                        + " \(bundleID ?? "pid \(w.ownerPID)") subrole=\(popUp.subrole ?? "nil")"
+                        + " modal=\(popUp.isModal) — floats where its app put it")
             } else if reason == .filePanel {
                 hyprLog(.notice, .discovery, "auto-float open or save panel: '\(title ?? "?")' (\(w.windowID))"
                         + " \(bundleID ?? "pid \(w.ownerPID)")")
@@ -1015,7 +1054,8 @@ final class WindowDiscoveryService {
             hyprLog(.notice, .discovery, "tile rule: \(w.windowID) \(rule.bundleID) \(rule.matchDescription)")
         }
         // a title that arrives late can still meet a title rule
-        if verdict?.isWindowKind != true, !w.isQuickLookPanel, ruleBook.hasTitleRules(bundleID: bundleID) {
+        if verdict?.isWindowKind != true, !w.isQuickLookPanel, !w.isPopUpWindow,
+           ruleBook.hasTitleRules(bundleID: bundleID) {
             titleRuleRechecks[w.windowID] = (0, now().addingTimeInterval(Self.titleRuleRecheckDelays[0]),
                                              windowTitle(w), stateCache.floatingWindowIDs.contains(w.windowID))
         }
@@ -1046,7 +1086,8 @@ final class WindowDiscoveryService {
     /// - Returns: the move it made, nil for none.
     private func reapplyRules(toReopened w: HyprWindow) -> FloatingAdmissionPolicy.RuleStep? {
         let id = w.windowID
-        guard !w.isQuickLookPanel, !(workspaceManager.workspaceFor(id).map(ScratchpadID.isScratchpad) ?? false),
+        guard !w.isQuickLookPanel, !w.isPopUpWindow,
+              !(workspaceManager.workspaceFor(id).map(ScratchpadID.isScratchpad) ?? false),
               !(displayManager.screen(for: w).map(workspaceManager.isMonitorDisabled) ?? false)
         else { return nil }
         let bundleID = bundleIDForPID(w.ownerPID) ?? w.bundleID

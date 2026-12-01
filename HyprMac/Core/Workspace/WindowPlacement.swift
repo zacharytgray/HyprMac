@@ -62,7 +62,7 @@ final class WindowPlacement {
             stateCache.windowOwners[w.windowID] = w.ownerPID
 
             // an Open or Save panel open at launch: one AX read, at first sight
-            if firstSight, !w.isQuickLookPanel, FloatingAdmissionPolicy.floatsAsFilePanel(
+            if firstSight, !w.isQuickLookPanel, !w.isPopUpWindow, FloatingAdmissionPolicy.floatsAsFilePanel(
                 rule: w.floatingVerdict(floatingController.ruleBook), isFilePanel: { w.isFilePanel }) {
                 stateCache.filePanelWindowIDs.insert(w.windowID)
             }

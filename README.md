@@ -347,6 +347,15 @@ An app's Open and Save panels float where the app puts them, so the tiles don't 
 that's gone in a few seconds. A tile rule that names the panel by title still tiles it, and
 **Hypr + T** tiles one by hand.
 
+Every other pop-up floats too, so none gets buried behind a tile: dialogs and alerts, modal or
+not, Open and Save panels an app runs modally (Word's), inspector and utility palettes, and the
+windows of apps that live in the menu bar, like About This Mac. They float where the app puts
+them, stay in front of the tiles, and hovering doesn't focus them. Only standard windows tile.
+**Hypr + T** tiles a plain dialog, but a modal dialog or a palette that sits above other windows
+shakes red and stays floating. While an app's modal dialog is up, macOS keeps that app's keyboard
+on the dialog, and HyprMac doesn't fight it: moving focus to another app works as usual, and
+moving it to another window of the same app lands on the dialog.
+
 </details>
 
 <details>
