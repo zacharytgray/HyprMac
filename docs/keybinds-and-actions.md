@@ -57,6 +57,16 @@ chord does it once. `focusDirection`, `cycleWindowFocus` and
 `resizeDirection` still repeat. The case was repurposed from the old workspace-to-monitor move, which static
 anchoring made a permanent no-op; its wire key is unchanged (see below).
 
+`focusDirection(Direction)` picks the nearest window that way on any visible
+screen, so it crosses monitors. It asks no app: the candidates are
+`stateCache.cachedWindows` plus the visible trees' own objects, less floaters,
+hidden windows and held windows (only the layer's members while the
+scratchpad is up). One window-list read drops the ones no longer on screen.
+Each is judged by its intended rect, so a maximized window keeps its tile's
+place, else by the window list's frame (`DirectionalGeometry.frame`). Only a
+window the list can't size is asked for its AX frame. It used to walk every
+app first, which cost 41–67 ms a press on the MacBook (Debug).
+
 `cycleWindowFocus(Int)` (issue #124) takes `+1` (Focus Next Window) or `-1`
 (Focus Previous Window). It walks the tiles of the focused window's tree, or
 of the tree on the screen under the cursor, clockwise for next and

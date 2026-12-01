@@ -1033,13 +1033,39 @@ final class ActionDispatcher {
     /// `direction`. Floating windows and hidden-corner windows are
     /// excluded from the candidate set. While the scratchpad is up only its
     /// tiled members are candidates; the workspace under the scrim is out.
+    ///
+    /// The pick asks no app. Candidates are the cached windows plus the
+    /// visible trees' own objects; one window-list read drops the ones no
+    /// longer on screen and gives the live frame of any window without an
+    /// intended rect. It used to walk every app first, 41–67 ms a press.
     private func focusInDirection(_ direction: Direction) {
         guard let focused = currentFocusedWindow() else { return }
         let layer = scratchpadLayer()
-        // only consider windows on visible workspaces — hidden corner windows must be excluded
-        let windows = accessibility.getAllWindows().filter {
-            (layer?.members.contains($0.windowID) ?? workspaceManager.isWindowVisible($0.windowID))
-                && !stateCache.floatingWindowIDs.contains($0.windowID)
+        // the cache holds the last walk's visible windows; a window tiled
+        // since then is in its tree already
+        var known: [CGWindowID: HyprWindow] = [:]
+        for screen in displayManager.screens {
+            for w in tilingEngine.windows(inTreeForWorkspace: workspaceManager.workspaceForScreen(screen),
+                                          screen: screen) {
+                known[w.windowID] = w
+            }
+        }
+        if let layer {
+            for w in tilingEngine.windows(inTreeForWorkspace: layer.id.workspace, screen: layer.screen) {
+                known[w.windowID] = w
+            }
+        }
+        for (id, w) in stateCache.cachedWindows { known[id] = w }
+        // nil when the list is unavailable: then nothing is dropped for it
+        let listed = WindowStacking.onScreen().map { WindowManager.listedFrames($0) }
+        let held = tilingEngine.heldWindowIDsSource()
+        // only windows on visible workspaces: hidden-corner windows are out.
+        // the walk this replaced also left out held and hidden windows, as
+        // their apps did not answer or they were off screen
+        let windows = DirectionalGeometry.focusCandidates(Array(known.values), onScreen: listed) { id in
+            (layer?.members.contains(id) ?? workspaceManager.isWindowVisible(id))
+                && !stateCache.floatingWindowIDs.contains(id)
+                && !held.contains(id) && !stateCache.hiddenWindowIDs.contains(id)
         }
 
         // use BSP-computed intended rects so a crammed (oversized) source
@@ -1049,12 +1075,13 @@ final class ActionDispatcher {
         // *live* AX frame for tiled windows, not the layout-intended rect.
         let intended = tilingEngine.intendedTileRects()
         let frameFor: (HyprWindow) -> CGRect? = {
-            DirectionalGeometry.frame(for: $0.windowID, intended: intended, actual: $0.frame)
+            DirectionalGeometry.frame(for: $0, intended: intended, listed: listed)
         }
-        // diag: source rect (intended vs live) + physical screen. see directional-focus bug.
-        hyprLog(.debug, .orchestration, "focus \(direction): src '\(focused.title ?? "?")' (\(focused.windowID)) intended=\(intended[focused.windowID].map { "\($0)" } ?? "nil") live=\(focused.frame.map { "\($0)" } ?? "nil") screen=\(displayManager.screen(for: focused)?.localizedName ?? "?")")
+        // no titles or live frames here: the file log renders debug lines,
+        // and each is an AX read
+        hyprLog(.debug, .orchestration, "focus \(direction): src \(focused.windowID) rect=\(frameFor(focused).map { "\($0)" } ?? "nil") intended=\(intended[focused.windowID] != nil) of \(windows.count)")
         if let target = accessibility.windowInDirection(direction, from: focused, among: windows, frameFor: frameFor) {
-            hyprLog(.debug, .orchestration, "focus \(direction): -> '\(target.title ?? "?")' (\(target.windowID)) frameFor=\(frameFor(target).map { "\($0)" } ?? "nil") live=\(target.frame.map { "\($0)" } ?? "nil") screen=\(displayManager.screen(for: target)?.localizedName ?? "?")")
+            hyprLog(.debug, .orchestration, "focus \(direction): -> \(target.windowID) rect=\(frameFor(target).map { "\($0)" } ?? "nil")")
             landKeyboardFocus(on: target, reason: "focusInDirection")
         }
     }
@@ -1616,5 +1643,25 @@ enum DirectionalGeometry {
     static func frame(for windowID: CGWindowID, intended: [CGWindowID: CGRect],
                       actual: CGRect?) -> CGRect? {
         intended[windowID] ?? actual
+    }
+
+    /// The same rect with no app asked when the window server has it: the
+    /// intended rect, else the window list's frame (`listed`, one read for
+    /// every window), else the window's live AX frame.
+    static func frame(for window: HyprWindow, intended: [CGWindowID: CGRect],
+                      listed: [CGWindowID: CGRect]?) -> CGRect? {
+        if let rect = intended[window.windowID] { return rect }
+        if let server = listed?[window.windowID], server.width > 1, server.height > 1 { return server }
+        return window.frame
+    }
+
+    /// The windows a directional focus move may land on: those `isEligible`
+    /// passes that the window server still shows (`onScreen`; nil keeps
+    /// them all), by id so a tie picks the same window every time.
+    static func focusCandidates(_ windows: [HyprWindow], onScreen: [CGWindowID: CGRect]?,
+                                isEligible: (CGWindowID) -> Bool) -> [HyprWindow] {
+        windows.filter { w in
+            (onScreen.map { $0[w.windowID] != nil } ?? true) && isEligible(w.windowID)
+        }.sorted { $0.windowID < $1.windowID }
     }
 }
