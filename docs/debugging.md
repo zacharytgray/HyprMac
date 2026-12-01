@@ -2290,10 +2290,11 @@ Universal Control took the front (keyboard on the other device); hover focus wai
 Universal Control: pointer back on this Mac; hover waits for the keyboard, up to 3 s
 Universal Control handed the front to com.microsoft.teams2 pid=28035, 1.10s after the pointer came back; focusing the window under the pointer
 Universal Control still frontmost 3 s after the pointer came back; hover focus resumes
+Universal Control lost the front after the hold ran out, to local.test pid=63601, 3.15s after the pointer came back; …
 ```
 
-The last one means Universal Control kept the front past the cap, and hover
-went back to work. If keys still go nowhere then, a click gets them back.
+The last two mean Universal Control kept the front past the cap, and hover
+went back to work and took the front itself. If keys still go nowhere then, a click gets them back.
 
 To read Universal Control's side on the Mac it happened on:
 
@@ -2307,7 +2308,12 @@ Debug builds take a stand-in for live checks on a Mac with no iPad: any app
 can play Universal Control. Post the distributed notification
 `com.zachgray.HyprMac.debug.universalControlStandIn` with userInfo
 `bundleID` (empty ends it). HyprMac logs `debug: Universal Control
-stand-in = <id>`.
+stand-in = <id>`. Checked on the hub (macOS 15.8, 2026-11-30) with a
+windowless stand-in app that activates the previous app 2.5 s after launch:
+hover held 1.47 s with the pointer on the other tile, and that tile was key
+0.13 s after the hand-back. With the stand-in off, hover took the front from
+it within a second and its own hand-back then failed. The stand-in proves
+HyprMac's side only; Universal Control's keyboard filter needs an iPad.
 
 `focusWithoutRaise(<id>) activate dropped` at `.debug` is not this. It shows
 after nearly every hover focus to an inactive app: about 2,000 times in

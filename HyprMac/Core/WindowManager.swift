@@ -4183,7 +4183,10 @@ class WindowManager {
                     + "hover focus waits until it hands the keyboard back")
         case .handedBack(let back):
             let after = back.map { String(format: "%.2fs after the pointer came back", $0) } ?? "pointer never moved here"
-            hyprLog(.notice, .focus, "Universal Control handed the front to \(app?.bundleIdentifier ?? "?") "
+            // past the cap, hover's own focus is what took the front
+            let verb = (back ?? 0) >= UniversalControlHold.maxHold ? "lost the front after the hold ran out, to"
+                : "handed the front to"
+            hyprLog(.notice, .focus, "Universal Control \(verb) \(app?.bundleIdentifier ?? "?") "
                     + "pid=\(app?.processIdentifier ?? 0), \(after); focusing the window under the pointer")
             // after the activation's own handling below has run
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
