@@ -419,8 +419,12 @@ final class WorkspaceOrchestrator {
     ///
     /// `preferredFrame` is where the caller just put the preferred window,
     /// for the warp when AX has not caught up with that write yet.
+    ///
+    /// `activatedPID` is the app whose user activation (Cmd-Tab, a Dock
+    /// click, a link) asked for the switch. When that app made another
+    /// window key while the switch ran, the switch leaves it key (#126).
     func switchWorkspace(_ number: Int, preferredWindowID: CGWindowID? = nil,
-                         preferredFrame: CGRect? = nil) {
+                         preferredFrame: CGRect? = nil, activatedPID: pid_t? = nil) {
         // no displays at all: nowhere to switch to
         guard let currentScreen = screenUnderCursor() else {
             hyprLog(.notice, .workspace, "switch to \(number) skipped: no screens")
@@ -459,6 +463,49 @@ final class WorkspaceOrchestrator {
         // focusing another tile would raise it over the maximized one and end it
         let maximizedHere = tilingEngine.maximizedWindowID(onWorkspace: number)
 
+        // focus and raise the pick, unless the app the user activated made
+        // another window key meanwhile, such as a pop-up it opened as it
+        // came forward: that one keeps the keyboard and stays in front
+        // (#126). one discovery has not admitted yet gets the record and
+        // border when it is (new-pop-up, new-window)
+        func land(on pick: HyprWindow, reason: String) {
+            // a window its app's modal dialog holds: macOS fronts the dialog
+            let best = modalHolder(pick) ?? pick
+            var kept: CGWindowID?
+            if let pid = activatedPID {
+                let readStart = Date()
+                let key = accessibility.focusedWindowID(ofPID: pid)
+                let listed = key.flatMap { id in WindowStacking.onScreen()?.first { $0.windowID == id } }
+                kept = UserActivationFocus.keptKeyWindow(
+                    picks: [pick.windowID, best.windowID], keyWindowID: key,
+                    workspaceOf: workspaceManager.workspaceFor,
+                    isWorkspaceVisible: workspaceManager.isWorkspaceVisible,
+                    isOnScreen: { _ in listed?.isVisible ?? false })
+                if kept == nil {
+                    let seen = listed.map { "listed, alpha \($0.alpha)" } ?? "not listed on screen"
+                    hyprLog(.notice, .focus, "switch: ws\(number) for the activation of pid=\(pid): its key window "
+                            + "\(key.map(String.init) ?? "nil") (\(seen), ws \(key.flatMap(workspaceManager.workspaceFor).map(String.init) ?? "none"), "
+                            + "read in \(Self.ms(since: readStart))ms) — focusing \(best.windowID)")
+                }
+            }
+            let keptWindow = kept.flatMap { id in
+                allWindows.first { $0.windowID == id } ?? stateCache.cachedWindows[id]
+            }
+            if let kept {
+                hyprLog(.notice, .focus, "switch: ws\(number) leaves \(kept) key, its app made it key after the activation; "
+                        + "\(best.windowID) not focused or raised" + (keptWindow == nil ? ", \(kept) not admitted yet" : ""))
+            } else {
+                willFocusSwitchPick(best)
+                best.focus()
+            }
+            warp(toSwitchPick: best, preferredWindowID: preferredWindowID,
+                 placedFrame: preferredFrame, workspace: number, screen: result.screen,
+                 cursorScreen: currentScreen)
+            let recorded = keptWindow ?? best
+            focusController.recordFocus(recorded.windowID, reason: keptWindow == nil ? reason : "\(reason)-kept-key")
+            updateFocusBorder(recorded)
+        }
+
         if result.alreadyVisible {
             // workspace is showing on result.screen — just focus it
             let visibleWindows = allWindows.filter { result.toShow.contains($0.windowID) }
@@ -471,15 +518,7 @@ final class WorkspaceOrchestrator {
                 ?? visibleWindows.first(where: { $0.windowID == focusedHere })
                 ?? visibleWindows.first(where: { !stateCache.floatingWindowIDs.contains($0.windowID) })
                 ?? visibleWindows.first {
-                // a window its app's modal dialog holds: macOS fronts the dialog
-                let best = modalHolder(pick) ?? pick
-                willFocusSwitchPick(best)
-                best.focus()
-                warp(toSwitchPick: best, preferredWindowID: preferredWindowID,
-                     placedFrame: preferredFrame, workspace: number, screen: result.screen,
-                     cursorScreen: currentScreen)
-                focusController.recordFocus(best.windowID, reason: "switchWorkspace-already-visible")
-                updateFocusBorder(best)
+                land(on: pick, reason: "switchWorkspace-already-visible")
             } else {
                 warpToEmptyScreen(result.screen, cursorScreen: currentScreen)
                 focusBorder.hide(); dimmingOverlay.hideAll()
@@ -605,15 +644,7 @@ final class WorkspaceOrchestrator {
         }.flatMap { returnsToLeftWindow() ? $0 : nil }
         let tiled = newWorkspaceWindows.first { !stateCache.floatingWindowIDs.contains($0.windowID) }
         if let pick = preferred ?? departed ?? maximized ?? departedTile ?? tiled ?? newWorkspaceWindows.first {
-            // a window its app's modal dialog holds: macOS fronts the dialog
-            let best = modalHolder(pick) ?? pick
-            willFocusSwitchPick(best)
-            best.focus()
-            warp(toSwitchPick: best, preferredWindowID: preferredWindowID,
-                 placedFrame: preferredFrame, workspace: number, screen: result.screen,
-                 cursorScreen: currentScreen)
-            focusController.recordFocus(best.windowID, reason: "switchWorkspace-after-show")
-            updateFocusBorder(best)
+            land(on: pick, reason: "switchWorkspace-after-show")
         } else {
             warpToEmptyScreen(result.screen, cursorScreen: currentScreen)
             // the outgoing windows are parked: their dim goes at once

@@ -2,7 +2,7 @@
 // app's windows are on screen, and where a minimized window that comes back
 // takes the user. Pure; `WindowManager.appDidActivate` and the discovery poll
 // run it. `UserActivationFocus` is the window such an activation leaves
-// HyprMac focused on.
+// HyprMac focused on, and the window its switch leaves key.
 
 import CoreGraphics
 import Foundation
@@ -79,6 +79,23 @@ enum UserActivationFocus {
                            appWindows: [CGWindowID: Int]) -> CGWindowID? {
         if let key = keyWindowID, appWindows[key] == workspace { return key }
         return appWindows.filter { $0.value == workspace }.keys.min()
+    }
+
+    /// A switch made for a user activation, right before it focuses its
+    /// pick: the app's key window, when the app made another window key
+    /// after the user activated it (a pop-up it opened, or a new window)
+    /// and that window is on screen. The switch leaves it key. Focusing
+    /// the pick would take the keyboard from it and raise the pick over
+    /// it (issue #126). Nil keeps the pick. `picks` holds the pick and the
+    /// modal dialog holding it, if any. A window HyprMac parked on a hidden
+    /// workspace never wins.
+    static func keptKeyWindow(picks: Set<CGWindowID>, keyWindowID: CGWindowID?,
+                              workspaceOf: (CGWindowID) -> Int?,
+                              isWorkspaceVisible: (Int) -> Bool,
+                              isOnScreen: (CGWindowID) -> Bool) -> CGWindowID? {
+        guard let key = keyWindowID, !picks.contains(key) else { return nil }
+        if let workspace = workspaceOf(key), !isWorkspaceVisible(workspace) { return nil }
+        return isOnScreen(key) ? key : nil
     }
 
     /// An activation that needed no switch: the key window to move focus

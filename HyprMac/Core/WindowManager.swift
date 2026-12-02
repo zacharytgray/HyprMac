@@ -4255,7 +4255,9 @@ class WindowManager {
                     let pick = UserActivationFocus.switchPick(workspace: targetWS, keyWindowID: keyID,
                                                               appWindows: appWindowWorkspaces)
                     hyprLog(.notice, .lifecycle, "dock-affordance: \(bid) pid=\(pid) appWorkspaces=\(wsSorted) visible=\(visibleWorkspaces.sorted()) wids=[\(widList)] key=\(keyID.map(String.init) ?? "nil") → switchWorkspace(\(targetWS)) focusing \(pick.map(String.init) ?? "the usual pick")")
-                    workspaceOrchestrator.switchWorkspace(targetWS, preferredWindowID: pick)
+                    // a window the app makes key while the switch runs (a
+                    // pop-up it opens as it comes forward) keeps the keyboard
+                    workspaceOrchestrator.switchWorkspace(targetWS, preferredWindowID: pick, activatedPID: pid)
                     return
                 }
             }

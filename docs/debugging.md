@@ -909,6 +909,16 @@ record after its discovery pass, so the next new window splits it.
 admission recovery: it is drawn over the tiles like a floater but it is
 not floating, so it gets its own tag rather than borrowing
 `syncTracker-floating`.
+`new-pop-up` is the same for a floating pop-up. A switch made for a
+user activation whose app made another window key while it ran logs
+`switch: ws<n> leaves <id> key, its app made it key after the
+activation; <pick> not focused or raised` at `.notice`, then
+`switchWorkspace-after-show-kept-key` when that window is admitted, or
+the plain `switchWorkspace-after-show` on the pick and a `new-pop-up`
+once it is (#126). When the switch focuses its pick anyway, it says
+what the app reported: `switch: ws<n> for the activation of pid=<pid>:
+its key window <id> (listed, alpha 1.0, ws <n>, read in <ms>ms) —
+focusing <pick>`.
 `user-activation` and `ensureFocus-frontApp` are the user bringing a
 window forward (Cmd-Tab, a Dock click). That focus holds on any screen
 until another window is recorded. A bare Hypr press then logs
