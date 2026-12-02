@@ -369,39 +369,44 @@ final class UserActivationFocusTests: XCTestCase {
         XCTAssertNil(adopt(key: nil))
     }
 
-    // issue #126: the app made another window key while the switch ran
-    private func kept(key: CGWindowID?, picks: Set<CGWindowID> = [10],
-                      workspaces: [CGWindowID: Int] = [10: 4, 11: 4, 12: 6],
-                      visible: Set<Int> = [4], onScreen: Set<CGWindowID> = [10, 11, 12, 40]) -> CGWindowID? {
-        UserActivationFocus.keptKeyWindow(picks: picks, keyWindowID: key,
-                                          workspaceOf: { workspaces[$0] },
-                                          isWorkspaceVisible: { visible.contains($0) },
-                                          isOnScreen: { onScreen.contains($0) })
+    // issue #126: the app's key window when the activation's switch focuses
+    private func switchKey(key: CGWindowID?, pick: CGWindowID = 10, best: CGWindowID = 10,
+                           workspaces: [CGWindowID: Int] = [10: 4, 11: 4, 12: 6],
+                           visible: Set<Int> = [4],
+                           onScreen: Set<CGWindowID> = [10, 11, 12, 40]) -> UserActivationFocus.SwitchKey {
+        UserActivationFocus.switchKey(pick: pick, best: best, keyWindowID: key,
+                                      workspaceOf: { workspaces[$0] },
+                                      isWorkspaceVisible: { visible.contains($0) },
+                                      isOnScreen: { onScreen.contains($0) })
     }
 
     func testAPopUpNotAdmittedYetKeepsTheKeyboard() {
-        XCTAssertEqual(kept(key: 40), 40)
+        XCTAssertEqual(switchKey(key: 40), .keep(40))
     }
 
     func testAnotherShownWindowOfTheAppKeepsTheKeyboard() {
-        XCTAssertEqual(kept(key: 11), 11)
+        XCTAssertEqual(switchKey(key: 11), .keep(11))
     }
 
-    func testThePickStillKeyIsFocusedAsUsual() {
-        XCTAssertNil(kept(key: 10))
-        XCTAssertNil(kept(key: nil))
+    func testAPickMacOSMadeKeyIsNotRefocused() {
+        XCTAssertEqual(switchKey(key: 10), .pickAlreadyKey)
+        XCTAssertEqual(switchKey(key: 41, best: 41), .pickAlreadyKey)
     }
 
-    func testTheModalHoldingThePickIsFocusedAsUsual() {
-        XCTAssertNil(kept(key: 41, picks: [10, 41], onScreen: [10, 41]))
+    func testNoKeyWindowFocusesThePick() {
+        XCTAssertEqual(switchKey(key: nil), .focusPick)
+    }
+
+    func testThePickKeyUnderItsModalDialogFocusesTheDialog() {
+        XCTAssertEqual(switchKey(key: 10, best: 41), .focusPick)
     }
 
     func testAWindowParkedOnAHiddenWorkspaceNeverWins() {
-        XCTAssertNil(kept(key: 12))
+        XCTAssertEqual(switchKey(key: 12), .focusPick)
     }
 
     func testAKeyWindowOffScreenIsNotKept() {
-        XCTAssertNil(kept(key: 40, onScreen: [10, 11]))
-        XCTAssertNil(kept(key: 11, onScreen: [10]))
+        XCTAssertEqual(switchKey(key: 40, onScreen: [10, 11]), .focusPick)
+        XCTAssertEqual(switchKey(key: 11, onScreen: [10]), .focusPick)
     }
 }

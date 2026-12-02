@@ -463,40 +463,43 @@ final class WorkspaceOrchestrator {
         // focusing another tile would raise it over the maximized one and end it
         let maximizedHere = tilingEngine.maximizedWindowID(onWorkspace: number)
 
-        // focus and raise the pick, unless the app the user activated made
-        // another window key meanwhile, such as a pop-up it opened as it
-        // came forward: that one keeps the keyboard and stays in front
+        // focus and raise the pick, unless the switch is for a user
+        // activation and its app has a key window already: the pick, which
+        // macOS made key, or another window it made key meanwhile, such as
+        // a pop-up it opened as it came forward. either way nothing is
+        // written, so the app's choice stands and a pop-up stays in front
         // (#126). one discovery has not admitted yet gets the record and
         // border when it is (new-pop-up, new-window)
         func land(on pick: HyprWindow, reason: String) {
             // a window its app's modal dialog holds: macOS fronts the dialog
             let best = modalHolder(pick) ?? pick
-            var kept: CGWindowID?
+            var decision = UserActivationFocus.SwitchKey.focusPick
             if let pid = activatedPID {
                 let readStart = Date()
                 let key = accessibility.focusedWindowID(ofPID: pid)
                 let listed = key.flatMap { id in WindowStacking.onScreen()?.first { $0.windowID == id } }
-                kept = UserActivationFocus.keptKeyWindow(
-                    picks: [pick.windowID, best.windowID], keyWindowID: key,
+                decision = UserActivationFocus.switchKey(
+                    pick: pick.windowID, best: best.windowID, keyWindowID: key,
                     workspaceOf: workspaceManager.workspaceFor,
                     isWorkspaceVisible: workspaceManager.isWorkspaceVisible,
                     isOnScreen: { _ in listed?.isVisible ?? false })
-                if kept == nil {
-                    let seen = listed.map { "listed, alpha \($0.alpha)" } ?? "not listed on screen"
-                    hyprLog(.notice, .focus, "switch: ws\(number) for the activation of pid=\(pid): its key window "
-                            + "\(key.map(String.init) ?? "nil") (\(seen), ws \(key.flatMap(workspaceManager.workspaceFor).map(String.init) ?? "none"), "
-                            + "read in \(Self.ms(since: readStart))ms) — focusing \(best.windowID)")
-                }
+                let seen = listed.map { "listed, alpha \($0.alpha)" } ?? "not listed on screen"
+                hyprLog(.notice, .focus, "switch: ws\(number) for the activation of pid=\(pid): its key window "
+                        + "\(key.map(String.init) ?? "nil") (\(seen), ws \(key.flatMap(workspaceManager.workspaceFor).map(String.init) ?? "none"), "
+                        + "read in \(Self.ms(since: readStart))ms) — pick \(best.windowID): \(decision)")
             }
-            let keptWindow = kept.flatMap { id in
-                allWindows.first { $0.windowID == id } ?? stateCache.cachedWindows[id]
-            }
-            if let kept {
-                hyprLog(.notice, .focus, "switch: ws\(number) leaves \(kept) key, its app made it key after the activation; "
-                        + "\(best.windowID) not focused or raised" + (keptWindow == nil ? ", \(kept) not admitted yet" : ""))
-            } else {
+            var keptWindow: HyprWindow?
+            switch decision {
+            case .focusPick:
                 willFocusSwitchPick(best)
                 best.focus()
+            case .pickAlreadyKey:
+                break
+            case .keep(let kept):
+                keptWindow = allWindows.first { $0.windowID == kept } ?? stateCache.cachedWindows[kept]
+                if keptWindow == nil {
+                    hyprLog(.notice, .focus, "switch: ws\(number) kept key window \(kept) not admitted yet")
+                }
             }
             warp(toSwitchPick: best, preferredWindowID: preferredWindowID,
                  placedFrame: preferredFrame, workspace: number, screen: result.screen,
