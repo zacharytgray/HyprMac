@@ -51,6 +51,13 @@ final class WorkspaceOrchestrator {
     var warpCursor: (CGPoint) -> Void = { _ in }
     /// Settings: leave the cursor alone on a workspace switch.
     var keepsCursorOnSwitch: () -> Bool = { false }
+    /// the cursor in CG coordinates
+    var cursorLocation: () -> CGPoint? = { CGEvent(source: nil)?.location }
+    /// The last switch for a user activation warped the cursor onto one of
+    /// the app's windows. A window that app makes key next takes the
+    /// cursor while it has not moved (`followNewKeyWindow`, #126). Any
+    /// switch starts over.
+    private(set) var switchCursorClaim: UserActivationFocus.CursorClaim?
     var transferRejected: ((HyprWindow, String) -> Void)?
     var updateFocusBorder: (HyprWindow) -> Void = { _ in }
     var updatePositionCache: () -> Void = { }
@@ -419,8 +426,12 @@ final class WorkspaceOrchestrator {
     ///
     /// `preferredFrame` is where the caller just put the preferred window,
     /// for the warp when AX has not caught up with that write yet.
+    ///
+    /// `activatedPID` is the app whose user activation (Cmd-Tab, a Dock
+    /// click, a link) asked for the switch. When that app made another
+    /// window key while the switch ran, the switch leaves it key (#126).
     func switchWorkspace(_ number: Int, preferredWindowID: CGWindowID? = nil,
-                         preferredFrame: CGRect? = nil) {
+                         preferredFrame: CGRect? = nil, activatedPID: pid_t? = nil) {
         // no displays at all: nowhere to switch to
         guard let currentScreen = screenUnderCursor() else {
             hyprLog(.notice, .workspace, "switch to \(number) skipped: no screens")
@@ -433,6 +444,8 @@ final class WorkspaceOrchestrator {
         // admitted under it (`isSwitchSettled`)
         suppressions.suppress(.workspaceTransition, for: SuppressionDelay.transition,
                               source: .workspaceSwitch)
+        // a switch for a user activation sets a new claim when it warps
+        switchCursorClaim = nil
         suppressions.suppress(.activationSwitch, for: SuppressionDelay.activationSwitch)
         suppressions.suppress(.mouseFocus, for: SuppressionDelay.mouseFocus)
         switchesInFlight += 1
@@ -459,6 +472,66 @@ final class WorkspaceOrchestrator {
         // focusing another tile would raise it over the maximized one and end it
         let maximizedHere = tilingEngine.maximizedWindowID(onWorkspace: number)
 
+        // focus and raise the pick, unless the switch is for a user
+        // activation and its app has a key window already: the pick, which
+        // macOS made key, or another window it made key meanwhile, such as
+        // a pop-up it opened as it came forward. either way nothing is
+        // written, so the app's choice stands and a pop-up stays in front
+        // (#126). one discovery has not admitted yet gets the record and
+        // border when it is (new-pop-up, new-window)
+        func land(on pick: HyprWindow, reason: String) {
+            // a window its app's modal dialog holds: macOS fronts the dialog
+            let best = modalHolder(pick) ?? pick
+            var decision = UserActivationFocus.SwitchKey.focusPick
+            if let pid = activatedPID {
+                let readStart = Date()
+                let key = accessibility.focusedWindowID(ofPID: pid)
+                let listed = key.flatMap { id in WindowStacking.onScreen()?.first { $0.windowID == id } }
+                decision = UserActivationFocus.switchKey(
+                    pick: pick.windowID, best: best.windowID, keyWindowID: key,
+                    workspaceOf: workspaceManager.workspaceFor,
+                    isWorkspaceVisible: workspaceManager.isWorkspaceVisible,
+                    isOnScreen: { _ in listed?.isVisible ?? false })
+                let seen = listed.map { "listed, alpha \($0.alpha)" } ?? "not listed on screen"
+                hyprLog(.notice, .focus, "switch: ws\(number) for the activation of pid=\(pid): its key window "
+                        + "\(key.map(String.init) ?? "nil") (\(seen), ws \(key.flatMap(workspaceManager.workspaceFor).map(String.init) ?? "none"), "
+                        + "read in \(Self.ms(since: readStart))ms) — pick \(best.windowID): \(decision)")
+            }
+            var keptWindow: HyprWindow?
+            switch decision {
+            case .focusPick:
+                willFocusSwitchPick(best)
+                best.focus()
+            case .pickAlreadyKey:
+                break
+            case .keep(let kept):
+                keptWindow = allWindows.first { $0.windowID == kept } ?? stateCache.cachedWindows[kept]
+                if keptWindow == nil {
+                    hyprLog(.notice, .focus, "switch: ws\(number) kept key window \(kept) not admitted yet")
+                }
+            }
+            // the cursor goes where focus lands: a kept window, else the
+            // pick. a kept window not admitted yet takes it on admission
+            let plan = UserActivationFocus.switchWarp(decision, best: best.windowID,
+                                                      preferredWindowID: preferredWindowID,
+                                                      keptAdmitted: keptWindow.map { workspaceManager.workspaceFor($0.windowID) != nil } ?? false,
+                                                      keepsCursor: keepsCursorOnSwitch())
+            let onto = plan.windowID.flatMap { id in [best, keptWindow].compactMap { $0 }.first { $0.windowID == id } } ?? best
+            let target = onto.windowID
+            // the placed frame is the caller's window's, never a kept one's
+            let point = warp(plan, onto: onto,
+                             placedFrame: target == preferredWindowID ? preferredFrame : nil,
+                             workspace: number, screen: result.screen, cursorScreen: currentScreen)
+            if let pid = activatedPID {
+                switchCursorClaim = point.map { .init(pid: pid, windowID: target, point: $0) }
+                hyprLog(.notice, .focus, "switch: ws\(number) cursor for the activation of pid=\(pid): \(plan)"
+                        + (point.map { " at (\(Int($0.x)),\(Int($0.y))), a window it makes key next takes it" } ?? ", no warp onto a window"))
+            }
+            let recorded = keptWindow ?? best
+            focusController.recordFocus(recorded.windowID, reason: keptWindow == nil ? reason : "\(reason)-kept-key")
+            updateFocusBorder(recorded)
+        }
+
         if result.alreadyVisible {
             // workspace is showing on result.screen — just focus it
             let visibleWindows = allWindows.filter { result.toShow.contains($0.windowID) }
@@ -471,15 +544,7 @@ final class WorkspaceOrchestrator {
                 ?? visibleWindows.first(where: { $0.windowID == focusedHere })
                 ?? visibleWindows.first(where: { !stateCache.floatingWindowIDs.contains($0.windowID) })
                 ?? visibleWindows.first {
-                // a window its app's modal dialog holds: macOS fronts the dialog
-                let best = modalHolder(pick) ?? pick
-                willFocusSwitchPick(best)
-                best.focus()
-                warp(toSwitchPick: best, preferredWindowID: preferredWindowID,
-                     placedFrame: preferredFrame, workspace: number, screen: result.screen,
-                     cursorScreen: currentScreen)
-                focusController.recordFocus(best.windowID, reason: "switchWorkspace-already-visible")
-                updateFocusBorder(best)
+                land(on: pick, reason: "switchWorkspace-already-visible")
             } else {
                 warpToEmptyScreen(result.screen, cursorScreen: currentScreen)
                 focusBorder.hide(); dimmingOverlay.hideAll()
@@ -605,15 +670,7 @@ final class WorkspaceOrchestrator {
         }.flatMap { returnsToLeftWindow() ? $0 : nil }
         let tiled = newWorkspaceWindows.first { !stateCache.floatingWindowIDs.contains($0.windowID) }
         if let pick = preferred ?? departed ?? maximized ?? departedTile ?? tiled ?? newWorkspaceWindows.first {
-            // a window its app's modal dialog holds: macOS fronts the dialog
-            let best = modalHolder(pick) ?? pick
-            willFocusSwitchPick(best)
-            best.focus()
-            warp(toSwitchPick: best, preferredWindowID: preferredWindowID,
-                 placedFrame: preferredFrame, workspace: number, screen: result.screen,
-                 cursorScreen: currentScreen)
-            focusController.recordFocus(best.windowID, reason: "switchWorkspace-after-show")
-            updateFocusBorder(best)
+            land(on: pick, reason: "switchWorkspace-after-show")
         } else {
             warpToEmptyScreen(result.screen, cursorScreen: currentScreen)
             // the outgoing windows are parked: their dim goes at once
@@ -796,18 +853,58 @@ final class WorkspaceOrchestrator {
     /// With the keep-cursor setting on, a plain pick leaves the cursor where
     /// it is, unless the workspace is on another display. A picked window
     /// still gets the cursor: that is a move following its window, or a pick
-    /// in the overview, not a plain switch.
-    private func warp(toSwitchPick window: HyprWindow, preferredWindowID: CGWindowID?,
+    /// in the overview, not a plain switch. `UserActivationFocus.switchWarp`
+    /// decides which; `window` is the one the plan names.
+    ///
+    /// Returns where the cursor went when it went onto the window.
+    private func warp(_ plan: UserActivationFocus.SwitchWarp, onto window: HyprWindow,
                       placedFrame: CGRect?, workspace: Int, screen: NSScreen,
-                      cursorScreen: NSScreen) {
-        if window.windowID == preferredWindowID {
-            warpCursor(followPoint(for: window, workspace: workspace, screen: screen,
-                                   placedFrame: placedFrame))
-        } else if keepsCursorOnSwitch() {
+                      cursorScreen: NSScreen) -> CGPoint? {
+        switch plan {
+        case .follow:
+            let point = followPoint(for: window, workspace: workspace, screen: screen,
+                                    placedFrame: placedFrame)
+            warpCursor(point)
+            return point
+        case .center:
+            guard let center = window.onScreenCenter else { return nil }
+            warpCursor(center)
+            return center
+        case .screenOnly:
             warpToScreenCenterIfElsewhere(screen, cursorScreen: cursorScreen)
-        } else {
-            cursorManager.warpToCenter(of: window)
+            return nil
         }
+    }
+
+    /// A window the activated app made key after its switch warped the
+    /// cursor (a late pop-up, a new window, a kept window admitted only
+    /// now) takes the cursor while the user has not moved it
+    /// (`UserActivationFocus.newKeyCursor`). `frame` is its tile's slot,
+    /// else its on-screen frame. The app's first such window spends the
+    /// switch's claim.
+    func followNewKeyWindow(_ window: HyprWindow, frame: CGRect?, reason: String) {
+        guard let claim = switchCursorClaim else { return }
+        let cursor = cursorLocation()
+        let decision = UserActivationFocus.newKeyCursor(claim: claim, windowID: window.windowID,
+                                                        pid: window.ownerPID, cursor: cursor, frame: frame)
+        if claim.pid == window.ownerPID { switchCursorClaim = nil }
+        let at = cursor.map { "(\(Int($0.x)),\(Int($0.y)))" } ?? "nil"
+        switch decision {
+        case .warp(let point):
+            warpCursor(point)
+            hyprLog(.notice, .focus, "\(reason) \(window.windowID) of pid=\(window.ownerPID): cursor \(at) → "
+                    + "(\(Int(point.x)),\(Int(point.y))), off \(claim.windowID) where the switch put it")
+        case .leave(let why):
+            hyprLog(.notice, .focus, "\(reason) \(window.windowID) of pid=\(window.ownerPID): cursor stays at \(at): \(why)")
+        }
+    }
+
+    /// Another app came forward: a window the earlier activation's app
+    /// opens from now on is not part of that activation.
+    func noteAppActivated(pid: pid_t) {
+        guard let claim = switchCursorClaim, claim.pid != pid else { return }
+        switchCursorClaim = nil
+        hyprLog(.notice, .focus, "switch cursor claim for pid=\(claim.pid) dropped: pid=\(pid) activated")
     }
 
     /// An empty workspace has no window to go to.

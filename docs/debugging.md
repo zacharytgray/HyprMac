@@ -909,6 +909,36 @@ record after its discovery pass, so the next new window splits it.
 admission recovery: it is drawn over the tiles like a floater but it is
 not floating, so it gets its own tag rather than borrowing
 `syncTracker-floating`.
+`new-pop-up` is the same for a floating pop-up. A switch made for a
+user activation logs what the app reported right before its focus, at
+`.notice`: `switch: ws<n> for the activation of pid=<pid>: its key
+window <id> (listed, alpha 1.0, ws <n>, read in <ms>ms) — pick <id>:
+<decision>`. `pickAlreadyKey` writes no focus, `keep(<id>)` leaves
+another window the app made key alone, and `focusPick` focuses as
+before (#126). A key window with `not listed on screen, ws none` is one
+the app just opened: it is kept, since the window list shows it about
+20 ms after the app makes it key. A kept window logs `switchWorkspace-after-show-kept-key`
+when it is admitted already; otherwise the switch records the pick, and
+the admission's `new-pop-up` moves the record.
+The same switch then logs where it put the cursor: `switch: ws<n>
+cursor for the activation of pid=<pid>: follow(<id>) at (x,y), a window
+it makes key next takes it`. The cursor goes onto the window focus lands
+on: a kept window when it is admitted, else the pick (`follow` for the
+window the caller asked for, `center` for another one, `screenOnly` with
+the keep-cursor setting, which warps onto no window). A window of that
+app that turns key later (`new-pop-up`, `new-window`, or the kept window
+admitted after the switch) logs what happened to the cursor: `new-pop-up
+<id> of pid=<pid>: cursor (x,y) → (x,y), off <id> where the switch put
+it`, or `cursor stays at (x,y): <why>`. `cursor moved since the switch`
+means the user moved it first, and it stays. `cursor already on it`
+means it needs no move. A kept window with `ws none` in the switch line
+is not admitted yet, even when the switch's walk read it, so the switch
+warps onto the pick and the window takes the cursor once it is tiled. The first such window of
+the app spends the switch's claim. Any later switch, or another app
+coming forward (`switch cursor claim for pid=<pid> dropped`), drops it.
+Left on the pick, the cursor sat over the window behind the pop-up, and
+the next small move focused that window by hover (`ffm-topmost`) and
+raised it over the pop-up.
 `user-activation` and `ensureFocus-frontApp` are the user bringing a
 window forward (Cmd-Tab, a Dock click). That focus holds on any screen
 until another window is recorded. A bare Hypr press then logs

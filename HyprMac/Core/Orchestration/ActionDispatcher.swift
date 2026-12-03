@@ -922,8 +922,14 @@ final class ActionDispatcher {
         // is written, so a pop-up macOS left in the background stays there
         let popUp = window.isPopUpWindow && stateCache.floatingWindowIDs.contains(window.windowID)
         guard tiled || popUp else { return }
-        focusController.recordFocus(window.windowID, reason: popUp ? "new-pop-up" : "new-window")
+        let reason = popUp ? "new-pop-up" : "new-window"
+        focusController.recordFocus(window.windowID, reason: reason)
         updateFocusBorder(window)
+        // a user activation's switch left the cursor on another window of
+        // this app: hover would hand the keyboard back to it (#126)
+        workspaceOrchestrator.followNewKeyWindow(
+            window, frame: tiled ? stateCache.tiledPositions[window.windowID] : window.onScreenFrame(),
+            reason: reason)
     }
 
     /// The focused pop-up closed and macOS gave the keyboard to the window
