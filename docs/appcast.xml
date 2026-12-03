@@ -3,6 +3,15 @@
     <channel>
         <title>HyprMac</title>
         <item>
+            <title>0.30.0-beta.4</title>
+            <pubDate>Thu, 03 Dec 2026 15:02:47 -0600</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>300004</sparkle:version>
+            <sparkle:shortVersionString>0.30.0-beta.4</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/zacharytgray/HyprMac/releases/download/v0.30.0-beta.4/HyprMac.dmg" length="12193071" type="application/octet-stream" sparkle:edSignature="dqsjQSwwNyaPcl7A6xq3Arn3xStuDifBERmbqBM8ko8BMbIYXRlmmTA+m+W3SZOmbCAq56c5we2FIxdXZlgwAA=="/>
+        </item>
+        <item>
             <title>0.30.0-beta.3</title>
             <pubDate>Tue, 01 Dec 2026 13:13:36 -0600</pubDate>
             <sparkle:channel>beta</sparkle:channel>
@@ -19,15 +28,6 @@
             <sparkle:shortVersionString>0.30.0-beta.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
             <enclosure url="https://github.com/zacharytgray/HyprMac/releases/download/v0.30.0-beta.2/HyprMac.dmg" length="12036421" type="application/octet-stream" sparkle:edSignature="ZUAJWYIjuHfT3hhSJ55+UWmNq5C+tAiEbglRb+Lr+belqWo8zprd8CnloUKf1XAmENPZb00i+ZiqeZFjF4eOAg=="/>
-        </item>
-        <item>
-            <title>0.30.0-beta.1</title>
-            <pubDate>Mon, 30 Nov 2026 10:17:25 -0600</pubDate>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:version>300001</sparkle:version>
-            <sparkle:shortVersionString>0.30.0-beta.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/zacharytgray/HyprMac/releases/download/v0.30.0-beta.1/HyprMac.dmg" length="11792903" type="application/octet-stream" sparkle:edSignature="MKl4jh1BrG+DWQOqoTB4/mXT+wSIABNl4rE4H8YapV/EheX9hZMyHBgf9UumvdLeZaHCwhrcY0Rwt9QSFNQfCg=="/>
         </item>
         <item>
             <title>0.29.1</title>

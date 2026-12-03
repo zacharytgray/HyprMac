@@ -1,6 +1,6 @@
 cask "hyprmac@beta" do
-  version "0.30.0-beta.3"
-  sha256 "71c9ff9c1f9d2a6c022829ee104723f72dfa2213ed50e77b7aba17b2cfecf1f9"
+  version "0.30.0-beta.4"
+  sha256 "52718e7a168efdb31faccad376880b3e1a8e6ff666ed2cc1c73365a1735d5f5c"
 
   url "https://github.com/zacharytgray/HyprMac/releases/download/v#{version}/HyprMac.dmg"
   name "HyprMac"
