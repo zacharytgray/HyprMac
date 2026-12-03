@@ -414,4 +414,85 @@ final class UserActivationFocusTests: XCTestCase {
     func testANewKeyWindowNotListedYetKeepsTheKeyboard() {
         XCTAssertEqual(switchKey(key: 40, onScreen: [10, 11]), .keep(40))
     }
+
+    // issue #126 follow-up: the cursor goes where the switch's focus lands
+    private func warp(_ decision: UserActivationFocus.SwitchKey, best: CGWindowID = 10,
+                      preferred: CGWindowID? = 10, keptAdmitted: Bool = true,
+                      keepsCursor: Bool = false) -> UserActivationFocus.SwitchWarp {
+        UserActivationFocus.switchWarp(decision, best: best, preferredWindowID: preferred,
+                                       keptAdmitted: keptAdmitted, keepsCursor: keepsCursor)
+    }
+
+    func testTheCursorGoesOntoAKeptWindow() {
+        XCTAssertEqual(warp(.keep(40)), .follow(40))
+        XCTAssertEqual(warp(.keep(40), preferred: nil), .center(40))
+    }
+
+    func testAKeptWindowNotAdmittedLeavesTheCursorOnThePickForNow() {
+        XCTAssertEqual(warp(.keep(40), keptAdmitted: false), .follow(10))
+        XCTAssertEqual(warp(.keep(40), preferred: nil, keptAdmitted: false), .center(10))
+    }
+
+    func testTheCursorStillGoesOntoThePickOtherwise() {
+        XCTAssertEqual(warp(.focusPick), .follow(10))
+        XCTAssertEqual(warp(.pickAlreadyKey), .follow(10))
+        XCTAssertEqual(warp(.focusPick, preferred: nil), .center(10))
+        // the pick's modal dialog is not the caller's window
+        XCTAssertEqual(warp(.focusPick, best: 41), .center(41))
+    }
+
+    func testTheWarpNamesItsWindow() {
+        XCTAssertEqual(UserActivationFocus.SwitchWarp.follow(40).windowID, 40)
+        XCTAssertEqual(UserActivationFocus.SwitchWarp.center(10).windowID, 10)
+        XCTAssertNil(UserActivationFocus.SwitchWarp.screenOnly.windowID)
+    }
+
+    func testTheKeepCursorSettingStillKeepsTheCursor() {
+        XCTAssertEqual(warp(.keep(40), preferred: nil, keepsCursor: true), .screenOnly)
+        XCTAssertEqual(warp(.focusPick, preferred: nil, keepsCursor: true), .screenOnly)
+        // a window the caller asked for gets the cursor with the setting on,
+        // and a kept window stands in for it
+        XCTAssertEqual(warp(.keep(40), keepsCursor: true), .follow(40))
+        XCTAssertEqual(warp(.pickAlreadyKey, keepsCursor: true), .follow(10))
+    }
+
+    private let claim = UserActivationFocus.CursorClaim(pid: 7, windowID: 10, point: CGPoint(x: 480, y: 510))
+    private let panel = CGRect(x: 720, y: 352, width: 480, height: 348)
+
+    private func follow(_ claim: UserActivationFocus.CursorClaim?, window: CGWindowID = 40, pid: pid_t = 7,
+                        cursor: CGPoint? = CGPoint(x: 480, y: 510),
+                        frame: CGRect? = CGRect(x: 720, y: 352, width: 480, height: 348)) -> UserActivationFocus.NewKeyCursor {
+        UserActivationFocus.newKeyCursor(claim: claim, windowID: window, pid: pid, cursor: cursor, frame: frame)
+    }
+
+    func testALatePopUpTakesTheCursorTheSwitchLeft() {
+        XCTAssertEqual(follow(claim), .warp(CGPoint(x: panel.midX, y: panel.midY)))
+        // a warp point read back off by a fraction still counts
+        XCTAssertEqual(follow(claim, cursor: CGPoint(x: 480.5, y: 509.5)), .warp(CGPoint(x: panel.midX, y: panel.midY)))
+    }
+
+    func testACursorTheUserMovedStays() {
+        XCTAssertEqual(follow(claim, cursor: CGPoint(x: 484, y: 513)), .leave("cursor moved since the switch"))
+        XCTAssertEqual(follow(claim, cursor: nil), .leave("cursor moved since the switch"))
+    }
+
+    func testAPopUpWithNoActivationSwitchNeverTakesTheCursor() {
+        XCTAssertEqual(follow(nil), .leave("no switch warp"))
+        XCTAssertEqual(follow(claim, pid: 8), .leave("another app"))
+    }
+
+    func testTheWindowTheSwitchWarpedOntoKeepsTheCursorOnlyWhileUnderIt() {
+        XCTAssertEqual(follow(claim, window: 10, frame: CGRect(x: 400, y: 400, width: 300, height: 300)),
+                       .leave("cursor already on it"))
+        // a new window the switch warped onto at its first frame, then tiled
+        // elsewhere (dual126 case 6, trial d0-5 on the hub)
+        XCTAssertEqual(follow(claim, window: 10, frame: CGRect(x: 960, y: 600, width: 960, height: 300)),
+                       .warp(CGPoint(x: 1440, y: 750)))
+    }
+
+    func testACursorAlreadyOnTheNewWindowStays() {
+        XCTAssertEqual(follow(claim, frame: CGRect(x: 400, y: 400, width: 300, height: 300)), .leave("cursor already on it"))
+        XCTAssertEqual(follow(claim, frame: nil), .leave("no frame"))
+        XCTAssertEqual(follow(claim, frame: .zero), .leave("no frame"))
+    }
 }

@@ -2,7 +2,8 @@
 // app's windows are on screen, and where a minimized window that comes back
 // takes the user. Pure; `WindowManager.appDidActivate` and the discovery poll
 // run it. `UserActivationFocus` is the window such an activation leaves
-// HyprMac focused on, and the window its switch leaves key.
+// HyprMac focused on, the window its switch leaves key, and where that
+// switch leaves the cursor.
 
 import CoreGraphics
 import Foundation
@@ -113,6 +114,80 @@ enum UserActivationFocus {
         if key == pick { return .focusPick }
         guard let workspace = workspaceOf(key) else { return .keep(key) }
         return isWorkspaceVisible(workspace) && isOnScreen(key) ? .keep(key) : .focusPick
+    }
+
+    /// Where a switch moves the cursor.
+    enum SwitchWarp: Equatable {
+        /// the caller's window: its slot, else its frame (`followPoint`)
+        case follow(CGWindowID)
+        /// the window's center as the window server draws it
+        case center(CGWindowID)
+        /// keep-cursor setting: the cursor stays, unless the workspace is on
+        /// another display
+        case screenOnly
+
+        /// the window the cursor goes onto
+        var windowID: CGWindowID? {
+            switch self {
+            case .follow(let id), .center(let id): return id
+            case .screenOnly: return nil
+            }
+        }
+    }
+
+    /// The cursor goes where the switch's focus lands. A kept window takes
+    /// it in place of `best` (#126): left on the pick, the cursor is over
+    /// the window behind the pop-up, and with hover focus on, the next small
+    /// mouse move focuses that window and raises it over the pop-up. A kept
+    /// window HyprMac has not admitted has no settled frame yet (a new tile
+    /// moves when it is tiled), so the cursor goes to `best` and follows the
+    /// window when it is admitted (`newKeyCursor`). Admitted means HyprMac
+    /// gave it a workspace: the switch's walk also reads a window the app
+    /// just opened, and a new tile's frame there is where the app put it
+    /// before HyprMac tiled it. The keep-cursor setting
+    /// applies as before: it only stays out of a switch to a window the
+    /// caller asked for, and the kept window stands in for that one.
+    static func switchWarp(_ decision: SwitchKey, best: CGWindowID, preferredWindowID: CGWindowID?,
+                           keptAdmitted: Bool, keepsCursor: Bool) -> SwitchWarp {
+        var target = best
+        if case .keep(let kept) = decision, keptAdmitted { target = kept }
+        if best == preferredWindowID { return .follow(target) }
+        return keepsCursor ? .screenOnly : .center(target)
+    }
+
+    /// The cursor a switch for a user activation put on one of the app's
+    /// windows: `pid` is the app, `point` where the warp left the cursor.
+    struct CursorClaim: Equatable {
+        let pid: pid_t
+        let windowID: CGWindowID
+        let point: CGPoint
+    }
+
+    enum NewKeyCursor: Equatable {
+        case warp(CGPoint)
+        /// the cursor stays; why, for the log
+        case leave(String)
+    }
+
+    /// A window of the activated app that becomes key after its switch
+    /// warped the cursor (a pop-up it opened late, a new window, a kept
+    /// window admitted after the switch) takes the cursor, so hover focus
+    /// does not hand the keyboard back to the window under it (#126). The
+    /// window the switch warped onto counts too: a new tile moves when it is
+    /// tiled, and the cursor stays only while it is still on it. Only
+    /// while the cursor is still where the switch put it: a user who moved
+    /// it keeps it, and so does another warp. A window of any other app, or
+    /// one opened with no such switch before it, never moves the cursor.
+    /// The caller spends the claim on the first window of its app.
+    static func newKeyCursor(claim: CursorClaim?, windowID: CGWindowID, pid: pid_t,
+                             cursor: CGPoint?, frame: CGRect?) -> NewKeyCursor {
+        guard let claim else { return .leave("no switch warp") }
+        guard claim.pid == pid else { return .leave("another app") }
+        guard let cursor, abs(cursor.x - claim.point.x) <= 1, abs(cursor.y - claim.point.y) <= 1
+        else { return .leave("cursor moved since the switch") }
+        guard let frame, frame.width > 1, frame.height > 1 else { return .leave("no frame") }
+        if frame.contains(cursor) { return .leave("cursor already on it") }
+        return .warp(CGPoint(x: frame.midX, y: frame.midY))
     }
 
     /// An activation that needed no switch: the key window to move focus
