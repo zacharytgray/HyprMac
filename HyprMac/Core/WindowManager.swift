@@ -1607,7 +1607,8 @@ class WindowManager {
             // it in the same tick, so the click lands on the tile it aimed at
             if self.scratchpad.isVisible {
                 let cgPoint = self.displayManager.flippedY(downNS)
-                self.scratchpad.handleMouseDown(atCG: cgPoint, synthetic: Self.isOwnSyntheticEvent(event))
+                self.scratchpad.handleMouseDown(atCG: cgPoint, synthetic: Self.isOwnSyntheticEvent(event),
+                                                pressedAt: event.timestamp)
             }
         }
         // when the user drags a floating window, its frame changes 60Hz but the

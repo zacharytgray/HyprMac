@@ -109,9 +109,11 @@ final class ScratchpadController {
     /// immune to stale AX reads.
     private var lastShownFrames: [CGWindowID: CGRect] = [:]
     private var focusBeforeShow: CGWindowID = 0
-    /// Activation/click churn from our own show() must not read as
-    /// dismiss-worthy while AX is still settling.
-    private var shownAt = Date.distantPast
+    /// When the layer came up, in seconds since boot (`systemUptime`, the
+    /// clock NSEvent timestamps use). Activation churn from our own show()
+    /// must not read as dismiss-worthy while AX is still settling, and a
+    /// press from before it is not a click outside.
+    private var shownAt: TimeInterval = 0
     /// Monitor the layer is currently shown on — the tiled region and
     /// every retile key off this. nil while hidden; fall back to
     /// screenUnderCursor when unset.
@@ -589,7 +591,7 @@ final class ScratchpadController {
         // a swap keeps the window from before the first layer. the one
         // focused now is a member of the layer about to park
         if swappedFrom == nil { focusBeforeShow = focusController.lastFocusedID }
-        shownAt = Date()
+        shownAt = ProcessInfo.processInfo.systemUptime
         workspaceManager.visibleScratchpad = id
 
         // ordering is load-bearing: within the normal level, stacking is
@@ -1124,13 +1126,20 @@ final class ScratchpadController {
     /// the same runloop tick so the click lands on the tile it was aimed
     /// at. Containment is judged against the placed frame as well as the
     /// live read — right after show() the live read still lags.
-    func handleMouseDown(atCG point: CGPoint, synthetic: Bool) {
+    /// `pressedAt` is the event's timestamp.
+    func handleMouseDown(atCG point: CGPoint, synthetic: Bool, pressedAt: TimeInterval) {
         guard isVisible else { return }
         // HyprMac's own clicks (hover focus) are never the user leaving.
         // a real click outside is, even during the show grace: the scrim
         // lets it through, and the window it lands on would take focus
         // with the layer still up
         guard !synthetic else { return }
+        // a stalled main thread hears the dock click after the show it caused
+        if ScratchpadPress.predatesShow(pressedAt: pressedAt, shownAt: shownAt) {
+            hyprLog(.notice, .lifecycle, String(format: "scratchpad: press %.3f s before the show — not a click outside",
+                                                shownAt - pressedAt))
+            return
+        }
         for id in summonedIDs {
             if let f = stateCache.cachedWindows[id]?.frame, f.contains(point) {
                 noteFocus(id)
@@ -1161,7 +1170,7 @@ final class ScratchpadController {
             restackLayer()
             return
         }
-        guard Date().timeIntervalSince(shownAt) > showGraceSec else { return }
+        guard ProcessInfo.processInfo.systemUptime - shownAt > showGraceSec else { return }
         hide(reason: .activationChange)
     }
 
@@ -1276,7 +1285,7 @@ final class ScratchpadController {
     /// (Cmd-`, a Dock click, a promoted window); pull it back to a member.
     /// Unmanaged windows (menus, panels, settings) are left alone.
     func enforceFocus() {
-        guard isVisible, Date().timeIntervalSince(shownAt) > showGraceSec,
+        guard isVisible, ProcessInfo.processInfo.systemUptime - shownAt > showGraceSec,
               let focused = accessibility.getFocusedWindow(),
               !summonedIDs.contains(focused.windowID),
               let ws = workspaceManager.workspaceFor(focused.windowID), !ScratchpadID.isScratchpad(ws) else { return }
