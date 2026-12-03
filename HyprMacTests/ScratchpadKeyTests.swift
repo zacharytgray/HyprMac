@@ -118,6 +118,28 @@ final class ScratchpadActivationTests: XCTestCase {
     }
 }
 
+final class ScratchpadPressTests: XCTestCase {
+
+    // a stalled main thread hears the dock click after the show it caused
+    func testAPressFromBeforeTheShowIsNotAClickOutside() {
+        XCTAssertTrue(ScratchpadPress.predatesShow(pressedAt: 1000.2, shownAt: 1000.9))
+    }
+
+    func testAPressAfterTheShowCanDismiss() {
+        XCTAssertFalse(ScratchpadPress.predatesShow(pressedAt: 1001.0, shownAt: 1000.9))
+        // no grace: a press right after the show still counts
+        XCTAssertFalse(ScratchpadPress.predatesShow(pressedAt: 1000.9, shownAt: 1000.9))
+    }
+
+    func testAPressWithNoTimeIsTakenAsNew() {
+        XCTAssertFalse(ScratchpadPress.predatesShow(pressedAt: 0, shownAt: 1000.9))
+    }
+
+    func testNothingPredatesALayerNeverShown() {
+        XCTAssertFalse(ScratchpadPress.predatesShow(pressedAt: 1000.2, shownAt: 0))
+    }
+}
+
 final class ScratchpadKeyActionTests: XCTestCase {
 
     func testTheKeyFiresOncePerPressAndWaitsOutADisplayTransition() {

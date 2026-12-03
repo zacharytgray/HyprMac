@@ -98,3 +98,15 @@ enum ScratchpadActivation {
         return activeApps.contains(bundleID)
     }
 }
+
+/// Whether a mouse-down can dismiss the layer that is up.
+enum ScratchpadPress {
+    /// A press from before the show never puts the layer away. While the
+    /// main thread is stuck in a slow AX walk, the Dock click that brought
+    /// the layer up reaches the mouse-down monitor after the activation it
+    /// caused. Both times are seconds since boot, the clock NSEvent
+    /// timestamps use. A posted event with no time is taken as new.
+    static func predatesShow(pressedAt: TimeInterval, shownAt: TimeInterval) -> Bool {
+        pressedAt > 0 && pressedAt < shownAt
+    }
+}

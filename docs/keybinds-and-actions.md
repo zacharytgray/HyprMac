@@ -308,6 +308,11 @@ that kind of fact (`Models/ScratchpadDefinition.swift`):
 - **At runtime** an app's windows live in its scratchpad: open ones park
   there at launch and on Retile All, and a new one (a Dock launch too)
   brings the layer up. One layer is up at a time; showing another swaps.
+  A real click outside every member puts the layer away. A press from
+  before the show never does (`ScratchpadPress`, event timestamp against
+  the show on the `systemUptime` clock): while the main thread is stuck in
+  a slow AX walk, a Dock click's own mouse-down arrives after the show it
+  caused.
   When an app moves to another scratchpad its windows go there, parked.
   When an app leaves for no scratchpad, or the scratchpad is deleted, its
   windows are released onto the workspace under the cursor. An update
