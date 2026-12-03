@@ -915,7 +915,9 @@ user activation logs what the app reported right before its focus, at
 window <id> (listed, alpha 1.0, ws <n>, read in <ms>ms) — pick <id>:
 <decision>`. `pickAlreadyKey` writes no focus, `keep(<id>)` leaves
 another window the app made key alone, and `focusPick` focuses as
-before (#126). A kept window logs `switchWorkspace-after-show-kept-key`
+before (#126). A key window with `not listed on screen, ws none` is one
+the app just opened: it is kept, since the window list shows it about
+20 ms after the app makes it key. A kept window logs `switchWorkspace-after-show-kept-key`
 when it is admitted already; otherwise the switch records the pick, and
 the admission's `new-pop-up` moves the record.
 `user-activation` and `ensureFocus-frontApp` are the user bringing a

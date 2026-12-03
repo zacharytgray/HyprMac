@@ -405,8 +405,13 @@ final class UserActivationFocusTests: XCTestCase {
         XCTAssertEqual(switchKey(key: 12), .focusPick)
     }
 
-    func testAKeyWindowOffScreenIsNotKept() {
-        XCTAssertEqual(switchKey(key: 40, onScreen: [10, 11]), .focusPick)
+    func testAnAdmittedKeyWindowOffScreenIsNotKept() {
         XCTAssertEqual(switchKey(key: 11, onScreen: [10]), .focusPick)
+    }
+
+    // the app made a new window key before the window list showed it
+    // (dual126 new window, 11 ms after makeKeyAndOrderFront on the hub)
+    func testANewKeyWindowNotListedYetKeepsTheKeyboard() {
+        XCTAssertEqual(switchKey(key: 40, onScreen: [10, 11]), .keep(40))
     }
 }

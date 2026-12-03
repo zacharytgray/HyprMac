@@ -91,15 +91,18 @@ enum UserActivationFocus {
         /// moment later (#126)
         case pickAlreadyKey
         /// the app made another window key after the user activated it (a
-        /// pop-up it opened, or a new window), and it is on screen: leave
-        /// it key. focusing the pick would take the keyboard from it and
-        /// raise the pick over it (#126)
+        /// pop-up it opened, or a new window): leave it key. focusing the
+        /// pick would take the keyboard from it and raise the pick over it
+        /// (#126)
         case keep(CGWindowID)
     }
 
     /// `best` is the window the switch would focus: the pick, or the modal
     /// dialog holding it. A window HyprMac parked on a hidden workspace
-    /// never wins.
+    /// never wins, and an admitted one wins only while it is on screen. A
+    /// window not admitted yet always wins: the app just opened it, and it
+    /// can be key before the window list shows it (about 20 ms on the hub)
+    /// or while it fades in.
     static func switchKey(pick: CGWindowID, best: CGWindowID, keyWindowID: CGWindowID?,
                           workspaceOf: (CGWindowID) -> Int?,
                           isWorkspaceVisible: (Int) -> Bool,
@@ -108,8 +111,8 @@ enum UserActivationFocus {
         if key == best { return .pickAlreadyKey }
         // the pick is key under its modal dialog: focus lands on the dialog
         if key == pick { return .focusPick }
-        if let workspace = workspaceOf(key), !isWorkspaceVisible(workspace) { return .focusPick }
-        return isOnScreen(key) ? .keep(key) : .focusPick
+        guard let workspace = workspaceOf(key) else { return .keep(key) }
+        return isWorkspaceVisible(workspace) && isOnScreen(key) ? .keep(key) : .focusPick
     }
 
     /// An activation that needed no switch: the key window to move focus
