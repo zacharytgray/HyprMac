@@ -37,10 +37,12 @@ extension FrameSizingFailure {
         switch self {
         case .deadlineExceeded, .attemptsExhausted:
             return true
-        case let .writeFailed(_, error), let .readFailed(_, error):
-            return error == .cannotComplete
+        case let .writeFailed(_, error):
+            return AXFault.classify(error, .write) == .busy
+        case let .readFailed(_, error):
+            return AXFault.classify(error, .read) == .busy
         case let .cleanupFailed(_, primary, error):
-            return primary?.isTimeout ?? (error == .cannotComplete)
+            return primary?.isTimeout ?? (AXFault.classify(error, .write) == .busy)
         default:
             return false
         }
@@ -63,7 +65,8 @@ extension FrameSizingFailure {
     /// failure. What an AX timeout recovery may try again.
     var isDirectCannotComplete: Bool {
         switch self {
-        case .writeFailed(_, .cannotComplete), .readFailed(_, .cannotComplete): true
+        case let .writeFailed(_, error): AXFault.classify(error, .write) == .busy
+        case let .readFailed(_, error): AXFault.classify(error, .read) == .busy
         default: false
         }
     }
@@ -99,7 +102,7 @@ extension FrameSizingFailure {
         case let .cleanupFailed(_, primary, _):
             return primary?.refusingWindowIDs ?? []
         case let .writeFailed(id, error):
-            return isTimeout || error == .invalidUIElement ? [] : [id]
+            return isTimeout || AXFault.classify(error, .write) == .stale ? [] : [id]
         case let .geometryMismatch(id), let .outsideUsableFrame(id), let .noFittingSlot(id):
             return [id]
         case let .overlap(first, second), let .gapViolation(first, second):
