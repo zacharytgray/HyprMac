@@ -429,7 +429,7 @@ class WorkspaceManager {
         }
         let pos = hidePosition()
         let rc = window.setPositionOnly(pos)
-        guard rc == .success else {
+        guard AXFault.classify(rc, .write) == .none else {
             parkFailed(window, reason: "park write failed rc=\(rc.rawValue)")
             return
         }
