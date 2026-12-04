@@ -1982,7 +1982,7 @@ class WindowManager {
     /// Whether one read of `isFullscreenSuppressed`'s focused-window check
     /// counts. Only an answer does.
     static func fullScreenCheckAnswered(_ error: AXError) -> Bool {
-        error == .success
+        AXFault.classify(error, .read) == .none
     }
 
     /// Reposition the focus border around `window`, refresh the floating
@@ -3982,7 +3982,7 @@ class WindowManager {
     /// created look. Anything but an answer reads as dead, a busy app too:
     /// that costs a walk and starts the watch that re-polls.
     static func elementLive(roleRead: AXError) -> Bool {
-        roleRead == .success
+        AXFault.classify(roleRead, .read) == .none
     }
 
     private func runCreatedLook(_ id: Int) {
