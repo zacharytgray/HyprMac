@@ -346,9 +346,9 @@ final class WindowDiscoveryService {
     /// What `elementAnswers`' role read says: true when it answered, false
     /// when the element is gone, nil when AX could not say.
     static func roleAnswer(_ error: AXError) -> Bool? {
-        switch error {
-        case .success: return true
-        case .invalidUIElement: return false
+        switch AXFault.classify(error, .read) {
+        case .none: return true
+        case .stale: return false
         default: return nil
         }
     }
