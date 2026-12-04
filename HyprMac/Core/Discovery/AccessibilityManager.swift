@@ -453,8 +453,8 @@ class AccessibilityManager {
     /// because the element has no such value or is already gone. A read
     /// past the messaging timeout fails with `cannotComplete` (-25204).
     static func isUnanswered(_ error: AXError) -> Bool {
-        switch error {
-        case .success, .attributeUnsupported, .noValue, .invalidUIElement: return false
+        switch AXFault.classify(error, .read) {
+        case .none, .unsupported, .stale: return false
         default: return true
         }
     }
@@ -1168,7 +1168,7 @@ struct StallBackoff {
     /// up to eight seconds later.
     /// - Returns: how long the app is skipped from now, or nil for no backoff.
     mutating func noteListReadFailure(_ pid: pid_t, error: AXError, now: Date) -> TimeInterval? {
-        guard error == .cannotComplete else {
+        guard AXFault.classify(error, .read) == .busy else {
             earlyAsk.removeValue(forKey: pid)
             return nil
         }
