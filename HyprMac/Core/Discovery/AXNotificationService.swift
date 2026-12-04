@@ -100,7 +100,7 @@ struct AppSubscriptionRetry {
             let error = add(name)
             let lastTry = note(name, tookHold: AXNotificationService.registered(error))
             results.append(Result(name: name, error: error, lastTry: lastTry, wasOwed: wasOwed))
-            guard error == .cannotComplete else { continue }
+            guard AXFault.classify(error, .subscribe) == .busy else { continue }
             silentAt = now
             for rest in names[(index + 1)...] where attempts[rest] == nil { attempts[rest] = 0 }
             break
@@ -189,7 +189,7 @@ final class AXNotificationService {
 
     /// `true` when an add took hold, now or earlier.
     static func registered(_ error: AXError) -> Bool {
-        error == .success || error == .notificationAlreadyRegistered
+        AXFault.classify(error, .subscribe) == .none
     }
 
     /// A window is done once all three window-level adds took hold. A
