@@ -339,7 +339,14 @@ final class WindowDiscoveryService {
     /// it by window id.
     var elementAnswers: (CGWindowID, AXUIElement) -> Bool? = { _, element in
         var value: AnyObject?
-        switch AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value) {
+        return WindowDiscoveryService.roleAnswer(
+            AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value))
+    }
+
+    /// What `elementAnswers`' role read says: true when it answered, false
+    /// when the element is gone, nil when AX could not say.
+    static func roleAnswer(_ error: AXError) -> Bool? {
+        switch error {
         case .success: return true
         case .invalidUIElement: return false
         default: return nil
