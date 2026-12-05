@@ -462,7 +462,7 @@ time since the previous setter to the same window.
 ```
 fit refusal: incoming=<id> ws<N> tenant=<id|none> slot=<w>x<h>
   needIncoming=<w>x<h> needTenant=<w>x<h>
-  axis=<width|height|width+height|depth|insert> source=<learned|appHint|seeded|structural>
+  axis=<width|height|width+height|depth> source=<learned|appHint|seeded|structural>
 fit outlook: incoming=<id> ws<N> verdict=<fits|revalidatable|refused> refusals=<n>
 ```
 
@@ -486,19 +486,12 @@ a single "largest free slot" figure would be a fiction. `minSlotDimension`
 never appears as a source: `fittingLeaf`'s second pass ignores it, so it is
 a preference rather than a refusal.
 
-The outlook judges the whole tree the pass would build, the incumbents
-included. When the leaf search found room but the whole tree does not fit,
-one more `fit refusal:` line names the window `LayoutFit` could not place.
-`axis=insert` with `source=structural` means smart insert found no leaf at
-all.
-
 `verdict=revalidatable` means only learned bounds or app hints refused, and
 the request gets one attempt with them set aside. Look for what follows:
 
 - `minima revalidation attempt: ws<N> incoming=[…] bypassing=[…]` — the
   attempt itself. `bypassing` is the incoming window plus every tenant of
-  the destination tree. A parked tenant refuses a press on a visible key
-  (see "The `layout fit:` lines").
+  the destination tree.
 - `minima revalidation parked: <id> → ws<N> from ws<M> — verified when that
   workspace is shown` — a hidden destination. Nothing was written.
 - `minima revalidation revealed: spent=[…] tiled=[…]` — the marker being
@@ -559,7 +552,8 @@ the request gets one attempt with them set aside. Look for what follows:
 - `adjusted layout skipped: wid=<id> floor=<w>x<h> slot=<w>x<h> — a known
   minimum rules it out` — the adjusted layout would put `wid` in `slot`,
   below a floor an earlier pass already learned, even after one more
-  adjustment. It comes just before the line above or the layout fit re-ask.
+  adjustment. It comes just before the line above, the topology recovery or the
+  layout fit re-ask.
 - An incompatible returning incumbent produces `noFittingSlot(id)` and keeps
   the whole key unverified without writing. It is excluded from recovery
   fallback IDs.
@@ -590,31 +584,32 @@ Window ids only; no titles.
 
 ### The `layout fit:` lines
 
-Toggle split, the keyboard resize, swap, float→tile, moves, revalidation
-retests and every background pass judge their tree with `LayoutFit` before
-any write. They log under `category: tiling`:
+Every background pass, a move and its retest included, goes through the
+write gate before any write. User actions (toggle split, the keyboard
+resize, swap and its undo, float→tile, the maximize fill) keep next's
+pre-shape and log no `layout fit:` line. The gate logs under `category:
+tiling`:
 
 ```
+layout fit: ws=<n> key=sid<screenID> source=<source> verdict=fits next=<plain|preShaped>
+layout fit: ws=<n> key=sid<screenID> source=<source> — next's tree leaves an evidence floor short, the ladder decides
 layout fit: ws=<n> key=sid<screenID> source=<source> verdict=fits ratios=<kept|moved> took=<µs>µs
 layout fit: ws=<n> key=sid<screenID> source=<source> verdict=reshaped(<flippedAxes|droppedUserPins|rebuilt>) floors=[<id>:<w>x<h>/<observed|appHint>, …]
-layout fit: ws=<n> key=sid<screenID> source=<source> verdict=refused conflict=<id> floor=<w>x<h> slot=<w>x<h>
 ```
 
-`source` is `toggleSplit` or `resize` for a key, `swap` for a swap's
-sides (judged before the glide and again at each side's gate),
-`floatToTile` for a forced insert's slot, and `retest` for a press's or a
-reveal's retest pass. `swapUndo` is the pass that puts both trees back
-after the second side of a swap across screens was refused. For a background pass it
-is `tile` (reveal, switch, Retile All, admission and its retry, drift,
-gap and rect changes), `restore`, `scratchpad`, `maximizeEnd`, `removal`
-or `reask`. A tree published without a write logs `displayChange` (a
-tree migrated to its workspace's new home), `collision` (the tree kept
-when two trees of one workspace meet there, judged before the other's
-windows are placed into it and again after), `resume` (the same migration
-after Pause, a kept collision tree included) or `hiddenRestore` (a layout restore on a hidden workspace).
-A visible restore logs `restore` from its pass's gate. The parked
-follow-up logs `parkedFollowUp` (see the re-ask below). A background
-pass or a publish point can also log
+The first is next's own tree, written unchanged. Only after the second
+does `LayoutFit` judge the tree. `source` is `tile` for most background
+passes (reveal, switch, Retile All, admission and its retry, a move,
+drift, gap and rect changes), `retest` for a move's or a reveal's retest
+pass, `restore`, `scratchpad`, `maximizeEnd`, `removal` or `reask`. A tree
+published without a write logs `displayChange` (a tree migrated to its
+workspace's new home), `collision` (the tree kept when two trees of one
+workspace meet there, judged before the other's windows are placed into
+it and again after), `resume` (the same migration after Pause, a kept
+collision tree included) or `hiddenRestore` (a layout restore on a hidden
+workspace). A visible restore logs `restore` from its pass's gate. The
+parked follow-up logs `parkedFollowUp` (see the re-ask below). A
+background pass or a publish point can also log
 `verdict=cannotFit drop=[<id>, …] kept=[<id>, …] floors=[…]`. With no
 suffix, the windows in `drop` leave the tree: newcomers are refused, and
 incumbents float in place at the next turn with `cause=fitDrop` (see the
@@ -633,63 +628,27 @@ happen:
 that fits nowhere alone. The last window of a tree is never dropped, so it
 stays tiled and its key stays unverified.
 
-The `fits` line is `.debug`, so it shows only in the file log or a live
-stream. The other two are `.notice`. `ratios=moved` means the judge kept
-the shape but slid a split so a floor fits. `took` is how long the judge
-ran.
-
-A press logs at most one line. Its check before the layout logs only a
-refusal. A press that goes ahead gets its line from the write gate, and
-none at all when the gate accepts in place: every window already stood on
-its plain layout, so the judge was skipped.
-
-`verdict=refused` means nothing was written. The key returns
-`refusedBeforeWriting`, no glide goes out, no layout generation starts,
-the key keeps its mark, and the red shake lands on `conflict`. A resize
-whose split would flip, or move under a point the way the key pressed,
-logs instead:
-
-```
-layout fit: ws=<n> key=sid<screenID> source=resize verdict=refused conflict=<id> — the split would flip or move under a point the way the key pressed
-```
-
-`conflict` is the window whose floor holds the split: on the side the
-press shrinks, over its slot on the pressed axis, at the requested ratio.
-When no floor holds it, as when the ratio clamp left the press under a
-point, `conflict` is the focused window.
+The `fits` lines and the ladder line are `.debug`, so they show only in
+the file log or a live stream. The others are `.notice`. `ratios=moved`
+means the judge kept the shape but slid a split so a floor fits. `took` is
+how long the judge ran. When next's tree is short but every window
+already stands on its plain layout, the gate accepts in place and the
+judge logs nothing.
 
 The sole-window transfer keeps its own lines and does not go through the
 judge. A maximized member is judged at its tile slot, not the full frame.
 
-A retest is the press's one attempt with learned floors set aside (see
-"Why a move or a float→tile was refused"). Two more lines belong to it:
+An accepted retest can log one more line:
 
 ```
-layout fit: ws=<n> key=sid<screenID> source=<retest|swap> verdict=refused conflict=<id> — a retest never writes a tenant parked or off screen
 learned floor was stale: wid=<id> floor=<w>x<h>/<observed|appHint> took=<w>x<h> — lowered to what it took
 ```
 
-The first is a press (a move, a swap or a float→tile) whose visible key
-holds a tenant parked off the screen, or a visible one standing more than
-the rollback's slack past the display. A rollback could not put either
-back. Nothing was written, no glide went
-out, and the press shakes. A marker's retest on a reveal never logs it: the
-reveal writes its tenants anyway. The second is an accepted retest. The window took a size more
-than 5 pt under a floor the retest had set aside, so the floor comes down
-to it and the next press needs no retest. The `MinSizeMemory` lowering line
+The window took a size more than 5 pt under a floor the retest had set
+aside, so the floor comes down to it. The `MinSizeMemory` lowering line
 follows it.
 
-A float→tile slot whose whole tree cannot fit logs, before anything is
-written:
-
-```
-force insert refused before writing: <id> — <conflict> would not fit the whole tree
-```
-
-The next slot is then tried. The press's retest writes one slot only.
-
-After every verified-layout attempt, except one refused before writing,
-one a newer pass superseded or one that wrote nothing (its originals could
+After every verified-layout attempt, except one a newer pass superseded or one that wrote nothing (its originals could
 not be read), one check looks for a tree member no layout of the attempt
 placed. It logs at `.notice`:
 
@@ -885,9 +844,8 @@ corner. A `floating frame write: wid=… reason=recovery float, off screen` line
 `[floating]` follows with the frame it got.
 
 `cause=fitDrop` is an incumbent dropped because no layout could hold it
-with the rest: a retile, a reveal, a restore, a display change or a
-resume, or a swap, a float→tile or a move whose tree from before the
-press could not be written. The `layout fit: … verdict=cannotFit` line
+with the rest: a retile, a reveal, a restore, a display change, a
+resume, or a parked follow-up whose tiles overlapped. The `layout fit: … verdict=cannotFit` line
 just before it names the floors that ruled it out. It gets no retry and no
 rule prompt, and it never shakes. It floats where it stands, and the key
 gets one ordinary retile. On a hidden workspace it waits for the reveal
@@ -1741,21 +1699,6 @@ Release build. Everything else is `.notice`.
   ws<M> refused: <rejection>`, `… accepted but not fully written: <failure> —
   restoring both trees` and `… release screen read failed reason=<…> —
   restoring the source`.
-- `tiled drag: no room for <id> min=<w,h> slot=<w,h>`, or the same after
-  `tiled drag across monitors:`, means `LayoutFit` refused the drop with the
-  user policy and the drop restored with nothing else written. `min` is the
-  floor that decided. It is always evidence: an `observed` floor, never a
-  seeded guess or a hint borrowed from another window of the app. `slot` is
-  that window's slot in the tree the drop built, before any ratio moved. A
-  floor may overflow its slot by 5 points, not 20 as before. Check
-  `knownMinimumSizes` in the state dump for the floor's provenance.
-- `tiled drag: no room for resize of <id> — a floor holds the split where
-  it was` means a resize that would have moved nothing. It restores and
-  beeps, as the keyboard resize does. A resize never turns an axis, so one
-  that needs a turned axis logs the plain `no room for` line.
-- `tiled drag: layout fit reshaped(flippedAxes) ws<N> windows=[…]` means the
-  drop fit only after a free split turned. The split the drag made never
-  turns. The preview computes the same verdict without logging it.
 
 Failure reasons print raw AX codes, for example `writeFailed(77705, -25204)`
 (`-25204` is `kAXErrorCannotComplete`, what an AX messaging timeout
@@ -1799,10 +1742,8 @@ would violate min-size constraints — rejected swap` (rejected up front by
 `canSwapWindows`).
 
 Keyboard swaps revalidate refusals based on old observed or app-hint minima
-through a bounded AX attempt. Structural constraints remain hard preflight
-limits. A seeded guess no longer refuses a swap. A swap refused when both
-sides are judged again before the glide logs `layout fit: … source=swap
-verdict=refused` and shakes the window it names, with nothing written. Accepted readback can update the remembered minimum;
+through a bounded AX attempt. Seeded and structural constraints remain hard
+preflight limits. Accepted readback can update the remembered minimum;
 failed attempts restore the original tree and frames. Prepared swaps keep
 this revalidation scope only through their matching final application.
 
@@ -2804,91 +2745,86 @@ Pull with:
 `grep -rn 'hyprLog(.notice\|hyprLog(.warning\|hyprLog(.error\|hyprLog(.fault' HyprMac/`
 gives an index of diagnostic-tier sites. It misses a level chosen at run time.
 
+## Admission topology recovery
+
+Smart insertion tries the alternate axis when the preferred aspect-ratio split
+cannot satisfy both windows. If an automatic retry starts from an empty live key
+and its first write learns constraints that ratio adjustment cannot resolve, it
+gets one private topology rebuild using that evidence: `admission topology
+recovery: ids=…`, then `admission topology recovery accepted` if the rebuilt
+layout passes normal verified readback. Otherwise the usual rollback runs.
+Ordinary retiles, explicit insertion, drag, incumbent trees, saved split
+directions, hidden windows, disabled windows and scratchpad layouts do not use
+this rebuild.
+
 ## Layout fit re-ask
 
-The re-ask replaces the old admission topology recovery. A background pass
-whose candidate was refused, and whose adjusted pass cannot resolve or is
-refused too, asks `LayoutFit` again about the tree it judged first. By
-then the refusals have taught their floors. The re-ask logs one
-`layout fit:` line with `source=reask`. When its verdict fits or reshapes,
-one later pass writes it, inside the same pass budget, and a notice
-follows:
+The re-ask runs only at the parked dead end. A background pass whose
+candidate was refused, whose adjusted pass cannot resolve or is refused
+too, and whose originals are parked has no rollback. It asks `LayoutFit`
+again about the tree it judged first. By then the refusals have taught
+their floors. The re-ask logs one `layout fit:` line with `source=reask`.
+When its verdict fits or reshapes, one later pass writes it, inside the
+same pass budget, and a notice follows:
 
 ```
 layout fit re-ask accepted: ws=<n> key=sid<screenID>
 ```
 
-No notice means the later pass was refused and the rollback ran. A
-`.debug` line says when the re-ask would only repeat the candidate or the
-adjusted layout:
+No notice means the later pass was refused. A `.debug` line says when the
+re-ask would only repeat the candidate or the adjusted layout:
 
 ```
 layout fit re-ask: ws=<n> key=sid<screenID> — a layout already written, nothing new to write
 ```
 
 A `refused` re-ask, and a `cannotFit` that drops only newcomers, writes
-nothing, and the rollback runs as before. A `cannotFit` that drops an
-incumbent writes the rest in a retile, a reveal or a visible restore.
+nothing. A `cannotFit` that drops an incumbent writes the rest in a
+retile, a reveal or a visible restore.
 
 When the refused pass's originals are parked, or more than the slack off
-screen, there is no rollback, so the parked follow-up runs instead. It
-keeps the attempt's policy and may write one later pass:
+screen, the parked follow-up runs after that. It judges with no bypass
+and may write one later pass:
 
 ```
 layout fit parked follow-up accepted: ws=<n> key=sid<screenID>
-layout fit parked follow-up: ws=<n> key=sid<screenID> source=<toggleSplit|resize|swap|floatToTile|retest> — the tree from before the press is back; refused
-layout fit parked follow-up: ws=<n> key=sid<screenID> — no tree from before the press to go back to
 layout fit: ws=<n> key=sid<screenID> source=parkedFollowUp verdict=cannotFit drop=[<id>] kept=[<id>, …] floors=[…] — the originals are parked and these tiles overlap
 ```
 
-The first is an automatic pass whose re-ask was accepted. The second is
-a user action: it wrote the tree as it was before the press, with the
-user's pins and ratios, and the press is still refused and shakes. A user
-action never logs the first line. The third means a user pass had no
-earlier tree to write. The last means the follow-up could not write a
-fitting layout and the tiles on screen overlapped, so it left the fewest
-out. They float in place with `cause=fitDrop`.
+The first means its re-ask was accepted. The second means the follow-up
+could not write a fitting layout and the tiles on screen overlapped, so
+it left the fewest out. They float in place with `cause=fitDrop`. It acts
+only when the attempt learned a size conflict and did not end on a
+timeout.
 
-After a user action's pre-action write fails, only a swap, a float→tile
-or a move onto a visible workspace drops. A toggle and a resize never do: they end degraded instead. The
-drops wait until the action has put its trees and pins back (for a swap,
-right after both sides are restored). Then each dropped window leaves the
-live tree, `admission fit drop: ids=[…]` names it, and at the next turn
-it floats in place (`admission recovery fallback: … cause=fitDrop`). One
-that stands parked or off screen is centered first (`stands off screen`).
-The action still shakes. The drop never carries into a later pass, so
-the next toggle or retile leaves that floater alone.
-
-Each layout attempt logs its policy at `.debug`:
+Each layout attempt logs one `.debug` line:
 
 ```
-layout attempt: ws=<n> key=sid<screenID> source=<source> policy=<user|automatic> gen=<n>
+layout attempt: ws=<n> key=sid<screenID> source=<source> preShape=<true|false> gen=<n>
 layout fit drops [<id>, …] outlived their attempt — cleared
 ```
 
-The second is a `.fault`: an attempt started with drops a past attempt
+`preShape=true` is a pass that keeps next's pre-shape: a user action
+(`toggleSplit`, `resize`, `swap`, `swapUndo`, `floatToTile`,
+`maximizeFill`) or the sole-window transfer. Such a pass logs no `layout
+fit:` line and never reaches the re-ask or the parked follow-up. The
+second line is a `.fault`: an attempt started with drops a past attempt
 never routed. It is a bug, and Debug builds stop on it.
 
-A move onto a visible workspace runs its destination pass with the user
-policy before the source changes. When that pass can't fit the mover:
+A move onto a workspace runs as in 67cf0c6, and its passes go through the
+automatic gate. When its outlook refuses, it logs `workspace <n> can't fit
+<id> on <screen> — rejected move`. When the retest on a visible
+destination is refused, it logs `moveToWorkspace(<n>): revalidation refused
+incoming=<id> — <id> stays on ws<m>`. Both beep and shake ("Won't fit on
+workspace <n>").
 
-```
-moveToWorkspace(<n>): destination refused incoming=<id> — <id> stays on ws<n>
-```
-
-The destination tree goes back, the mover stays where it was, and it
-shakes ("Won't fit on workspace <n>").
-
-The re-ask runs for any background tree, not only an admission into an
-empty key. It never runs for toggle split, resize, swap, a forced insert,
-the sole-window transfer, a move, a batch move, or a press's retest
-(`minima revalidation attempt:`). The parked follow-up runs for any of
-those whose rollback is refused, with the retest's bypass lifted, except
-the sole-window transfer, which keeps the pre-shape and skips it.
+The re-ask never runs for a pass that keeps the pre-shape, or for a retest
+(`minima revalidation attempt:`). A retest whose rollback is refused still
+goes to the parked follow-up, with its bypass lifted.
 
 A refused rollback can still end degraded with tiles overlapping. That
-happens when the follow-up's write is refused or the budget has run out
-and the pass may not drop (a toggle, a resize, a scratchpad, the end of
-a maximize, the retile after a removal), and for the sole-window
-transfer. With none of the lines above, the outcome stays degraded and
+happens for a pass that keeps the pre-shape, as in next. It also happens
+when the follow-up's write is refused or the budget has run out and the
+pass may not drop (a scratchpad, the end of a maximize, the retile after
+a removal). With none of the lines above, the outcome stays degraded and
 the next retile lays the key out again.

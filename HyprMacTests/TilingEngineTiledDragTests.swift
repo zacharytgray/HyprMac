@@ -1010,20 +1010,6 @@ final class TilingEngineTiledDragTests: XCTestCase {
         XCTAssertTrue(fixture.engine.existingTree(forWorkspace: 1, screen: fixture.screen) === candidate)
     }
 
-    /// The same floors as seeded guesses no longer refuse the drop. Changed
-    /// on purpose: only evidence decides a fit, as for every user action.
-    func testADropReadsASeededEntryAsAGuess() throws {
-        let fixture = try makeFixture(screen: DragTestScreen())
-        try remember(fixture, [1: CGSize(width: 0, height: 420), 3: CGSize(width: 0, height: 420)],
-                     as: .seeded)
-
-        guard case let .committed(candidate, actual, _) = try dropUnderThree(fixture) else {
-            return XCTFail("a seeded guess must not refuse the drop")
-        }
-        XCTAssertTrue(fixture.engine.existingTree(forWorkspace: 1, screen: fixture.screen) === candidate)
-        XCTAssertGreaterThan(actual[1]?.minY ?? 0, actual[3]?.minY ?? .infinity, "1 lands under 3")
-    }
-
     private struct Fixture {
         let engine: TilingEngine
         let screen: NSScreen

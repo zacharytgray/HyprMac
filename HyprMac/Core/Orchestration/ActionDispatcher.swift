@@ -1591,9 +1591,6 @@ final class ActionDispatcher {
             // but it refused nothing either
             if progress.keptWithoutRollback { return nil }
             reason = r
-        case let .refusedBeforeWriting(conflict):
-            // judged before any write: the window furthest over its slot
-            return conflict
         }
         let named = reason.refusingWindowIDs
         switch named.count {

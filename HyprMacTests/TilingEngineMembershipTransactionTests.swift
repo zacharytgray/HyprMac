@@ -2462,28 +2462,21 @@ final class TilingEngineSwapRevalidationTests: XCTestCase {
         XCTAssertFalse(f.engine.swapWindows(f.windows[0], f.windows[3],
                                             onWorkspace: 1, screen: f.screen))
 
-        // a seeded floor no longer refuses anything, so the check reads an
-        // observed one no shape holds, through a toggle: it reads floors
-        // as they stand, and with the bypass still in place 981's would read
-        // zero and the toggle would go out
         f.engine.forgetMinimumSize(windowID: f.windows[0].windowID)
-        f.windows[0].observedMinSize = CGSize(width: 1700, height: 1000)
-        f.windows[0].minSizeProvenance = .observed
+        f.windows[0].observedMinSize = CGSize(width: 1700, height: 0)
+        f.windows[0].minSizeProvenance = .seeded
         f.engine.primeMinimumSizes(f.windows)
-        f.trace.written = []
-        if case .accepted = f.engine.toggleSplit(f.windows[0], onWorkspace: 1, screen: f.screen) {
-            XCTFail("the superseded operation's learned-bound bypass must be gone")
-        }
-        XCTAssertTrue(f.trace.written.isEmpty)
+        XCTAssertFalse(f.engine.canSwapWindows(f.windows[0], f.windows[3],
+                                               onWorkspace: 1, screen: f.screen),
+                       "the superseded operation's learned-bound bypass must be gone")
     }
 
-    /// a seeded floor is a guess: it never refuses, so the swap goes out
-    func testSwapNoLongerRefusedByASeededFloor() throws {
+    func testSeededSwapRefusalRemainsPreflightOnly() throws {
         let f = try fixture(provenance: .seeded)
 
-        XCTAssertTrue(f.engine.swapWindows(f.windows[0], f.windows[3],
-                                           onWorkspace: 1, screen: f.screen))
-        XCTAssertFalse(f.trace.written.isEmpty)
+        XCTAssertFalse(f.engine.swapWindows(f.windows[0], f.windows[3],
+                                            onWorkspace: 1, screen: f.screen))
+        XCTAssertTrue(f.trace.written.isEmpty)
     }
 
     func testRevalidatedSwapStillRestoresWhenAXConfirmsTheMinimum() throws {
@@ -2502,7 +2495,7 @@ final class TilingEngineSwapRevalidationTests: XCTestCase {
                                           width: usable.maxX - rightX - 8,
                                           height: usable.maxY - usable.minY - 720)
         ]
-        f.windows[0].observedMinSize = CGSize(width: 1700, height: 1000)
+        f.windows[0].observedMinSize = CGSize(width: 1700, height: 0)
         let originalFrames = f.trace.frames
         f.trace.minSize[f.windows[0].windowID] = CGSize(width: 1700, height: 0)
 
@@ -2527,10 +2520,9 @@ final class TilingEngineSwapRevalidationTests: XCTestCase {
         trace.frames = Dictionary(uniqueKeysWithValues: tree.layout(
             in: rect, gap: engine.gapSize, padding: engine.outerPadding
         ).map { ($0.0.windowID, $0.1) })
-        // wider than the 85 % a column can grow to and taller than the 85 %
-        // a row can, so no ratio and no turned axis holds it: a reshape
-        // comes first, and only a probe past the bound can
-        windows[0].observedMinSize = CGSize(width: 1700, height: 1000)
+        // wider than the 85 % the left column can grow to, so no ratio
+        // adjustment accommodates it and only a probe past the bound can
+        windows[0].observedMinSize = CGSize(width: 1700, height: 0)
         windows[0].minSizeProvenance = provenance
         trace.written = []
         return (engine, tree, windows, screen, trace)

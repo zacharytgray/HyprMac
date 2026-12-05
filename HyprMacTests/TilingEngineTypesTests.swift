@@ -357,21 +357,3 @@ final class ParkAttemptTests: XCTestCase {
         XCTAssertEqual(reason, .windowUnavailable(1))
     }
 }
-
-final class RefusedBeforeWritingOutcomeTests: XCTestCase {
-    private let outcome = TilingEngine.LayoutApplicationOutcome.refusedBeforeWriting(conflict: 7)
-
-    func testItCarriesNoProgressAndNoFrames() {
-        XCTAssertEqual(outcome.progress, FrameSizingProgressReport())
-        XCTAssertTrue(outcome.progress.candidate.targetIDs.isEmpty)
-        XCTAssertEqual(outcome.actualFrames, [:])
-    }
-
-    func testItsFailureNamesTheConflict() {
-        XCTAssertEqual(TilingEngine.failure(of: outcome), .noFittingSlot(7))
-    }
-
-    func testTheShakeGoesOnTheConflictNotTheFocusedWindow() {
-        XCTAssertEqual(ActionDispatcher.refusalTarget(outcome, 1), 7)
-    }
-}

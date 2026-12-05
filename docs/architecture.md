@@ -188,7 +188,7 @@ live for the entire app lifetime. The process-wide singletons are
 | `RollbackPlan` | Which windows a refused layout's rollback puts back. |
 | `CrossScreenWriteOrder` | Whether a window crossing screens is sized before it moves, or moved first. |
 | `NewcomerRefusal` | Which newcomers an admission retry leaves out. |
-| `LayoutFit` | Whether a tree fits its rect on the windows' known floors, and a change that makes it fit. Pure. Toggle split and the keyboard resize run it (see "Tiling"). |
+| `LayoutFit` | Whether a tree fits its rect on the windows' known floors, and a change that makes it fit. Pure. Background passes run its ladder when next's tree can't fit (see "Tiling"). |
 | `GeometryLedger` | The unverified and vacated marks on each tree's key. |
 | `ParkAttempt` | Parks windows by position and checks they stay hidden. |
 | `TiledDragTransaction` | Builds isolated insertion, swap, or resize candidates, within one tree or across two monitors' trees, and verifies frames before commit. |
@@ -378,11 +378,14 @@ TilingEngine.applyVerifiedLayout (verified passes via FrameReadbackPoller and Fr
 FocusBorder, FocusBrackets, DimmingOverlay (visual layer)
 ```
 
-The write gate in `applyVerifiedLayout` checks first whether every window
-already stands on its plain layout. When it does, the pass is accepted in
-place and `LayoutFit` never runs, so a steady retile or poll adds no
-work. Only a pass that has to write pays for the judge. The `took=` field
-of its `layout fit:` line says how long that took.
+The write gate in `applyVerifiedLayout` first builds the tree 67cf0c6
+would write and checks it against the evidence floors. When it meets
+them, the pass writes it and the `LayoutFit` ladder never runs, so a
+steady retile or poll adds no judge work. When it does not, the gate
+checks whether every window already stands on its plain layout, and
+accepts the pass in place when they do. Only a pass that has to reshape
+pays for the judge. The `took=` field of its `layout fit:` line says how
+long that took.
 
 The menu bar calls `handleAction` directly, and `hyprmac://action` links call `performUserAction`.
 A `togglesplit`, keyboard resize or keyboard swap the engine refuses and
@@ -742,12 +745,13 @@ refreshes the position cache, logs, and shows the HUD.
    newcomers, so it floats in place instead of sitting untracked.
    Publishing removes the restored windows from any other screen's
    tree for the same workspace, so no window ends up in two trees.
-   The saved shape is then judged against this screen with
-   `LayoutFit`'s automatic policy: a hidden workspace's before it is
-   published, a visible one's by its pass's gate, after the check for
-   windows already standing on it. A shape whose known floors no longer
-   fit is reshaped, and a saved pin (restored as a user pin, fallback
-   pins included) gives way when it blocks the fit.
+   The saved shape is then judged against this screen: a hidden
+   workspace's before it is published, a visible one's by its pass's
+   gate. Next first, as at the gate: next's pre-shaped tree goes out
+   when it meets every evidence floor. A shape whose known floors no
+   longer fit is reshaped by `LayoutFit`'s automatic policy, and a saved
+   pin (restored as a user pin, fallback pins included) gives way when it
+   blocks the fit.
    Visible workspaces go through the same verified sizing as any tile
    and publish only on acceptance. A hidden workspace's windows are
    parked, so its judged shape is published with the key marked
@@ -1044,37 +1048,30 @@ floor (see "Tolerance"). Its rebuild step calls smart insert with `logging: fals
 so that stays silent too. The engine logs the `layout fit:` lines around
 it (`docs/debugging.md`).
 
-Toggle split and the keyboard resize call it, with the user policy, before
-they start a layout generation, and the write gate in
-`applyVerifiedLayoutAttempt` calls it again for them. A tree it cannot fit
-is refused before any write with `.refusedBeforeWriting(conflict:)`.
 Every background pass (reveal, switch, admission, retiles, drift,
-restores, scratchpad, maximize end, removal) goes through the same gate
-with the automatic policy, next first: the gate builds the tree 67cf0c6
-would write (`nextShape`, pre-shaped by `adjustForMinSizes` for known
-floors) and writes it unchanged when it meets every evidence floor. Only
-when it truly can't fit does `LayoutFit` run its ladder. After a refusal,
-`answerRefusal` runs next's adjusted pass, topology recovery and rollback.
-It asks `LayoutFit` once more (the re-ask) only when an original is
-parked, so no rollback exists. Swap,
-float→tile and moves go through the gate with the user policy; batch moves
-and a marker's retest on reveal with the automatic policy. A move onto a
-visible workspace runs its destination pass first, through
-`TilingEngine.admitByPress`, which wraps `tileWindows` in `pressing` so
-every attempt on that key is a user one. A refusal puts the destination
-back and the orchestrator shakes the mover, which stays on its source.
-The source retile stays automatic: taking a leaf out only grows its
-sibling. The batch move (a layout restore, a relaunch handoff) stays
-automatic. Their outlooks and the swap check judge the
-whole tree with it too, which replaced `layoutCanAccommodateKnownMinimums`.
-When learned floors alone are in the way, the press gets one retest with
-those floors set aside, scoped by `TilingEngine.retesting(_:)`
-(`Retest.press` or `Retest.automatic`). A restore's batch move keeps the
-leaf-only outlook. Only one-window passes keep the old
-pre-shape; `TilingEngine.keepingPreShape` remains as a test seam. The places that publish a tree without writing (a display
-change, a resume, a collision, a hidden restore) judge it too
-(`judgeForPublish`). A tree that fits is published unchanged; only a
-reshape or a `cannotFit` changes it.
+restores, scratchpad, maximize end, removal, moves and their retests)
+goes through the write gate in `applyVerifiedLayoutAttempt`, next first:
+the gate builds the tree 67cf0c6 would write (`nextShape`, pre-shaped by
+`adjustForMinSizes` for known floors) and writes it unchanged when it
+meets every evidence floor. Only when it truly can't fit does `LayoutFit`
+run its ladder. After a refusal, `answerRefusal` runs next's adjusted
+pass, topology recovery and rollback. It asks `LayoutFit` once more (the
+re-ask) only when an original is parked, so no rollback exists.
+`TilingEngine.retesting(_:)` only marks a retest's passes, so the gate
+logs them as `source=retest`.
+
+User actions keep next's pre-shape (`keepsPreShape: true`) and never
+reach the ladder, the re-ask or the parked follow-up: toggle split, the
+keyboard resize, swap and its undo, float→tile and the maximize fill.
+They run as in 67cf0c6. The swap check is still
+`layoutCanAccommodateKnownMinimums`, the move outlook is still the
+leaf-only `admissionOutlook`, and the tiled drag is next's
+`TiledDragTransaction` with `dragMinimumSize`. `WorkspaceOrchestrator` is
+next's file. The sole-window transfer keeps the pre-shape too, and
+`TilingEngine.keepingPreShape` remains as a test seam. The places that
+publish a tree without writing (a display change, a resume, a collision,
+a hidden restore) judge it too (`judgeForPublish`). A tree that fits is
+published unchanged; only a reshape or a `cannotFit` changes it.
 
 When a retile, a reveal, a restore, a display change or a resume finds no
 layout for every incumbent, the fewest leave the tree. A pass that writes
@@ -1087,9 +1084,8 @@ retry, rule prompt or shake. A refused pass whose originals are parked
 has no rollback, so `parkedFollowUp` asks once more and, when tiles still
 overlap, picks the drops with `LayoutFit.chooseDrops`. It does so only
 when the attempt learned a size conflict and did not time out; after a
-timeout it stays degraded, as next does. A user action
-there writes its tree from before the press (`FitGate.preAction`, copied
-by `pressing`) and reports a refusal instead of asking again.
+timeout it stays degraded, as next does. A pass that keeps the
+pre-shape skips it and ends degraded, as in next.
 
 Drops belong to the attempt that chose them. `applyVerifiedLayout` checks
 at its start that `passFitDrops` is empty (a `.fault` and an
@@ -1099,16 +1095,13 @@ fires on every exit. That helper hands the drops to a caller inside
 newcomers as refused and incumbents in `droppedIDs`). It routes the
 incumbents through `dropForFit` and the fit-drop queue, then calls
 `fitDropsQueued`, which `WindowManager` wires to drain into
-`AdmissionRecovery.noteDropped(_:)`. Inside `pressing` the incumbents wait
-in `pressDrops` until the scope ends, after the caller has restored its
-trees; the swap routes them right after `restoreSides()`. The recovery
-skips an id it already holds as a fit drop on that workspace.
+`AdmissionRecovery.noteDropped(_:)`. The recovery skips an id it
+already holds as a fit drop on that workspace.
 
-- **Policy.** An attempt keeps the policy it starts with. The gate sets
-  `FitGate.policy` once in `VerifiedAttempt.fit`, and every follow-up (the
-  adjusted pass, the re-ask, the parked follow-up, the timeout retry, the
-  end of a maximize, a swap's undo) reads it from there. No follow-up
-  picks its own.
+- **The attempt's gate.** The gate sets `FitGate` once in
+  `VerifiedAttempt.fit`, and every follow-up (the adjusted pass, the
+  re-ask, the parked follow-up, the timeout retry) reads it from there.
+  No follow-up picks its own source or pre-shape choice.
 - **Floors.** Only evidence floors (`observed`, `appHint`) decide whether a
   tree fits, and only they choose axes, pins, the rebuild order and the
   drops. A seeded floor, or a window with no `MinSizeMemory` entry, is a
@@ -1124,9 +1117,10 @@ skips an id it already holds as a fit drop on that workspace.
   `cannotFit` with nothing dropped.
 - **Stage B, `shape`.** The ladder, on evidence floors only. It stops at the
   first step that fits: ratios only, then flip automatic axes, then let
-  user pins give way, then a dwindle rebuild by smart insert, then drops. A
-  user action (`.user`) gets the first two steps and is refused after that.
-  Background passes (`.automatic`) get all five. The first three steps are
+  user pins give way, then a dwindle rebuild by smart insert, then drops.
+  Every pass the engine judges uses `.automatic` and gets all five.
+  `.user` gets the first two steps and is refused after that. It has no
+  engine caller; its tests pin steps 1 and 2 alone. The first three steps are
   exact: if some choice of free axes and ratios fits, they find it.
 - **Arrivals.** When the first two steps fail for a pass with both new and
   existing windows, every newcomer goes: placement already judged them.

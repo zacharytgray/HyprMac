@@ -140,114 +140,6 @@ final class RefusedLayoutFeedbackTests: XCTestCase {
         XCTAssertTrue(shakes.isEmpty)
     }
 
-    // MARK: - known floors, judged before writing
-
-    /// Two columns standing on their tiles, readable where the fake IO put
-    /// them and in the window cache, as a visible window is. 1 is focused.
-    private func seedFramed() -> [HyprWindow] {
-        let windows: [HyprWindow] = ([1, 2] as [CGWindowID]).map { FramedWindow(id: $0, io: io) }
-        let layouts = tilingEngine.seedTree(windows, onWorkspace: workspace, screen: screen)
-        for (window, frame) in layouts {
-            io.place(window.windowID, at: frame)
-            stateCache.cachedWindows[window.windowID] = window
-        }
-        dispatcher.currentFocusedWindow = { windows[0] }
-        return windows
-    }
-
-    private func observedFloor(_ window: HyprWindow, _ size: CGSize) {
-        window.observedMinSize = size
-        window.minSizeProvenance = .observed
-        io.floors[window.windowID] = size
-    }
-
-    /// stacked, the two floors need more than the column is tall, and the
-    /// toggle's own pin can't give way
-    private func stackingFloors(_ windows: [HyprWindow]) {
-        let height = io.frame(1).height
-        observedFloor(windows[0], CGSize(width: 0, height: (height * 0.5).rounded()))
-        observedFloor(windows[1], CGSize(width: 0, height: (height * 0.7).rounded()))
-    }
-
-    func testKnownInfeasibleToggleWritesNothingAndShakesTheMisfit() {
-        let windows = seedFramed()
-        stackingFloors(windows)
-        let standing = io.frame(2)
-
-        dispatcher.dispatch(.toggleSplit)
-
-        XCTAssertEqual(io.sizeWrites, 0)
-        XCTAssertEqual(shakes.map(\.id), [2], "the window furthest over its stacked slot")
-        XCTAssertEqual(shakes.first?.frame, standing, "where it still stands: nothing moved")
-        XCTAssertEqual(shakes.first?.message, "Won't fit this layout")
-    }
-
-    func testKnownInfeasibleToggleLeavesTheKeyVerified() {
-        let windows = seedFramed()
-        stackingFloors(windows)
-        let tree = tilingEngine.existingTree(forWorkspace: workspace, screen: screen)
-        let fingerprint = tree?.structuralFingerprint()
-
-        dispatcher.dispatch(.toggleSplit)
-
-        XCTAssertTrue(tilingEngine.unverifiedLayouts.isEmpty)
-        XCTAssertEqual(tree?.structuralFingerprint(), fingerprint, "the toggle was put back")
-    }
-
-    /// 1 grows into 2's floor. The split stops at the floor: no write below
-    /// it, nothing refused, no shake
-    func testResizeIntoAKnownFloorStopsAtTheFloorWithNoRefusedWrite() {
-        let windows = seedFramed()
-        let start = io.frame(2).width
-        observedFloor(windows[1], CGSize(width: start - 30, height: 0))
-
-        dispatcher.dispatch(.resizeDirection(.right))
-
-        XCTAssertTrue(shakes.isEmpty)
-        XCTAssertEqual(io.frame(2).width, start - 30, accuracy: 1, "2 stopped at its floor")
-        XCTAssertGreaterThan(io.frame(1).width, start, "1 grew")
-        XCTAssertEqual(io.refusedSizeWrites, 0, "nothing was sent below a floor")
-    }
-
-    /// 2 stands at its floor already: the resize has no room and is refused
-    /// with the shake, before writing
-    func testResizeWithNoRoomAtAllShakesBeforeWriting() {
-        let windows = seedFramed()
-        observedFloor(windows[1], CGSize(width: io.frame(2).width, height: 0))
-
-        dispatcher.dispatch(.resizeDirection(.right))
-
-        XCTAssertEqual(io.sizeWrites, 0)
-        XCTAssertEqual(shakes.map(\.id), [2])
-    }
-
-    /// three tiles: toggling 1 over the pair leaves the pair side by side
-    /// too wide for its floors, and the pair's free axis flips
-    func testToggleThatFitsAfterAnAutomaticFlipIsAccepted() throws {
-        let windows: [HyprWindow] = ([1, 2, 3] as [CGWindowID]).map { FramedWindow(id: $0, io: io) }
-        for (window, frame) in tilingEngine.seedTree(windows, onWorkspace: workspace, screen: screen) {
-            io.place(window.windowID, at: frame)
-        }
-        dispatcher.currentFocusedWindow = { windows[0] }
-        let tree = try XCTUnwrap(tilingEngine.existingTree(forWorkspace: workspace, screen: screen))
-        guard tree.root.left?.window?.windowID == 1,
-              tree.root.right?.allWindows().map(\.windowID) == [2, 3] else {
-            throw XCTSkip("this screen's dwindle shape is not 1 | (2 / 3)")
-        }
-        tree.root.right?.splitOverride = nil
-        let width = io.frame(2).maxX - io.frame(1).minX
-        observedFloor(windows[1], CGSize(width: (width * 0.6).rounded(), height: 0))
-        observedFloor(windows[2], CGSize(width: (width * 0.6).rounded(), height: 0))
-
-        dispatcher.dispatch(.toggleSplit)
-
-        XCTAssertTrue(shakes.isEmpty)
-        XCTAssertEqual(tree.root.right?.splitOverride, .vertical, "the pair stacked")
-        XCTAssertEqual(tree.root.right?.splitOverrideIsAutomatic, true)
-        XCTAssertEqual(io.frame(2).width, io.frame(3).width, accuracy: 1)
-        XCTAssertEqual(io.refusedSizeWrites, 0)
-    }
-
     // MARK: - keyboard swap
 
     /// One column on the left, a stack of two on the right, every window
@@ -370,10 +262,7 @@ private final class WindowListAccessibility: AccessibilityManager {
 private final class MisfitFrameIO {
     var fixedSize: Set<CGWindowID> = []
     var timesOut: Set<CGWindowID> = []
-    /// a size below one of these reads back at it, and counts as refused
-    var floors: [CGWindowID: CGSize] = [:]
     private(set) var sizeWrites = 0
-    private(set) var refusedSizeWrites = 0
     private(set) var timedOutWrites = 0
     private var positions: [CGWindowID: CGPoint] = [:]
     private var sizes: [CGWindowID: CGSize] = [:]
@@ -399,11 +288,7 @@ private final class MisfitFrameIO {
                         timedOutWrites += 1
                         return .cannotComplete
                     }
-                    let floor = floors[id] ?? .zero
-                    if size.width < floor.width - 0.5 || size.height < floor.height - 0.5 { refusedSizeWrites += 1 }
-                    if !fixedSize.contains(id) {
-                        sizes[id] = CGSize(width: max(size.width, floor.width), height: max(size.height, floor.height))
-                    }
+                    if !fixedSize.contains(id) { sizes[id] = size }
                     return .success
                 },
                 writePosition: { [self] id, position, _ in positions[id] = position; return .success },

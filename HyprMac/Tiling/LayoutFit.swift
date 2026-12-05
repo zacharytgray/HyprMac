@@ -90,12 +90,11 @@ enum LayoutFit {
     }
 
     enum Policy: String {
-        /// a user's own action: toggle, resize, swap, a move onto a visible
-        /// workspace, float→tile, tiled drag. steps 1-2. never flips a user
-        /// pin, never rebuilds, never drops
+        /// steps 1-2 only. never flips a user pin, never rebuilds, never
+        /// drops. no engine caller: user actions keep next's pre-shape. the
+        /// tests use it to pin steps 1-2 on their own
         case user
-        /// every background pass and publish point, and the batch move (a
-        /// layout restore, a relaunch handoff): the full ladder
+        /// every pass the engine judges: the full ladder
         case automatic
     }
 

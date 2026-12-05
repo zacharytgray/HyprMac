@@ -320,6 +320,344 @@ final class NextParityTests: XCTestCase {
         XCTAssertEqual(rig.fingerprint(), "setters=9 batches=[151:948x1064,152:948x634,153:948x422] frames=[151:8,-1072,948x1064 152:964,-1072,948x634 153:964,-430,948x422] tree=(0.5000 151 (0.6000 V 152 153)) last=nil floors=[152:800x0/observed]")
     }
 
+    // MARK: - user actions on layouts that fit
+
+    /// [A|B] turned to a stack: A's 700 high floor fits, so next pre-shapes
+    /// the new split before writing
+    func testToggleSplitPreShapesForAFittingFloor() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+        let a = rig.window(201), b = rig.window(202)
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
+        rig.observe(a, CGSize(width: 0, height: 700))
+        rig.app.reset()
+        let outcome = rig.engine.toggleSplit(a, onWorkspace: 1, screen: rig.screen)
+        XCTAssertEqual(ParityRig.describe(outcome) + " " + rig.fingerprint(), "accepted setters=7 batches=[201:1904x700,202:1904x356] frames=[201:8,8,1904x700 202:8,716,1904x356] tree=(0.6617 V 201 202) last=1920x1080 floors=[201:0x700/observed]")
+    }
+
+    /// [A|(B/C)] turned to a stack: the inner split keeps its automatic
+    /// vertical pin, so B and C stack 260 high in the wide bottom slot
+    func testToggleSplitOfTheRootWithAFittingFloor() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+        let windows = [rig.window(203), rig.window(204), rig.window(205)]
+        rig.observe(windows[1], CGSize(width: 700, height: 0))
+        rig.engine.tileWindows(windows, onWorkspace: 1, screen: rig.screen)
+        rig.app.reset()
+        let outcome = rig.engine.toggleSplit(windows[0], onWorkspace: 1, screen: rig.screen)
+        XCTAssertEqual(ParityRig.describe(outcome) + " " + rig.fingerprint(), "accepted setters=11 batches=[203:1904x528,204:1904x260,205:1904x260] frames=[203:8,8,1904x528 204:8,544,1904x260 205:8,812,1904x260] tree=(0.5000 V 203 (0.5000 Va 204 205)) last=1920x1080 floors=[204:700x0/observed]")
+    }
+
+    /// 393 over a 390 slot is inside next's 5 pt slack: the toggle writes
+    /// the even split (B2)
+    func testToggleSplitIntoTheSlackZoneWritesTheEvenSplit() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 804, height: 1000)], listed: true)
+        let a = rig.window(206), b = rig.window(207)
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
+        rig.refuse(a, CGSize(width: 393, height: 0))
+        rig.app.reset()
+        let outcome = rig.engine.toggleSplit(a, onWorkspace: 1, screen: rig.screen)
+        XCTAssertEqual(ParityRig.describe(outcome) + " " + rig.fingerprint(), "accepted setters=7 batches=[206:390x984,207:390x984] frames=[206:8,8,393x984 207:406,8,390x984] tree=(0.5000 H 206 207) last=804x1000 floors=[206:393x0/observed]")
+    }
+
+    /// B's app refuses below 700 high and the memory has no entry yet.
+    /// next writes the even stack, B stops at 700, and the adjusted pass
+    /// settles the ratio
+    func testToggleSplitIntoAnUnknownFloorWritesAndSettles() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+        let a = rig.window(208), b = rig.window(209)
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
+        rig.app.floors[b.windowID] = CGSize(width: 0, height: 700)
+        rig.app.reset()
+        let outcome = rig.engine.toggleSplit(a, onWorkspace: 1, screen: rig.screen)
+        XCTAssertEqual(ParityRig.describe(outcome) + " " + rig.fingerprint(), "accepted setters=13 batches=[208:1904x528,209:1904x528 | 208:1904x356,209:1904x700] frames=[208:8,8,1904x356 209:8,372,1904x700] tree=(0.3383 V 208 209) last=1920x1080 floors=[209:0x700/observed]")
+    }
+
+    func testKeyboardResizePlainStep() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+        let windows = [rig.window(211), rig.window(212), rig.window(213)]
+        rig.engine.tileWindows(windows, onWorkspace: 1, screen: rig.screen)
+        rig.app.reset()
+        let first = rig.engine.resizeInDirection(windows[0], direction: .right, onWorkspace: 1, screen: rig.screen)
+        let right = ParityRig.describe(first) + " " + rig.fingerprint()
+        rig.app.reset()
+        let second = rig.engine.resizeInDirection(windows[1], direction: .down, onWorkspace: 1, screen: rig.screen)
+        XCTAssertEqual(right, "accepted setters=9 batches=[211:1043x1064,212:853x528,213:853x528] frames=[211:8,8,1043x1064 212:1059,8,853x528 213:1059,544,853x528] tree=(0.5500 Ha u 211 (0.5000 Va 212 213)) last=1920x1080 floors=[]")
+        XCTAssertEqual(ParityRig.describe(second) + " " + rig.fingerprint(), "accepted setters=9 batches=[211:1043x1064,212:853x581,213:853x475] frames=[211:8,8,1043x1064 212:1059,8,853x581 213:1059,597,853x475] tree=(0.5500 Ha u 211 (0.5500 Va u 212 213)) last=1920x1080 floors=[]")
+    }
+
+    /// B is seeded 900 wide; a step right leaves its slot 853. next writes
+    /// 853 and the guess comes down to what B took
+    func testKeyboardResizeAcrossASeededFloor() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+        let a = rig.window(214), b = rig.window(215)
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
+        rig.seed(b, CGSize(width: 900, height: 0))
+        rig.app.reset()
+        let outcome = rig.engine.resizeInDirection(a, direction: .right, onWorkspace: 1, screen: rig.screen)
+        XCTAssertEqual(ParityRig.describe(outcome) + " " + rig.fingerprint(), "accepted setters=6 batches=[214:1043x1064,215:853x1064] frames=[214:8,8,1043x1064 215:1059,8,853x1064] tree=(0.5500 Ha u 214 215) last=1920x1080 floors=[215:853x0/seeded]")
+    }
+
+    /// B refuses below 870; a step right leaves its slot 853, 17 short.
+    /// next writes 853, B stops at 870, and the adjusted pass settles the
+    /// ratio at 0.5410. a second step does the same and lands there again
+    func testKeyboardResizeJustPastAnObservedFloor() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+        let a = rig.window(216), b = rig.window(217)
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
+        rig.refuse(b, CGSize(width: 870, height: 0))
+        rig.app.reset()
+        let outcome = rig.engine.resizeInDirection(a, direction: .right, onWorkspace: 1, screen: rig.screen)
+        let first = ParityRig.describe(outcome) + " " + rig.fingerprint()
+        // the same step again
+        rig.app.reset()
+        let again = rig.engine.resizeInDirection(a, direction: .right, onWorkspace: 1, screen: rig.screen)
+        XCTAssertEqual(first, "accepted setters=12 batches=[216:1043x1064,217:853x1064 | 216:1026x1064,217:870x1064] frames=[216:8,8,1026x1064 217:1042,8,870x1064] tree=(0.5410 Ha u 216 217) last=1920x1080 floors=[217:870x0/observed]")
+        XCTAssertEqual(ParityRig.describe(again) + " " + rig.fingerprint(), "accepted setters=12 batches=[216:1121x1064,217:775x1064 | 216:1026x1064,217:870x1064] frames=[216:8,8,1026x1064 217:1042,8,870x1064] tree=(0.5410 Ha u 216 217) last=1920x1080 floors=[217:870x0/observed]")
+    }
+
+    /// [A|(B/C)] with A's 1100 floor: A trades places with B
+    func testSwapInOneTreeWithAFittingFloor() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+        let windows = [rig.window(221), rig.window(222), rig.window(223)]
+        rig.observe(windows[0], CGSize(width: 1100, height: 0))
+        rig.engine.tileWindows(windows, onWorkspace: 1, screen: rig.screen)
+        rig.app.reset()
+        let can = rig.engine.canSwapWindows(windows[0], windows[1], onWorkspace: 1, screen: rig.screen)
+        let outcome = rig.engine.swapWindowsOutcome(windows[0], windows[1], onWorkspace: 1, screen: rig.screen)
+        XCTAssertEqual("can=\(can) " + ParityRig.describe(outcome) + " " + rig.fingerprint(), "can=true accepted setters=10 batches=[221:1100x528,222:796x1064,223:1100x528] frames=[221:812,8,1100x528 222:8,8,796x1064 223:812,544,1100x528] tree=(0.4202 Ha 222 (0.5000 Va 221 223)) last=1920x1080 floors=[221:1100x0/observed]")
+    }
+
+    /// B on the left screen trades places with C on the right one, whose
+    /// 1100 floor then sits in B's old slot
+    func testSwapAcrossMonitorsWithAFittingFloor() {
+        let left = ParityScreen(x: 0, width: 1920, height: 1080)
+        let right = ParityScreen(x: 1920, width: 1920, height: 1080)
+        let rig = ParityRig(screens: [left, right], listed: true)
+        let a = rig.window(231), b = rig.window(232), c = rig.window(233), d = rig.window(234)
+        rig.observe(c, CGSize(width: 1100, height: 0))
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: left)
+        rig.engine.tileWindows([c, d], onWorkspace: 2, screen: right)
+        rig.app.reset()
+        let can = rig.engine.canSwapWindows(b, onWorkspace: 1, screen: left, with: c, onWorkspace: 2, screen: right)
+        let outcome = rig.engine.swapWindowsOutcome(b, onWorkspace: 1, screen: left,
+                                                    with: c, onWorkspace: 2, screen: right)
+        XCTAssertEqual("can=\(can) " + ParityRig.describe(outcome) + " "
+                       + rig.fingerprint(trees: [(1, left), (2, right)]), "can=true accepted setters=13 batches=[231:796x1064,233:1100x1064 | 232:1100x1064,234:796x1064] frames=[231:8,8,796x1064 232:1928,8,1100x1064 233:812,8,1100x1064 234:3036,8,796x1064] trees=[ws1:(0.4202 Ha 231 233) last=1920x1080 ws2:(0.5798 Ha 232 234) last=1920x1080] floors=[233:1100x0/observed]")
+    }
+
+    /// a seeded 1700 no ratio can hold: next refuses before any write (B5)
+    func testSwapRefusedByASeededFloor() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+        let windows = (241...244).map { rig.window(CGWindowID($0)) }
+        _ = rig.engine.seedTree(windows, onWorkspace: 1, screen: rig.screen)
+        rig.placeOnLayout(windows)
+        rig.seed(windows[0], CGSize(width: 1700, height: 0))
+        rig.app.reset()
+        let before = rig.fingerprint()
+        let can = rig.engine.canSwapWindows(windows[0], windows[3], onWorkspace: 1, screen: rig.screen)
+        let outcome = rig.engine.swapWindowsOutcome(windows[0], windows[3], onWorkspace: 1, screen: rig.screen)
+        XCTAssertFalse(can)
+        XCTAssertNil(outcome)
+        XCTAssertEqual(rig.fingerprint(), before)
+        XCTAssertEqual(before, "setters=0 batches=[] frames=[241:8,8,948x528 242:964,8,948x528 243:964,544,948x528 244:8,544,948x528] tree=(0.5000 Ha (0.5000 Va 241 244) (0.5000 Va 242 243)) last=1920x1080 floors=[241:1700x0/seeded]")
+    }
+
+    // MARK: - moves, as the engine calls next's moves make
+
+    /// moveToWorkspace to a workspace shown on another monitor: the outlook
+    /// fits, so the window leaves by membership and the retile lays out
+    /// each screen
+    func testMoveToAVisibleWorkspaceOnAnotherMonitor() {
+        let left = ParityScreen(x: 0, width: 1920, height: 1080)
+        let right = ParityScreen(x: 1920, width: 1920, height: 1080)
+        let rig = ParityRig(screens: [left, right], listed: true)
+        let a = rig.window(301), b = rig.window(302), c = rig.window(303)
+        let d = rig.window(304), e = rig.window(305)
+        rig.observe(d, CGSize(width: 1100, height: 0))
+        rig.engine.tileWindows([a, b, c], onWorkspace: 1, screen: left)
+        rig.engine.tileWindows([d, e], onWorkspace: 2, screen: right)
+        rig.app.reset()
+        let outlook = rig.engine.admissionOutlook(c, onWorkspace: 2, screen: right)
+        rig.engine.removeWindowMembershipOnly(c, fromWorkspace: 1)
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: left)
+        rig.engine.tileWindows([d, e, c], onWorkspace: 2, screen: right)
+        XCTAssertEqual("outlook=\(ParityRig.describe(outlook)) "
+                       + rig.fingerprint(trees: [(1, left), (2, right)]), "outlook=fits setters=15 batches=[301:948x1064,302:948x1064 | 303:796x528,304:1100x1064,305:796x528] frames=[301:8,8,948x1064 302:964,8,948x1064 303:3036,544,796x528 304:1928,8,1100x1064 305:3036,8,796x528] trees=[ws1:(0.5000 Ha 301 302) last=1920x1080 ws2:(0.5798 Ha 304 (0.5000 Va 305 303)) last=1920x1080] floors=[304:1100x0/observed]")
+    }
+
+    /// moveToWorkspace to a hidden workspace: parked, the source retiled,
+    /// and the switch's reveal lays the destination out with it
+    func testMoveToAHiddenWorkspaceThenReveal() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+        let a = rig.window(311), b = rig.window(312), c = rig.window(313)
+        let f = rig.window(314), g = rig.window(315)
+        rig.observe(f, CGSize(width: 1100, height: 0))
+        rig.engine.tileWindows([f, g], onWorkspace: 3, screen: rig.screen)
+        rig.park([f, g])
+        rig.engine.tileWindows([a, b, c], onWorkspace: 1, screen: rig.screen)
+        rig.app.reset()
+        let outlook = rig.engine.admissionOutlook(c, onWorkspace: 3, screen: rig.screen)
+        rig.engine.removeWindowMembershipOnly(c, fromWorkspace: 1)
+        rig.park([c])
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
+        let moved = rig.fingerprint(trees: [(1, rig.screen), (3, rig.screen)])
+        // the switch to 3
+        rig.park([a, b])
+        rig.app.reset()
+        rig.engine.tileWindows([f, g, c], onWorkspace: 3, screen: rig.screen)
+        XCTAssertEqual("outlook=\(ParityRig.describe(outlook)) " + moved, "outlook=fits setters=6 batches=[311:948x1064,312:948x1064] frames=[311:8,8,948x1064 312:964,8,948x1064 313:1919,1079,948x528 314:1919,1079,1100x1064 315:1919,1079,796x1064] trees=[ws1:(0.5000 Ha 311 312) last=1920x1080 ws3:(0.5798 Ha 314 315) last=1920x1080] floors=[314:1100x0/observed]")
+        XCTAssertEqual(rig.fingerprint(trees: [(1, rig.screen), (3, rig.screen)]), "setters=10 batches=[ | 314:1100x1064 | 315:796x528 | 313:796x528 | 313:796x528] frames=[311:1919,1079,948x1064 312:1919,1079,948x1064 313:1116,544,796x528 314:8,8,1100x1064 315:1116,8,796x528] trees=[ws1:(0.5000 Ha 311 312) last=1920x1080 ws3:(0.5798 Ha 314 (0.5000 Va 315 313)) last=1920x1080] floors=[314:1100x0/observed]")
+    }
+
+    /// moveToWorkspace with follow to a hidden workspace: no park and no
+    /// source retile, the switch reveals the destination with the window
+    /// where it stands, and the source comes back on the way home
+    func testMoveWithFollowToAHiddenWorkspace() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+        let a = rig.window(321), b = rig.window(322), c = rig.window(323)
+        let f = rig.window(324), g = rig.window(325)
+        rig.observe(f, CGSize(width: 1100, height: 0))
+        rig.observe(a, CGSize(width: 0, height: 700))
+        rig.engine.tileWindows([f, g], onWorkspace: 3, screen: rig.screen)
+        rig.park([f, g])
+        rig.engine.tileWindows([a, b, c], onWorkspace: 1, screen: rig.screen)
+        rig.app.reset()
+        let outlook = rig.engine.admissionOutlook(c, onWorkspace: 3, screen: rig.screen)
+        rig.engine.removeWindowMembershipOnly(c, fromWorkspace: 1)
+        // the switch to 3
+        rig.park([a, b])
+        rig.engine.tileWindows([f, g, c], onWorkspace: 3, screen: rig.screen)
+        let followed = rig.fingerprint(trees: [(1, rig.screen), (3, rig.screen)])
+        // and back to 1
+        rig.park([f, g, c])
+        rig.app.reset()
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
+        XCTAssertEqual("outlook=\(ParityRig.describe(outlook)) " + followed, "outlook=fits setters=9 batches=[ | 324:1100x1064 | 323:796x528,325:796x528] frames=[321:1919,1079,948x1064 322:1919,1079,948x528 323:1116,544,796x528 324:8,8,1100x1064 325:1116,8,796x528] trees=[ws1:(0.5000 Ha 321 322) last=1920x1080 ws3:(0.5798 Ha 324 (0.5000 Va 325 323)) last=1920x1080] floors=[321:0x700/observed 324:1100x0/observed]")
+        XCTAssertEqual(rig.fingerprint(trees: [(1, rig.screen), (3, rig.screen)]), "setters=6 batches=[ | 321:948x1064 | 322:948x1064] frames=[321:8,8,948x1064 322:964,8,948x1064 323:1919,1079,796x528 324:1919,1079,1100x1064 325:1919,1079,796x528] trees=[ws1:(0.5000 Ha 321 322) last=1920x1080 ws3:(0.5798 Ha 324 (0.5000 Va 325 323)) last=1920x1080] floors=[321:0x700/observed 324:1100x0/observed]")
+    }
+
+    /// moveWindows with two windows for a visible workspace on another
+    /// monitor: the destination is laid out for its projected members
+    /// first, then the sources leave and every visible space is retiled
+    func testBatchMoveToAVisibleWorkspaceOnAnotherMonitor() {
+        let left = ParityScreen(x: 0, width: 1920, height: 1080)
+        let right = ParityScreen(x: 1920, width: 1920, height: 1080)
+        let rig = ParityRig(screens: [left, right], listed: true)
+        let a = rig.window(331), b = rig.window(332), c = rig.window(333), d = rig.window(334)
+        let e = rig.window(335)
+        rig.observe(a, CGSize(width: 1100, height: 0))
+        rig.observe(e, CGSize(width: 0, height: 600))
+        rig.engine.tileWindows([a, b, c, d], onWorkspace: 1, screen: left)
+        rig.engine.tileWindows([e], onWorkspace: 2, screen: right)
+        rig.app.reset()
+        let outlook = rig.engine.projectedAdmissionOutlook([c, d, e], incoming: [333, 334],
+                                                           onWorkspace: 2, screen: right)
+        let layout = rig.engine.tileWindows([c, d, e], onWorkspace: 2, screen: right,
+                                            alsoRestoringWithin: rig.engine.displayManager.cgRect(for: left))
+        let destination = rig.fingerprint(trees: [(1, left), (2, right)])
+        rig.engine.removeWindowMembershipOnly(c, fromWorkspace: 1)
+        rig.engine.removeWindowMembershipOnly(d, fromWorkspace: 1)
+        rig.app.reset()
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: left)
+        rig.engine.tileWindows([c, d, e], onWorkspace: 2, screen: right)
+        XCTAssertEqual("outlook=\(ParityRig.describe(outlook)) published=\(layout.published) "
+                       + destination, "outlook=fits published=true setters=11 batches=[333:948x528,334:948x528,335:948x1064] frames=[331:8,8,1100x1064 332:1116,8,796x528 333:2884,8,948x528 334:2884,544,948x528 335:1928,8,948x1064] trees=[ws1:(0.5798 Ha 331 (0.5000 Va 332 (0.5000 Ha 333 334))) last=1920x1080 ws2:(0.5000 Ha 335 (0.5000 Va 333 334)) last=1920x1080] floors=[331:1100x0/observed 335:0x600/observed]")
+        XCTAssertEqual(rig.fingerprint(trees: [(1, left), (2, right)]), "setters=6 batches=[331:1100x1064,332:796x1064] frames=[331:8,8,1100x1064 332:1116,8,796x1064 333:2884,8,948x528 334:2884,544,948x528 335:1928,8,948x1064] trees=[ws1:(0.5798 Ha 331 332) last=1920x1080 ws2:(0.5000 Ha 335 (0.5000 Va 333 334)) last=1920x1080] floors=[331:1100x0/observed 335:0x600/observed]")
+    }
+
+    // MARK: - float to tile, maximize
+
+    /// [A|B] whose ratio A's 1100 floor moved: a floater tiled by hand goes
+    /// in by smart insert on the live ratios (B7)
+    func testFloatToTileIntoATreeAFloorShaped() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+        let a = rig.window(401), b = rig.window(402), c = rig.window(403)
+        rig.observe(a, CGSize(width: 1100, height: 0))
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
+        rig.app.reset()
+        let result = rig.engine.forceInsertWindow(c, toWorkspace: 1, on: rig.screen)
+        XCTAssertEqual("\(result) " + rig.fingerprint(), "inserted setters=9 batches=[401:1100x1064,402:796x528,403:796x528] frames=[401:8,8,1100x1064 402:1116,8,796x528 403:1116,544,796x528] tree=(0.5798 Ha 401 (0.5000 Va 402 403)) last=1920x1080 floors=[401:1100x0/observed]")
+    }
+
+    func testMaximizeThenEndMaximize() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+        let windows = [rig.window(411), rig.window(412), rig.window(413)]
+        rig.observe(windows[0], CGSize(width: 1100, height: 0))
+        rig.engine.tileWindows(windows, onWorkspace: 1, screen: rig.screen)
+        rig.app.reset()
+        let result = rig.engine.maximize(windows[1], onWorkspace: 1, screen: rig.screen)
+        let maximized = "\(result) " + rig.fingerprint()
+        // a pass while it fills the screen
+        rig.app.reset()
+        rig.engine.tileWindows(windows, onWorkspace: 1, screen: rig.screen)
+        let pass = rig.fingerprint()
+        rig.app.reset()
+        let ended = rig.engine.endMaximize(onWorkspace: 1, screen: rig.screen)
+        XCTAssertEqual(maximized, "maximized setters=4 batches=[412:1904x1064] frames=[411:8,8,1100x1064 412:8,8,1904x1064 413:1116,544,796x528] tree=(0.5798 Ha 411 (0.5000 Va 412 413)) last=1920x1080 floors=[411:1100x0/observed]")
+        XCTAssertEqual(pass, "setters=0 batches=[] frames=[411:8,8,1100x1064 412:8,8,1904x1064 413:1116,544,796x528] tree=(0.5798 Ha 411 (0.5000 Va 412 413)) last=1920x1080 floors=[411:1100x0/observed]")
+        XCTAssertEqual("ended=\(ended) " + rig.fingerprint(), "ended=true setters=9 batches=[411:1100x1064,412:796x528,413:796x528] frames=[411:8,8,1100x1064 412:1116,8,796x528 413:1116,544,796x528] tree=(0.5798 Ha 411 (0.5000 Va 412 413)) last=1920x1080 floors=[411:1100x0/observed]")
+    }
+
+    // MARK: - tiled drags
+
+    func testDragSwapInOneTree() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+        let windows = [rig.window(501), rig.window(502), rig.window(503)]
+        rig.observe(windows[0], CGSize(width: 1100, height: 0))
+        rig.engine.tileWindows(windows, onWorkspace: 1, screen: rig.screen)
+        let outcome = rig.drag(501, by: CGSize(width: 900, height: 400), mode: .swap(targetID: 503))
+        XCTAssertEqual(outcome + " " + rig.fingerprint(), "committed setters=9 batches=[501:1100x528,502:1100x528,503:796x1064] frames=[501:812,544,1100x528 502:812,8,1100x528 503:8,8,796x1064] tree=(0.4202 Ha 503 (0.5000 Va 502 501)) last=1920x1080 floors=[501:1100x0/observed]")
+    }
+
+    /// 1 and 3 seeded 420 high, 1 dropped under 3 on a 1200x800 screen: no
+    /// ratio holds both, so next refuses with noRoom (B3)
+    func testDragDropRefusedBySeededFloors() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1200, height: 800)], listed: true)
+        let windows = [rig.window(511), rig.window(512), rig.window(513)]
+        rig.engine.tileWindows(windows, onWorkspace: 1, screen: rig.screen)
+        rig.seed(windows[0], CGSize(width: 0, height: 420))
+        rig.seed(windows[2], CGSize(width: 0, height: 420))
+        let before = rig.fingerprint()
+        let outcome = rig.drag(511, by: CGSize(width: 700, height: 300),
+                               mode: .insert(targetID: 513, edge: .bottom))
+        XCTAssertEqual(before, "setters=10 batches=[511:588x784,512:588x388,513:588x388] frames=[511:8,8,588x784 512:604,8,588x388 513:604,404,588x388] tree=(0.5000 Ha 511 (0.5000 Va 512 513)) last=1200x800 floors=[511:0x420/seeded 513:0x420/seeded]")
+        XCTAssertEqual(outcome + " " + rig.fingerprint(), "rejectedRestored(preflight(HyprMac.TiledDragRejection.noRoom)) setters=9 batches=[511:588x784,512:588x388,513:588x388] frames=[511:8,8,588x784 512:604,8,588x388 513:604,404,588x388] tree=(0.5000 Ha 511 (0.5000 Va 512 513)) last=1200x800 floors=[511:0x420/seeded 513:0x420/seeded]")
+    }
+
+    /// 1 seeded 230 high, dropped under 3: next moves the new split for it
+    /// (B4)
+    func testDragDropSteersTheRatioForASeededFloor() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1200, height: 800)], listed: true)
+        let windows = [rig.window(521), rig.window(522), rig.window(523)]
+        rig.engine.tileWindows(windows, onWorkspace: 1, screen: rig.screen)
+        rig.seed(windows[0], CGSize(width: 0, height: 230))
+        let outcome = rig.drag(521, by: CGSize(width: 700, height: 300),
+                               mode: .insert(targetID: 523, edge: .bottom))
+        XCTAssertEqual(outcome + " " + rig.fingerprint(), "committed setters=9 batches=[521:1184x230,522:1184x388,523:1184x150] frames=[521:8,562,1184x230 522:8,8,1184x388 523:8,404,1184x150] tree=(0.5000 Va 522 (0.3969 V 523 521)) last=1200x800 floors=[521:0x230/seeded]")
+    }
+
+    /// 2's observed 1012 wide swaps into 1's column: the most the 0.85
+    /// ratio gives is 1000, 12 short, inside the drop's 20 pt margin, so
+    /// next writes it. the app takes the 1000
+    func testDragDropJustShortOfAnObservedFloor() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1200, height: 800)], listed: true)
+        let windows = [rig.window(531), rig.window(532), rig.window(533)]
+        rig.engine.tileWindows(windows, onWorkspace: 1, screen: rig.screen)
+        rig.observe(windows[1], CGSize(width: 1012, height: 0))
+        let outcome = rig.drag(532, by: CGSize(width: -500, height: 200), mode: .swap(targetID: 531))
+        XCTAssertEqual(outcome + " " + rig.fingerprint(), "committed setters=9 batches=[531:174x388,532:1002x784,533:174x388] frames=[531:1018,8,174x388 532:8,8,1002x784 533:1018,404,174x388] tree=(0.8500 Ha 532 (0.5000 Va 531 533)) last=1200x800 floors=[532:1012x0/observed]")
+    }
+
+    /// 1's right edge dragged to 700 wide leaves 2 at 476, under its 500
+    /// floor: next refuses with noRoom and puts 1 back
+    func testDragResizeAcrossAnObservedFloor() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1200, height: 800)], listed: true)
+        let a = rig.window(541), b = rig.window(542)
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
+        rig.refuse(b, CGSize(width: 500, height: 0))
+        let outcome = rig.drag(541, resizeTo: CGSize(width: 700, height: 784), mode: nil)
+        XCTAssertEqual(outcome + " " + rig.fingerprint(), "rejectedRestored(preflight(HyprMac.TiledDragRejection.noRoom)) setters=6 batches=[541:588x784,542:588x784] frames=[541:8,8,588x784 542:604,8,588x784] tree=(0.5000 Ha 541 542) last=1200x800 floors=[542:500x0/observed]")
+    }
+
     // MARK: - helpers
 
     /// two, then three, then four windows, one arriving at a time
@@ -346,13 +684,17 @@ private final class ParityRig {
 
     var screen: NSScreen { screens[0] }
 
-    init(screens: [NSScreen]) {
+    /// `listed`: the display manager lists the screens, as a live one does.
+    /// a drag needs that to find its screen. the older tests keep the empty
+    /// list they were pinned with
+    init(screens: [NSScreen], listed: Bool = false) {
         self.screens = screens
         var source: (() -> [NSScreen])?
         let app = self.app
         engine = TilingEngine(displayManager: DisplayManager(screenSource: { source?() ?? [] }),
                               frameSizingIOFactory: { _, generation in app.io(generation) })
         source = { [unowned self] in self.screens }
+        if listed { engine.displayManager.refresh() }
     }
 
     /// a new window, standing on the first screen away from any tile
@@ -369,6 +711,35 @@ private final class ParityRig {
         window.observedMinSize = size
         window.minSizeProvenance = .observed
         engine.primeMinimumSizes([window])
+    }
+
+    /// a guess from the window's AX minimum, not something the app refused
+    func seed(_ window: HyprWindow, _ size: CGSize) {
+        window.observedMinSize = size
+        window.minSizeProvenance = .seeded
+        engine.primeMinimumSizes([window])
+    }
+
+    /// observed, and the app really refuses below it
+    func refuse(_ window: HyprWindow, _ size: CGSize) {
+        app.floors[window.windowID] = size
+        observe(window, size)
+    }
+
+    /// a press on `id`, the window moved by `offset` or resized to `size`,
+    /// and the release with `mode`
+    func drag(_ id: CGWindowID, by offset: CGSize = .zero, resizeTo size: CGSize? = nil,
+              mode: TiledDragMode?) -> String {
+        let captured = engine.captureTiledDrag(draggedID: id, workspace: 1, screen: screen, floatingIDs: [])
+        guard case let .captured(snapshot) = captured else { return "not captured \(captured)" }
+        app.frames[id]?.origin.x += offset.width
+        app.frames[id]?.origin.y += offset.height
+        if let size { app.frames[id]?.size = size }
+        app.reset()
+        let outcome = engine.dropTiledDrag(snapshot, mode: mode, currentLocation: { [unowned self] in
+            (1, self.screen, [])
+        })
+        return Self.describe(outcome)
     }
 
     /// in the parking corner, as a hidden workspace's windows stand
@@ -418,6 +789,44 @@ private final class ParityRig {
         }.joined(separator: " ")
         return "setters=\(app.setters) batches=[\(batches)] frames=[\(frames)] tree=\(tree(1, screen))"
             + " floors=[\(floors)]"
+    }
+
+    /// the same line with several trees, each by workspace
+    func fingerprint(trees keys: [(Int, NSScreen)]) -> String {
+        let line = fingerprint()
+        guard let treeStart = line.range(of: " tree="), let floorStart = line.range(of: " floors=") else { return line }
+        let trees = keys.map { "ws\($0.0):" + tree($0.0, $0.1) }.joined(separator: " ")
+        return String(line[..<treeStart.lowerBound]) + " trees=[" + trees + "]" + String(line[floorStart.lowerBound...])
+    }
+
+    static func describe(_ outcome: TilingEngine.LayoutApplicationOutcome?) -> String {
+        guard let outcome else { return "nil" }
+        if case .accepted = outcome { return "accepted" }
+        if case let .rejectedRestored(reason, _, _) = outcome { return "rejectedRestored(\(reason))" }
+        if case let .degraded(reason, restoration, attempted, _, _) = outcome {
+            return "degraded(\(reason), \(restoration.map { "\($0)" } ?? "nil"), attempted=\(attempted))"
+        }
+        return "other"
+    }
+
+    static func describe(_ outlook: TilingEngine.AdmissionOutlook) -> String {
+        switch outlook {
+        case .fits: return "fits"
+        case .revalidatable: return "revalidatable"
+        case .refused: return "refused"
+        }
+    }
+
+    static func describe(_ outcome: TiledDragDropOutcome) -> String {
+        switch outcome {
+        case .ignored: return "ignored"
+        case .committed: return "committed"
+        case let .rejectedRestored(reason, _): return "rejectedRestored(\(reason))"
+        case let .degraded(reason, restoration, _, _):
+            return "degraded(\(reason.map { "\($0)" } ?? "nil"), \(restoration.map { "\($0)" } ?? "nil"))"
+        case .superseded: return "superseded"
+        case let .acrossTrees(inner, _): return "acrossTrees(\(describe(inner)))"
+        }
     }
 
     static func size(_ size: CGSize) -> String { "\(Int(size.width.rounded()))x\(Int(size.height.rounded()))" }

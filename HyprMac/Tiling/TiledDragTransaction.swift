@@ -31,8 +31,7 @@ enum TiledDragRejection: Equatable, Error {
     case invalidTarget
     case maxDepthExceeded
     case noTarget
-    /// `LayoutFit` found no fitting shape for an evidence floor, the
-    /// drag's own axes held
+    /// a known minimum does not fit its slot even after ratio adjustment
     case noRoom
 }
 
@@ -133,17 +132,15 @@ struct TiledDragTransaction {
     typealias IOFactory = ([CGWindowID: HyprWindow], @escaping () -> UInt64) -> FrameSizingIO
 
     let ioFactory: IOFactory
-    /// each window's floor for `LayoutFit`, with its provenance. the engine
-    /// passes the drag's own closure, which sets a borrowed app hint aside
-    let floor: (HyprWindow) -> LayoutFit.Floor
+    let minimumSize: (HyprWindow?) -> CGSize
     /// shared by every attempt of the drop this transaction runs
     let budget: TiledDragBudget
 
     init(ioFactory: @escaping IOFactory,
-         floor: @escaping (HyprWindow) -> LayoutFit.Floor = { _ in .none },
+         minimumSize: @escaping (HyprWindow?) -> CGSize = { _ in .zero },
          budget: TiledDragBudget = TiledDragBudget()) {
         self.ioFactory = ioFactory
-        self.floor = floor
+        self.minimumSize = minimumSize
         self.budget = budget
     }
 
@@ -298,29 +295,18 @@ struct TiledDragTransaction {
         guard let mode else {
             return restore(snapshot, reason: .preflight(.noTarget), attempt: attempt)
         }
-        let built: BSPTree
+        let candidate: BSPTree
         switch sameTreeCandidate(snapshot, mode: mode) {
-        case let .success(tree): built = tree
+        case let .success(built): candidate = built
         case let .failure(rejection):
             return restore(snapshot, reason: .preflight(rejection), attempt: attempt)
         }
-        let candidate: BSPTree
-        let resizing: Bool
-        if case .resize = mode { resizing = true } else { resizing = false }
-        // a resize moves ratios only, never an axis
-        switch fit(built, context: snapshot.context, turnsAxes: !resizing) {
-        case let .fits(tree): candidate = tree
-        case let .noRoom(window, min, slot):
-            hyprLog(.notice, .tiling, "tiled drag: no room for \(window) min=\(min) slot=\(slot)")
+        let layouts = adjustedLayouts(candidate, context: snapshot.context)
+        if case let (window, slot)? = crowded(layouts) {
+            hyprLog(.notice, .tiling, "tiled drag: no room for \(window.windowID) "
+                    + "min=\(minimumSize(window)) slot=\(slot.size)")
             return restore(snapshot, reason: .preflight(.noRoom), attempt: attempt)
         }
-        if resizing, resizeHeldAtAFloor(snapshot, built: built, fitted: candidate) {
-            hyprLog(.notice, .tiling, "tiled drag: no room for resize of \(snapshot.draggedID) "
-                    + "— a floor holds the split where it was")
-            return restore(snapshot, reason: .preflight(.noRoom), attempt: attempt)
-        }
-        let layouts = candidate.layout(in: snapshot.context.usableFrame, gap: snapshot.context.gap,
-                                       padding: snapshot.context.padding)
         guard valid(layouts, context: snapshot.context, attempt: attempt) else {
             return restore(snapshot, reason: .preflight(.invalidTarget), attempt: attempt)
         }
@@ -521,20 +507,18 @@ struct TiledDragTransaction {
         hyprLog(.notice, .tiling, "tiled drag across monitors: dragged=\(dragged.windowID) "
                 + "ws\(snapshot.context.workspace) → ws\(target.context.workspace) "
                 + "placement=\(built.placement)")
+        let sourceCandidate = built.source
+        let targetCandidate = built.target
         let moves = built.moves
-        let sourceCandidate: BSPTree
-        let targetCandidate: BSPTree
         let sourceLayouts: [(HyprWindow, CGRect)]
         let targetLayouts: [(HyprWindow, CGRect)]
         switch crossLayouts(built, snapshot: snapshot, target: target, attempt: attempt) {
         case let .fitted(source, arriving):
-            sourceCandidate = source.tree
-            targetCandidate = arriving.tree
-            sourceLayouts = source.layouts
-            targetLayouts = arriving.layouts
-        case let .noRoom(window, min, slot):
-            hyprLog(.notice, .tiling, "tiled drag across monitors: no room for \(window) "
-                    + "min=\(min) slot=\(slot)")
+            sourceLayouts = source
+            targetLayouts = arriving
+        case let .noRoom(window, slot):
+            hyprLog(.notice, .tiling, "tiled drag across monitors: no room for \(window.windowID) "
+                    + "min=\(minimumSize(window)) slot=\(slot.size)")
             return restore(snapshot, reason: .preflight(.noRoom), attempt: attempt)
         case .invalid:
             return restore(snapshot, reason: .preflight(.invalidTarget), attempt: attempt)
@@ -661,21 +645,20 @@ struct TiledDragTransaction {
         case let .sameTree(hit):
             let mode: TiledDragMode = swap
                 ? .swap(targetID: hit.windowID) : .insert(targetID: hit.windowID, edge: hit.edge)
-            guard case let .success(built) = sameTreeCandidate(snapshot, mode: mode),
-                  case let .fits(candidate) = fit(built, context: snapshot.context, logs: false) else {
+            guard case let .success(candidate) = sameTreeCandidate(snapshot, mode: mode) else {
                 return nil
             }
-            layouts = candidate.layout(in: snapshot.context.usableFrame, gap: snapshot.context.gap,
-                                       padding: snapshot.context.padding)
-            guard valid(layouts, context: snapshot.context, attempt: attempt) else { return nil }
+            layouts = adjustedLayouts(candidate, context: snapshot.context)
+            guard crowded(layouts) == nil,
+                  valid(layouts, context: snapshot.context, attempt: attempt) else { return nil }
         case let .otherMonitor(hit):
             guard let target,
                   case let .success(built) = crossCandidates(snapshot, into: target, hit: hit,
                                                              swap: swap),
                   case let .fitted(_, arriving) = crossLayouts(built, snapshot: snapshot,
-                                                               target: target, attempt: attempt,
-                                                               logs: false) else { return nil }
-            layouts = arriving.layouts
+                                                               target: target,
+                                                               attempt: attempt) else { return nil }
+            layouts = arriving
         }
         return layouts.first { $0.0.windowID == snapshot.draggedID }?.1
     }
@@ -748,44 +731,30 @@ struct TiledDragTransaction {
                                         moves: moves, placement: placement))
     }
 
-    /// one screen's judged tree and its layout
-    private struct Fitted {
-        let tree: BSPTree
-        let layouts: [(HyprWindow, CGRect)]
-    }
-
     private enum CrossLayouts {
-        case fitted(source: Fitted, target: Fitted)
-        /// `LayoutFit` refused one of the two trees: this window, its
-        /// floor, and its slot in the tree as built
-        case noRoom(CGWindowID, CGSize, CGSize)
+        case fitted(source: [(HyprWindow, CGRect)], target: [(HyprWindow, CGRect)])
+        /// a known minimum still overflows this slot after ratio adjustment
+        case noRoom(HyprWindow, CGRect)
         case invalid
     }
 
-    /// Both screens' trees for `built`, each judged by `LayoutFit` as any
-    /// drop is, the release screen first. Nothing is written until both fit.
+    /// Both screens' layouts for `built`, with the same known-minimum ratio
+    /// adjustment as any drop.
     private func crossLayouts(_ built: CrossCandidates, snapshot: TiledDragSnapshot,
-                              target: TiledDragCrossTarget, attempt: FrameSizingAttempt,
-                              logs: Bool = true) -> CrossLayouts {
-        var judged: [Fitted] = []
-        for (tree, context) in [(built.target, target.context), (built.source, snapshot.context)] {
-            switch fit(tree, context: context, logs: logs) {
-            case let .fits(fitted):
-                judged.append(Fitted(tree: fitted, layouts: fitted.layout(in: context.usableFrame,
-                                                                          gap: context.gap,
-                                                                          padding: context.padding)))
-            case let .noRoom(window, min, slot):
-                return .noRoom(window, min, slot)
-            }
+                              target: TiledDragCrossTarget,
+                              attempt: FrameSizingAttempt) -> CrossLayouts {
+        let sourceLayouts = adjustedLayouts(built.source, context: snapshot.context)
+        let targetLayouts = adjustedLayouts(built.target, context: target.context)
+        if case let (window, slot)? = crowded(sourceLayouts + targetLayouts) {
+            return .noRoom(window, slot)
         }
-        let (arriving, source) = (judged[0], judged[1])
-        guard valid(source.layouts, memberIDs: Set(source.tree.allWindows.map(\.windowID)),
+        guard valid(sourceLayouts, memberIDs: Set(built.source.allWindows.map(\.windowID)),
                     usableFrame: snapshot.context.usableFrame, gap: snapshot.context.gap,
                     attempt: attempt),
-              valid(arriving.layouts, memberIDs: Set(arriving.tree.allWindows.map(\.windowID)),
+              valid(targetLayouts, memberIDs: Set(built.target.allWindows.map(\.windowID)),
                     usableFrame: target.context.usableFrame, gap: target.context.gap,
                     attempt: attempt) else { return .invalid }
-        return .fitted(source: source, target: arriving)
+        return .fitted(source: sourceLayouts, target: targetLayouts)
     }
 
     private func isCurrent(_ snapshot: TiledDragSnapshot,
@@ -851,81 +820,38 @@ struct TiledDragTransaction {
                 restorationOverlaps: source.overlaps + arriving.overlaps)), cross)
     }
 
-    private enum Fit {
-        /// the tree to write: `tree` itself when it already holds, else a
-        /// copy with ratios moved or free axes flipped
-        case fits(BSPTree)
-        /// the window `LayoutFit` names, its floor, and its slot in `tree`
-        /// as built. zero sizes when there is no slot to name
-        case noRoom(CGWindowID, CGSize, CGSize)
-    }
-
-    /// `tree` judged by `LayoutFit` in `context` with the user policy, the
-    /// rule every user action shares: ratios first, then free axes. The
-    /// drag's own split is a user pin, so it never flips, and the user
-    /// policy never drops a window. Only evidence floors refuse; a seeded
-    /// one only steers a ratio that must move. `tree` is not changed. The
-    /// live preview asks on every pointer move, so it passes `logs: false`.
-    /// `turnsAxes: false` stops at step 1, ratios only, for a resize.
-    private func fit(_ tree: BSPTree, context: TiledDragContext, logs: Bool = true,
-                     turnsAxes: Bool = true) -> Fit {
-        let verdict = LayoutFit.judge(LayoutFit.Request(
-            tree: tree, rect: context.usableFrame, gap: context.gap, padding: context.padding,
-            policy: .user, floor: floor, maxDepth: context.maxDepth))
-        let slots = tree.layout(in: context.usableFrame, gap: context.gap, padding: context.padding)
-        let conflict: CGWindowID?
-        switch verdict {
-        case let .fits(fitted):
-            return .fits(fitted)
-        case let .reshaped(reshaped, how):
-            guard turnsAxes else {
-                // the window furthest over its slot as built
-                conflict = slots.max { overflow($0) < overflow($1) }?.0.windowID
-                break
+    /// `tree`'s layout in `context`, with split ratios moved for any known
+    /// minimum that would not fit its slot. Adjusts the candidate in place.
+    private func adjustedLayouts(_ tree: BSPTree,
+                                 context: TiledDragContext) -> [(HyprWindow, CGRect)] {
+        var layouts = tree.layout(in: context.usableFrame, gap: context.gap,
+                                  padding: context.padding)
+        let knownConflicts = layouts.compactMap { window, frame -> (HyprWindow, CGSize)? in
+            let minimum = minimumSize(window)
+            guard minimum.width > frame.width + TilingConfig.minSizeConflictSlackPx
+                    || minimum.height > frame.height + TilingConfig.minSizeConflictSlackPx else {
+                return nil
             }
-            if logs {
-                hyprLog(.notice, .tiling, "tiled drag: layout fit reshaped(\(how.rawValue)) "
-                        + "ws\(context.workspace) windows=\(tree.allWindows.map(\.windowID))")
-            }
-            return .fits(reshaped)
-        case let .refused(id):
-            conflict = id
-        case let .cannotFit(drop, _):
-            // unreachable: the user policy never drops, and a drag never
-            // floats a window. refuse if it ever comes
-            assertionFailure("tiled drag: the user policy returned cannotFit")
-            conflict = drop.first
+            return (window, minimum)
         }
-        // a refusal with no slot to name still refuses
-        guard let id = conflict, case let (window, slot)? = slots.first(where: { $0.0.windowID == id }) else {
-            return .noRoom(conflict ?? 0, .zero, .zero)
+        if !knownConflicts.isEmpty {
+            tree.adjustForMinSizes(knownConflicts, in: context.usableFrame,
+                                   gap: context.gap, padding: context.padding)
+            layouts = tree.layout(in: context.usableFrame, gap: context.gap,
+                                  padding: context.padding)
         }
-        return .noRoom(id, floor(window).size, slot.size)
+        return layouts
     }
 
-    /// how far `slot`'s window's floor overflows it, on its worse axis
-    private func overflow(_ slot: (HyprWindow, CGRect)) -> CGFloat {
-        let min = floor(slot.0).size
-        return Swift.max(min.width - slot.1.width, min.height - slot.1.height)
-    }
-
-    /// A resize the fit pulled all the way back: the user moved the dragged
-    /// window's edge, and the fitted tree puts it back on its pre-drag slot
-    /// within a point. A floor holds the split, so nothing would move.
-    private func resizeHeldAtAFloor(_ snapshot: TiledDragSnapshot, built: BSPTree,
-                                    fitted: BSPTree) -> Bool {
-        let context = snapshot.context
-        func slot(_ tree: BSPTree) -> CGRect? {
-            tree.layout(in: context.usableFrame, gap: context.gap, padding: context.padding)
-                .first { $0.0.windowID == snapshot.draggedID }?.1
+    /// The first window whose known minimum still overflows its slot after
+    /// ratio adjustment by more than a readback may overshoot. A drop that
+    /// has one is refused before any write, on either path.
+    private func crowded(_ layouts: [(HyprWindow, CGRect)]) -> (HyprWindow, CGRect)? {
+        layouts.first { window, frame in
+            let minimum = minimumSize(window)
+            return minimum.width > frame.width + TilingConfig.frameToleranceXPx
+                || minimum.height > frame.height + TilingConfig.frameToleranceXPx
         }
-        guard let before = slot(snapshot.originalTree), let asked = slot(built),
-              let given = slot(fitted) else { return false }
-        func same(_ a: CGRect, _ b: CGRect) -> Bool {
-            abs(a.minX - b.minX) < 1 && abs(a.minY - b.minY) < 1
-                && abs(a.maxX - b.maxX) < 1 && abs(a.maxY - b.maxY) < 1
-        }
-        return !same(asked, before) && same(given, before)
     }
 
     private func valid(_ layouts: [(HyprWindow, CGRect)], context: TiledDragContext,

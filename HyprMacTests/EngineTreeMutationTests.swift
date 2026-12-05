@@ -219,36 +219,17 @@ final class EngineCrossScreenSwapTests: XCTestCase {
         XCTAssertEqual(ids(engine, 2, right), [2])
     }
 
-    /// a seeded floor no longer refuses a swap, and an observed one buys
-    /// the press's one retest: the app keeping its width refuses that, and
-    /// both trees go back
     func testSwapAcrossScreensRefusesAMinimumTheOtherScreenCannotHold() {
-        var positions: [CGWindowID: CGPoint] = [:]
-        var sizes: [CGWindowID: CGSize] = [:]
-        var now: TimeInterval = 0
-        let engine = makeEngine(io: { _, generation in
-            FrameSizingIO(
-                setMessagingTimeout: { _, _ in .success },
-                // w1 never goes under 1000 wide
-                writeSize: { id, size, _ in
-                    sizes[id] = id == 1 ? CGSize(width: max(size.width, 1000), height: size.height) : size
-                    return .success
-                },
-                writePosition: { id, position, _ in positions[id] = position; return .success },
-                readPosition: { id, _ in (.success, positions[id] ?? .zero) },
-                readSize: { id, _ in (.success, sizes[id] ?? CGSize(width: 100, height: 100)) },
-                now: { now }, sleep: { now += $0 }, currentGeneration: generation)
-        })
+        let engine = makeEngine()
         let (w1, w2, w3) = (makeWindow(id: 1), makeWindow(id: 2), makeWindow(id: 3))
         engine.seedTree([w1], onWorkspace: 1, screen: left)
         engine.seedTree([w2, w3], onWorkspace: 2, screen: right)
         // wider than the whole right screen
         w1.observedMinSize = CGSize(width: 1000, height: 0)
-        w1.minSizeProvenance = .observed
+        w1.minSizeProvenance = .seeded
 
-        XCTAssertTrue(engine.canSwapWindows(w1, onWorkspace: 1, screen: left,
-                                            with: w2, onWorkspace: 2, screen: right),
-                      "an observed floor is retested, not refused up front")
+        XCTAssertFalse(engine.canSwapWindows(w1, onWorkspace: 1, screen: left,
+                                             with: w2, onWorkspace: 2, screen: right))
         XCTAssertFalse(engine.swapWindows(w1, onWorkspace: 1, screen: left,
                                           with: w2, onWorkspace: 2, screen: right))
         XCTAssertEqual(ids(engine, 1, left), [1])

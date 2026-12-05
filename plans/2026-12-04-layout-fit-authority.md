@@ -1362,8 +1362,41 @@ more than 5 pt, or tiles overlap or can't be placed.
 - **Publish points.** A tree that fits is published unchanged. Only a
   reshape or a `cannotFit` changes it. The collision pre-merge judge and
   its automatic-pin drop are gone; the merged tree is judged once.
-- **Kept.** The log-only additions, the user-action gates, MinSizeMemory
-  lowering, AdmissionRecovery centering and hand-off, and the
-  unnamed-display commit.
+- **Kept.** The automatic gate ("next first", then the ladder: reshape,
+  then drop), the parked follow-up and the re-ask for automatic passes,
+  attempt-owned fit drops (`passFitDrops`, `endAttemptDrops`,
+  `routeFitDrops`, `fitDroppedIDs`, `takeFitDrops`), the publish points
+  (`judgeForPublish`), MinSizeMemory lowering, AdmissionRecovery centering
+  and hand-off, the unnamed-display commit, and the log-only lines. The
+  user-action gates are gone (step I-2 below).
 - **Tests.** `NextParityTests` (20 scenarios) passes on 67cf0c6 and on
   this branch with the same expected strings.
+
+### Step I-2: user actions as next
+
+The branch's user-action changes (P3, P3b, P7) are reverted to 67cf0c6.
+Everyday behavior is next's except where windows truly can't fit, and
+that fix lives only in the automatic passes (892cde4).
+
+- **User actions keep next's pre-shape.** Toggle split, the keyboard
+  resize, swap and its undo, float→tile and the maximize fill pass
+  `keepsPreShape: true`. They never reach the ladder, the re-ask or the
+  parked follow-up. The debug line is now `layout attempt: … source=…
+  preShape=<true|false> gen=…`.
+- **Toggle split and resize write as next.** They start a generation,
+  change the tree and retile. Next's adjusted pass may settle a refusal.
+  When the outcome is not accepted, the snapshot comes back and the red
+  shake follows. There is no refuse-before-writing check and no
+  `.refusedBeforeWriting` outcome. A resize does not stop at a floor, and
+  a no-op resize starts a generation again, as in next.
+- **Swap, drag and moves are next's.** The swap preflight is
+  `layoutCanAccommodateKnownMinimums` again, so a seeded floor can refuse
+  a swap. `TiledDragTransaction.swift`, `WorkspaceOrchestrator.swift` and
+  `ActionDispatcher.swift` are next's files, with `dragMinimumSize` and
+  the 20 pt crowded check. Moves go through the automatic gate.
+  `retesting` only marks a retest's passes as `source=retest`.
+- **Removed.** `FitGate.policy`, `FitGate.retest`, `FitGate.preAction`,
+  `pressDrops`, `routePressDrops`, `admitByPress`, `Retest`, `pressing`,
+  `pressTrees`, `preActionTree`, the `fitPolicy` parameters and
+  `dragFitFloor`. `LayoutFit.Policy.user` stays, with no engine caller;
+  its tests pin steps 1 and 2 alone.

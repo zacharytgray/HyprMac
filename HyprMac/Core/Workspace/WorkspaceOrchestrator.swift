@@ -1053,21 +1053,6 @@ final class WorkspaceOrchestrator {
         case .parkForReveal:
             revalidation.park(focused.windowID, toWorkspace: number, screen: targetScreen,
                               sourceWorkspace: currentWorkspace, sourceScreen: screen)
-        case .admit where willTile && targetVisible:
-            // the move's own pass, with the user policy, before the source
-            // changes. a refusal shakes as the retest's does
-            guard revalidateVisibleDestination(focused, workspace: number, screen: targetScreen,
-                                               from: screen, retest: false) else {
-                hyprLog(.notice, .workspace, "moveToWorkspace(\(number)): destination refused"
-                        + " incoming=\(focused.windowID) — \(focused.windowID) stays on"
-                        + " ws\(currentWorkspace.map(String.init) ?? "none")")
-                NSSound.beep()
-                if let frame = focused.frame {
-                    focusBorder.flashError(around: frame, windowID: focused.windowID,
-                                           message: "Won't fit on workspace \(number)")
-                }
-                return
-            }
         case .admit, .refuse:
             break
         }
@@ -1158,9 +1143,7 @@ final class WorkspaceOrchestrator {
         })
     }
 
-    /// The one bypassed attempt for a destination that is on screen, or,
-    /// with `retest` off, the move's ordinary pass there under the user
-    /// policy (`admitByPress`).
+    /// The one bypassed attempt for a destination that is on screen.
     ///
     /// The window is laid out into the destination alongside its tenants
     /// before anything about the source is touched, so a refusal costs the
@@ -1177,8 +1160,7 @@ final class WorkspaceOrchestrator {
     ///
     /// - Returns: whether the screen accepted a layout holding `window`.
     private func revalidateVisibleDestination(_ window: HyprWindow, workspace: Int,
-                                              screen: NSScreen, from sourceScreen: NSScreen,
-                                              retest: Bool = true) -> Bool {
+                                              screen: NSScreen, from sourceScreen: NSScreen) -> Bool {
         let all = allWindows()
         stateCache.stampFloating(all)
         let assigned = workspaceManager.windowIDs(onWorkspace: workspace)
@@ -1193,12 +1175,9 @@ final class WorkspaceOrchestrator {
         incoming.isFloating = false
         windows.append(incoming)
 
-        let reach = displayManager.cgRect(for: sourceScreen)
-        let result = retest
-            ? tilingEngine.revalidateAdmission(windows, incoming: [window.windowID], onWorkspace: workspace,
-                                               screen: screen, restorationReach: reach, retest: .press)
-            : tilingEngine.admitByPress(windows, onWorkspace: workspace, screen: screen,
-                                        restorationReach: reach)
+        let result = tilingEngine.revalidateAdmission(
+            windows, incoming: [window.windowID], onWorkspace: workspace, screen: screen,
+            restorationReach: displayManager.cgRect(for: sourceScreen))
         guard result.publishedIDs.contains(window.windowID) else {
             incoming.isFloating = wasFloating
             return false
@@ -1580,7 +1559,6 @@ final class WorkspaceOrchestrator {
             attempted.formUnion(arriving)
             let layout: TilingEngine.AdmissionResult
             if case .revalidatable = outlooks[workspace] {
-                // a batch move is a restore's or a relaunch's: automatic
                 layout = tilingEngine.revalidateAdmission(windows, incoming: arriving, onWorkspace: workspace,
                                                           screen: screen, restorationReach: reach)
             } else {
