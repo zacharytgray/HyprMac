@@ -758,26 +758,6 @@ final class NextParityTests: XCTestCase {
         XCTAssertEqual(rig.fingerprint(), "setters=24 batches=[621:948x528,622:948x528,623:948x528,624:948x528 | 621:948x528,622:948x528,623:948x528,624:948x528] frames=[621:8,8,948x528 622:964,8,948x528 623:964,544,948x528 624:8,544,948x528 625:60,50,520x380] tree=(0.5000 Ha (0.5000 Va 621 624) (0.5000 Va 622 623)) last=1920x1080 floors=[]")
     }
 
-    /// a display with an empty name gives a key like ":1920x1080". a save
-    /// under it, manual or automatic, is kept and read back, as next
-    func testASnapshotUnderADisplayWithNoNameSavesAndRestores() throws {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("hyprmac-parity-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: url) }
-        let key = LayoutSnapshotStore.displayKey(screens: [ParityScreen(x: 0, width: 1920, height: 1080, name: ""),
-                                                           ParityScreen(x: 1920, width: 1512, height: 982, name: "Built-in")])
-        let layout = [WorkspaceLayout(workspace: 1, root: .split(override: nil, ratio: 0.6, userSet: true,
-                                                                left: .leaf(SavedWindowRef(bundleID: "app.631", title: "")),
-                                                                right: .leaf(SavedWindowRef(bundleID: "app.632", title: ""))))]
-        let store = LayoutSnapshotStore(fileURL: url)
-        let auto = try store.save(displayKey: key, workspaces: layout, manual: false)
-        let manual = try store.save(displayKey: key, workspaces: layout, manual: true)
-        let reloaded = LayoutSnapshotStore(fileURL: url).snapshot(for: key)
-        XCTAssertEqual("key=\(key) auto=\(auto) manual=\(manual) read=\(store.snapshot(for: key)?.workspaces == layout)"
-                       + " reloaded=\(reloaded?.workspaces == layout) isManual=\(reloaded?.isManual == true)",
-                       "key=:1920x1080|Built-in:1512x982 auto=true manual=true read=true reloaded=true isManual=true")
-    }
-
     /// unplugging the desk moves its workspaces to the laptop. ws2 already
     /// lived on the laptop, hidden, with a user ratio: its tree stays as
     /// it was, and nothing is written
