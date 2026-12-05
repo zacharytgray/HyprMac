@@ -840,6 +840,15 @@ commit body. L1b's result decides P8: cause confirmed, or "no repro", which mean
 
 ### P3: write gate + user policy
 
+- **Scope as built (coordinator decision after two reviews).** P3 covers toggle split and keyboard
+  resize only, plus the gate itself (`.refusedBeforeWriting`, root adoption, `lastLayoutRect`).
+  Swap, move, batch move and float→tile keep their shipped behavior, d224eb5's one visible retest
+  included. They move to P3b, after P6, because a retest whose rollback cannot restore needs P6's
+  no-fit outcome. Automatic callers, layout restore's moves among them, keep the leaf-only outlook
+  until P4. A refused toggle or resize writes nothing, skips the maximize follow-up, and starts no
+  new layout generation. A resize that cannot move the split at least 1 pt in the key's direction
+  shakes. The full first P3 diff is kept outside the repo for P3b.
+
 - **Goal:** the gate judges before writing. User actions that cannot fit are refused with zero
   writes and a shake. Swap folds in.
 - **Files:** `TE` (gate, `.refusedBeforeWriting`, `noteGeometry`, `failure(of:)`, extension, `swapFit`,
@@ -939,6 +948,10 @@ commit body. L1b's result decides P8: cause confirmed, or "no repro", which mean
 
 ### P6: the no-fit outcome
 
+- **Routing point for P3b.** A retest whose rollback is refused must reach this phase's no-fit
+  outcome. The point is `TilingEngine.finishRefusedAttempt`, the `case let .refused(invalidOriginalID):`
+  arm of `switch RollbackPlan.make(`, which returns `.degraded` with `outsideUsableFrame` today.
+
 - **Goal:** drops float in place through `AdmissionRecovery`. The parked dead end gets its
   follow-up. Remove the interim suffixes.
 - **Files:** `TE` (`AdmissionResult.droppedIDs`, drop bookkeeping, `finishRefusedAttempt` branch,
@@ -967,6 +980,27 @@ commit body. L1b's result decides P8: cause confirmed, or "no repro", which mean
   channel), "Known limitations". `docs/debugging.md`: the drop lines and how to read
   `cause=fitDrop`.
 - **Exit:** suite green. No interim suffix left (`grep "no drop channel yet"` is empty).
+
+### P3b: swap, move and float→tile (after P6)
+
+- **Goal (coordinator decision, provisional pending Zach).** Two tiers. Toggle and resize refuse
+  before writing (P3). Swap, move, batch move and float→tile keep d224eb5's one visible retest per
+  press, with learned floors set aside for the incoming or swapped windows and the destination's
+  tenants. A real refusal rolls back and shakes.
+- **Conditions.** A retest never writes a parked or hidden tenant on screen. A retest whose rollback
+  is refused goes to P6's no-fit outcome (reshape, then float the fewest), never a degraded overlap.
+  When a retest is accepted under a learned floor, log `learned floor was stale: …` and make sure the
+  floor is lowered, so the next press needs no retest.
+- **Findings carried from the P3 reviews.** The float→tile outlook and `forceInsertWindow` must place
+  the window the same way, with one visible slot per press. `lowerIfAccepted` lowers only more than
+  10 pt under a floor while `LayoutFit` accepts within 5 pt; align them. `wholeTreeRefusal` must
+  refuse on a failed insert or `.cannotFit`, label structural refusals, and read the incoming floor
+  without the bypass. Swap judges both sides before the glide and before any write. The move outlook
+  judges the tree the pass builds (the focused tile's split target, #79).
+- **Start from** the first P3 diff, kept at `~/Scratch/hyprmac-layout-fit/p3-full/`.
+- **Tests:** the visible retest that refuses (rollback, shake, no overlap); the parked-tenant case (no
+  tenant written on screen); a refused rollback reaching the no-fit outcome; an accepted retest
+  clearing the stale floor for the next press.
 
 ### P7: tiled drag on the shared rule
 

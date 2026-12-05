@@ -148,6 +148,43 @@ asks a window to shrink below what it takes stops at that width, with no
 shake. Background passes (discovery retiles, admissions, the recovery's
 retries, drift re-applies) never shake.
 
+**Toggle split and resize refuse before writing.** Floors the memory
+already knows are judged first. `togglesplit` and the keyboard resize ask
+`LayoutFit`, with the user policy, about the tree they would lay out:
+ratios first, then axes that are not user pins. That happens before the
+key starts a layout generation, so a refusal cancels nothing in flight.
+When no shape holds every known floor, the key is refused with
+`.refusedBeforeWriting(conflict:)`: no frame is written, no glide goes
+out, the key keeps its mark state, and the shake goes on the window
+furthest over its slot. A floor the memory does not know yet is still
+found by the readback, refused and rolled back as above.
+
+A keyboard resize into a known floor stops at the floor: the split moves
+as far as the floor allows, and nothing is written below it. The split
+never moves against the key, never flips its axis, and never silently
+stays put. When the solved split would flip, or move less than a point the
+way the key pressed (a floor holds it, a floor pushes it back, or the
+ratio clamp leaves less than a point), the resize is refused before
+writing. The shake goes on the window whose floor holds the split. That is
+a window on the side the press shrinks, over its slot on the pressed axis
+at the requested ratio. A floor on the other axis, or elsewhere in the
+tree, does not count. When no floor holds the split, the shake goes on the
+focused window.
+
+A resize press that moves nothing no longer starts a layout generation.
+It used to start one before the check, which superseded any pass already
+in flight. Now a refused press leaves that pass running.
+
+A maximized member is judged at its tile slot, not the full frame. The
+tree has to hold it when the maximize ends. A refused toggle or resize
+writes nothing to it either.
+
+Swap, move and float→tile are unchanged in this phase. They keep one
+visible retest per press, as since the explicit revalidation (see
+"Explicit revalidation"): when learned floors alone refuse, the press
+makes one real attempt with them set aside, and a real refusal rolls back
+and shakes.
+
 The keyboard swap follows the same rule after its readback, with its own
 text ("Not enough room to swap here") and a beep. A swap the fit check
 refuses before anything moves still shakes the focused window: the known
@@ -678,7 +715,25 @@ of eight windows is about 4.1 seconds: the capture, two seconds of passes,
 and one last rollback. Admission recovery's narrowing rounds for a key
 share one such cap between them, and stop narrowing once it is spent.
 
-A minimum the memory already knows (`observed` or `appHint` provenance)
+The write gate in `applyVerifiedLayoutAttempt` decides the first pass, by
+the caller's policy.
+
+**Toggle split and resize** pass the user policy. The in-place check comes
+first: when every window already stands on the plain layout within a
+point, the pass is accepted in place and the judge is skipped. That
+acceptance is one of the two ways a false floor comes down. Otherwise
+`LayoutFit` judges the tree. A fit that moved only ratios writes the
+solved ratios, and every path that accepts or keeps the first layouts
+copies them back. A fit that added or flipped a pin writes the solved
+tree, and every accept or keep path takes its root whole, marked as laid
+out in this rect (`lastLayoutRect`): a later pass on the same rect keeps
+the new automatic pins, and a turned rect still drops them. No fit is
+`.refusedBeforeWriting`. The key has already judged the same tree before
+starting its generation, so in practice the gate finds it fits.
+
+**Everything else** passes the automatic policy and keeps the pre-shape in
+this phase: swap, move, float→tile, restores and every background pass. A
+minimum the memory already knows (`observed` or `appHint` provenance)
 shapes the first pass: the candidate is adjusted for it before any frame is
 written, and its ratios are kept while the membership stays the same. The
 hint counts because it is what another window of the app just refused:
@@ -760,7 +815,11 @@ unsettled readback, a cleanup error after frames that read back fine, and a
 window that stops hundreds of points short of its slot all keep the prior
 tree. A layout with no targets publishes, because that is how a workspace
 that lost its last window empties its tree; an empty target set is never
-treated as evidence that writes completed.
+treated as evidence that writes completed. A key the gate refused before
+writing is never an empty accepted: it has its own outcome,
+`.refusedBeforeWriting`, which publishes nothing, leaves the key's mark as
+it was, and skips the maximize follow-up, since nothing on screen
+changed.
 
 Any residual overlap reads as broken tiling. When two tiled windows overlap,
 the window server draws the lower window's drop shadow across the upper one,

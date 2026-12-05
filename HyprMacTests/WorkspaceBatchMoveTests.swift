@@ -177,6 +177,31 @@ final class WorkspaceBatchMoveTests: XCTestCase {
         rig.assertNoHalfMoves()
     }
 
+    /// a layout restore moves windows through this batch path. until P4 its
+    /// outlook stays leaf-only, never the user policy: tenants with a user
+    /// pin and stale learned floors still take the arrival, as before
+    func testARestoreMoveOntoTenantsWithLearnedFloorsStillLands() throws {
+        let rig = BatchMoveRig()
+        let visible = rig.visible(on: 0)
+        let hidden = rig.hidden(on: 0)
+        let tenants = rig.fill(visible, [1001, 1002])
+        rig.fill(hidden, [2001])
+        let root = try XCTUnwrap(rig.engine.existingTree(forWorkspace: visible, screen: rig.screens[0])?.root)
+        root.splitOverride = .horizontal
+        root.splitOverrideIsAutomatic = false
+        for (window, floor) in zip(tenants, [CGSize(width: 1350, height: 1100), CGSize(width: 900, height: 600)]) {
+            window.observedMinSize = floor
+            window.minSizeProvenance = .observed
+        }
+        rig.engine.primeMinimumSizes(tenants)
+
+        let result = rig.orchestrator.moveWindows([(rig.window(2001), visible)])
+
+        XCTAssertEqual(result.moved, [2001: visible])
+        XCTAssertEqual(rig.treeIDs(visible), [1001, 1002, 2001])
+        rig.assertNoHalfMoves()
+    }
+
     /// the destination holds a member whose app did not answer the walk
     /// the move runs over. the engine owns the hold, so the move's pass
     /// keeps that member's leaf and writes it nothing, as the retile does

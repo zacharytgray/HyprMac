@@ -88,6 +88,113 @@ final class TilingEngineVerifiedLayoutTests: XCTestCase {
         XCTAssertEqual(entry?.size.width, 1064)
     }
 
+    // MARK: - the fit gate, user policy
+
+    /// two windows side by side in 1000x600 whose floors hold in no shape:
+    /// side by side too wide, stacked too tall
+    private func gateFixture(floors: [CGWindowID: CGSize], standing: Bool = false)
+        -> (engine: TilingEngine, tree: BSPTree, rect: CGRect, frames: () -> [CGWindowID: CGRect],
+            writes: () -> Int) {
+        let windows = [makeWindow(id: 71), makeWindow(id: 72)]
+        let tree = BSPTree()
+        for window in windows { XCTAssertTrue(tree.insert(window, maxDepth: 2)) }
+        let rect = CGRect(x: 0, y: 0, width: 1000, height: 600)
+        let plain = tree.layout(in: rect, gap: TilingConfig.defaultGap, padding: TilingConfig.defaultOuterPadding)
+        var frames = Dictionary(uniqueKeysWithValues: plain.map { window, frame in
+            (window.windowID, standing ? frame : CGRect(x: frame.minX + 40, y: frame.minY + 40,
+                                                        width: 300, height: 300))
+        })
+        var writes = 0
+        var now: TimeInterval = 0
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [] }),
+                                  frameSizingIOFactory: { _, generation in
+            FrameSizingIO(
+                setMessagingTimeout: { _, _ in .success },
+                writeSize: { id, size, _ in writes += 1; frames[id]?.size = size; return .success },
+                writePosition: { id, position, _ in writes += 1; frames[id]?.origin = position; return .success },
+                readPosition: { id, _ in (.success, frames[id]?.origin) },
+                readSize: { id, _ in (.success, frames[id]?.size) },
+                now: { now }, sleep: { now += $0 },
+                currentGeneration: generation)
+        })
+        for window in windows {
+            guard let floor = floors[window.windowID] else { continue }
+            window.observedMinSize = floor
+            window.minSizeProvenance = .observed
+        }
+        engine.primeMinimumSizes(windows)
+        return (engine, tree, rect, { frames }, { writes })
+    }
+
+    func testRefusedBeforeWritingAnnouncesNoGlide() {
+        let f = gateFixture(floors: [71: CGSize(width: 600, height: 400), 72: CGSize(width: 600, height: 400)])
+        var glides = 0
+        f.engine.onTeleportWillWrite = { _ in glides += 1 }
+        let before = f.frames()
+
+        let outcome = f.engine.applyVerifiedLayout(f.tree, in: f.rect, generation: f.engine.beginLayoutGeneration(),
+                                                   fitPolicy: .user, fitSource: "toggleSplit")
+
+        guard case .refusedBeforeWriting = outcome else { return XCTFail("expected a refusal, got \(outcome)") }
+        XCTAssertEqual(glides, 0)
+        XCTAssertEqual(f.writes(), 0)
+        XCTAssertEqual(f.frames(), before)
+    }
+
+    func testPreWriteRefusalIsNeverAnEmptyAccepted() {
+        let f = gateFixture(floors: [71: CGSize(width: 600, height: 400), 72: CGSize(width: 600, height: 400)])
+
+        let outcome = f.engine.applyVerifiedLayout(f.tree, in: f.rect, generation: f.engine.beginLayoutGeneration(),
+                                                   fitPolicy: .user, fitSource: "toggleSplit")
+
+        if case .accepted = outcome { return XCTFail("a refusal must never read as accepted") }
+        XCTAssertNotNil(TilingEngine.failure(of: outcome))
+        XCTAssertTrue(outcome.progress.candidate.targetIDs.isEmpty)
+        XCTAssertEqual(outcome.actualFrames, [:])
+    }
+
+    /// the background passes keep the old pre-shape in this phase: the same
+    /// tree is written and refused, never refused before writing
+    func testTheAutomaticPolicyStillWritesInThisPhase() {
+        let f = gateFixture(floors: [71: CGSize(width: 600, height: 400), 72: CGSize(width: 600, height: 400)])
+
+        let outcome = f.engine.applyVerifiedLayout(f.tree, in: f.rect, generation: f.engine.beginLayoutGeneration())
+
+        if case .refusedBeforeWriting = outcome { return XCTFail("only a user action is refused before writing") }
+        XCTAssertGreaterThan(f.writes(), 0)
+    }
+
+    /// the windows already stand on the plain layout, and a floor the
+    /// memory holds says one of them cannot. the in-place acceptance comes
+    /// before the judge, so nothing is written and the false floor comes down
+    func testInPlaceAcceptanceStillLowersAFalseFloor() {
+        let f = gateFixture(floors: [72: CGSize(width: 700, height: 0)], standing: true)
+        let standingWidth = f.frames()[72]?.width ?? 0
+        XCTAssertLessThan(standingWidth, 700 - 10, "precondition: the floor is above what 72 stands at")
+
+        let outcome = f.engine.applyVerifiedLayout(f.tree, in: f.rect, generation: f.engine.beginLayoutGeneration(),
+                                                   fitPolicy: .user, fitSource: "toggleSplit")
+
+        guard case .accepted = outcome else { return XCTFail("expected the in-place acceptance, got \(outcome)") }
+        XCTAssertEqual(f.writes(), 0)
+        XCTAssertEqual(f.engine.knownMinimumSizes[72]?.size.width ?? 0, standingWidth, accuracy: 1,
+                       "the floor came down to what 72 took")
+    }
+
+    /// a user action LayoutFit can fit only by moving a ratio writes the
+    /// solved ratio and keeps it
+    func testAUserActionWritesTheSolvedRatioAndKeepsIt() {
+        let f = gateFixture(floors: [72: CGSize(width: 700, height: 0)])
+
+        let outcome = f.engine.applyVerifiedLayout(f.tree, in: f.rect, generation: f.engine.beginLayoutGeneration(),
+                                                   fitPolicy: .user, fitSource: "resize")
+
+        guard case .accepted = outcome else { return XCTFail("expected the solved layout to land, got \(outcome)") }
+        XCTAssertGreaterThanOrEqual(f.frames()[72]?.width ?? 0, 700 - 0.5)
+        XCTAssertLessThan(f.tree.root.splitRatio, 0.5, "the tree took the ratio that was written")
+        XCTAssertNil(f.tree.root.splitOverride)
+    }
+
     func testTimeoutShapedReadFailureRecoversExactLayoutAfterVerifiedRollback() {
         let fixture = timeoutRecoveryFixture(mode: .readTimeout)
 

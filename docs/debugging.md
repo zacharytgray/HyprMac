@@ -581,6 +581,47 @@ logs none of them.
 
 Window ids only; no titles.
 
+### The `layout fit:` lines
+
+Toggle split and the keyboard resize judge their tree with `LayoutFit`
+before any write. They log under `category: tiling`:
+
+```
+layout fit: ws=<n> key=sid<screenID> source=<toggleSplit|resize> verdict=fits ratios=<kept|moved> took=<µs>µs
+layout fit: ws=<n> key=sid<screenID> source=<toggleSplit|resize> verdict=reshaped(<flippedAxes|droppedUserPins|rebuilt>) floors=[<id>:<w>x<h>/<observed|appHint>, …]
+layout fit: ws=<n> key=sid<screenID> source=<toggleSplit|resize> verdict=refused conflict=<id> floor=<w>x<h> slot=<w>x<h>
+```
+
+The `fits` line is `.debug`, so it shows only in the file log or a live
+stream. The other two are `.notice`. `ratios=moved` means the judge kept
+the shape but slid a split so a floor fits. `took` is how long the judge
+ran.
+
+A press logs at most one line. Its check before the layout logs only a
+refusal. A press that goes ahead gets its line from the write gate, and
+none at all when the gate accepts in place: every window already stood on
+its plain layout, so the judge was skipped.
+
+`verdict=refused` means nothing was written. The key returns
+`refusedBeforeWriting`, no glide goes out, no layout generation starts,
+the key keeps its mark, and the red shake lands on `conflict`. A resize
+whose split would flip, or move under a point the way the key pressed,
+logs instead:
+
+```
+layout fit: ws=<n> key=sid<screenID> source=resize verdict=refused conflict=<id> — the split would flip or move under a point the way the key pressed
+```
+
+`conflict` is the window whose floor holds the split: on the side the
+press shrinks, over its slot on the pressed axis, at the requested ratio.
+When no floor holds it, as when the ratio clamp left the press under a
+point, `conflict` is the focused window.
+
+Only these two keys log `layout fit:` lines in this phase. Swap, move,
+float→tile, restores and background passes keep their own lines and do
+not go through the judge yet. A maximized member is judged at its tile
+slot, not the full frame.
+
 ### Declared size limits from WindowServer
 
 AppKit tells WindowServer each window's min, max and preferred frame size.

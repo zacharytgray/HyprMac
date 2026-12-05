@@ -188,7 +188,7 @@ live for the entire app lifetime. The process-wide singletons are
 | `RollbackPlan` | Which windows a refused layout's rollback puts back. |
 | `CrossScreenWriteOrder` | Whether a window crossing screens is sized before it moves, or moved first. |
 | `NewcomerRefusal` | Which newcomers an admission retry leaves out. |
-| `LayoutFit` | Whether a tree fits its rect on the windows' known floors, and a change that makes it fit. Pure. Nothing calls it yet (see "Tiling"). |
+| `LayoutFit` | Whether a tree fits its rect on the windows' known floors, and a change that makes it fit. Pure. Toggle split and the keyboard resize run it (see "Tiling"). |
 | `GeometryLedger` | The unverified and vacated marks on each tree's key. |
 | `ParkAttempt` | Parks windows by position and checks they stay hidden. |
 | `TiledDragTransaction` | Builds isolated insertion, swap, or resize candidates, within one tree or across two monitors' trees, and verifies frames before commit. |
@@ -1026,10 +1026,19 @@ Layout runs in verified passes (`TilingEngine.applyVerifiedLayout`, through
 It is pure: no AX, no engine state, and it never changes the tree it is
 given. Its one log line is a `.fault` when a tree it would return breaks a
 floor (see "Tolerance"). Its rebuild step calls smart insert with `logging: false`,
-so that stays silent too. Nothing calls it yet. The plan in
-`plans/2026-12-04-layout-fit-authority.md` wires it into the write gate and
-the places that publish a tree without writing, where it replaces the
-pre-shape, `layoutCanAccommodateKnownMinimums` and topology recovery.
+so that stays silent too. The engine logs the `layout fit:` lines around
+it (`docs/debugging.md`).
+
+Toggle split and the keyboard resize call it, with the user policy, before
+they start a layout generation, and the write gate in
+`applyVerifiedLayoutAttempt` calls it again for them. A tree it cannot fit
+is refused before any write with `.refusedBeforeWriting(conflict:)`.
+Everything else passes the automatic policy and keeps the old pre-shape
+and `layoutCanAccommodateKnownMinimums` for now, so the hot path for swap,
+move, float→tile, restores and background passes is unchanged. The plan
+in `plans/2026-12-04-layout-fit-authority.md` moves them over in later
+phases, along with the places that publish a tree without writing and
+topology recovery.
 
 - **Floors.** Only evidence floors (`observed`, `appHint`) decide whether a
   tree fits, and only they choose axes, pins, the rebuild order and the
