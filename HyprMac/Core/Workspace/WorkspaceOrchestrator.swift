@@ -946,12 +946,6 @@ final class WorkspaceOrchestrator {
     /// hides the source (same monitor) or retiles it (other monitor) in its
     /// one pass, and focuses the moved window. A refused move never switches.
     func moveToWorkspace(_ number: Int, follow: Bool = false) {
-        // every pass a move runs keeps today's layout rules until the move
-        // gets its own fit gate
-        tilingEngine.keepingPreShape { performMoveToWorkspace(number, follow: follow) }
-    }
-
-    private func performMoveToWorkspace(_ number: Int, follow: Bool) {
         // a hand-edited keybind can name any number. 0 is the scratchpad's
         // internal id and nothing past 10 exists, so neither is a destination.
         guard Constants.workspaceRange.contains(number) else {
@@ -1059,6 +1053,21 @@ final class WorkspaceOrchestrator {
         case .parkForReveal:
             revalidation.park(focused.windowID, toWorkspace: number, screen: targetScreen,
                               sourceWorkspace: currentWorkspace, sourceScreen: screen)
+        case .admit where willTile && targetVisible:
+            // the move's own pass, with the user policy, before the source
+            // changes. a refusal shakes as the retest's does
+            guard revalidateVisibleDestination(focused, workspace: number, screen: targetScreen,
+                                               from: screen, retest: false) else {
+                hyprLog(.notice, .workspace, "moveToWorkspace(\(number)): destination refused"
+                        + " incoming=\(focused.windowID) — \(focused.windowID) stays on"
+                        + " ws\(currentWorkspace.map(String.init) ?? "none")")
+                NSSound.beep()
+                if let frame = focused.frame {
+                    focusBorder.flashError(around: frame, windowID: focused.windowID,
+                                           message: "Won't fit on workspace \(number)")
+                }
+                return
+            }
         case .admit, .refuse:
             break
         }
@@ -1149,7 +1158,9 @@ final class WorkspaceOrchestrator {
         })
     }
 
-    /// The one bypassed attempt for a destination that is on screen.
+    /// The one bypassed attempt for a destination that is on screen, or,
+    /// with `retest` off, the move's ordinary pass there under the user
+    /// policy (`admitByPress`).
     ///
     /// The window is laid out into the destination alongside its tenants
     /// before anything about the source is touched, so a refusal costs the
@@ -1166,7 +1177,8 @@ final class WorkspaceOrchestrator {
     ///
     /// - Returns: whether the screen accepted a layout holding `window`.
     private func revalidateVisibleDestination(_ window: HyprWindow, workspace: Int,
-                                              screen: NSScreen, from sourceScreen: NSScreen) -> Bool {
+                                              screen: NSScreen, from sourceScreen: NSScreen,
+                                              retest: Bool = true) -> Bool {
         let all = allWindows()
         stateCache.stampFloating(all)
         let assigned = workspaceManager.windowIDs(onWorkspace: workspace)
@@ -1181,9 +1193,12 @@ final class WorkspaceOrchestrator {
         incoming.isFloating = false
         windows.append(incoming)
 
-        let result = tilingEngine.revalidateAdmission(
-            windows, incoming: [window.windowID], onWorkspace: workspace, screen: screen,
-            restorationReach: displayManager.cgRect(for: sourceScreen))
+        let reach = displayManager.cgRect(for: sourceScreen)
+        let result = retest
+            ? tilingEngine.revalidateAdmission(windows, incoming: [window.windowID], onWorkspace: workspace,
+                                               screen: screen, restorationReach: reach, retest: .press)
+            : tilingEngine.admitByPress(windows, onWorkspace: workspace, screen: screen,
+                                        restorationReach: reach)
         guard result.publishedIDs.contains(window.windowID) else {
             incoming.isFloating = wasFloating
             return false
@@ -1385,11 +1400,6 @@ final class WorkspaceOrchestrator {
     /// per-window focus, warp, beep, or flash.
     @discardableResult
     func moveWindows(_ moves: [(window: HyprWindow, workspace: Int)]) -> BatchMoveResult {
-        // same as a single move: today's layout rules for every pass
-        tilingEngine.keepingPreShape { performMoveWindows(moves) }
-    }
-
-    private func performMoveWindows(_ moves: [(window: HyprWindow, workspace: Int)]) -> BatchMoveResult {
         var result = BatchMoveResult()
         guard !moves.isEmpty else { return result }
         suppressions.suppress(.workspaceTransition, for: SuppressionDelay.transition)
@@ -1570,6 +1580,7 @@ final class WorkspaceOrchestrator {
             attempted.formUnion(arriving)
             let layout: TilingEngine.AdmissionResult
             if case .revalidatable = outlooks[workspace] {
+                // a batch move is a restore's or a relaunch's: automatic
                 layout = tilingEngine.revalidateAdmission(windows, incoming: arriving, onWorkspace: workspace,
                                                           screen: screen, restorationReach: reach)
             } else {

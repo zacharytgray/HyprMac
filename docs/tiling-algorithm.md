@@ -198,17 +198,67 @@ A maximized member is judged at its tile slot, not the full frame. The
 tree has to hold it when the maximize ends. A refused toggle or resize
 writes nothing to it either.
 
-Swap, move and float→tile are unchanged in this phase. They keep one
-visible retest per press, as since the explicit revalidation (see
-"Explicit revalidation"): when learned floors alone refuse, the press
-makes one real attempt with them set aside, and a real refusal rolls back
-and shakes.
+**Two tiers.** Toggle split and resize are the first tier: they refuse
+before writing, as above. Swap, move and float→tile are the second. Each
+press of those gets one visible retest when learned floors alone are in
+the way (see "Explicit revalidation"):
+
+- The press is judged with `LayoutFit` and the user policy first, as the
+  gate will judge it. A ratio or a turned automatic axis that makes it fit
+  comes first; a user pin never turns.
+- When only learned floors (`observed` or `appHint`) refuse, the press
+  makes one real attempt with those floors set aside. They are set aside
+  for the windows the press moves and for the destination's tenants.
+- The attempt is one try, as at d224eb5: the candidate, the adjusted pass
+  when the readback asks for one, and the rollback when it is refused. A
+  real refusal rolls back and shakes. An accepted one lowers each floor it
+  disproved, so the next press needs no retest (`learned floor was stale:`).
+- A press never writes a tenant of a visible key that stands parked or
+  off screen (more than the rollback's slack past the display) to test
+  it. Such a press is refused before writing. A move onto a hidden
+  workspace is different: its retest waits for the reveal, which writes
+  those tenants anyway.
+- A user action that can't fit puts back what was there before the press
+  and shakes. When the floors in the way are known, it is refused before
+  anything is written. When nobody knew them yet, the press writes once
+  before it can know, and the refusal rolls back. If that rollback is
+  refused too, because an incumbent stood parked or off screen, the
+  parked follow-up writes the tree as it was before the press, with the
+  user's own pins and ratios, within the same `PassBudget`. The press
+  still reports a refusal and shakes. It is never accepted on another
+  shape, and no user pin flips.
+- Only when even that tree cannot be placed does the no-fit outcome run.
+  That is rare. The press shakes, the key stays unverified, and the
+  windows stand where the last write left them until the next retile. A
+  swap, a float→tile or a move also leaves the fewest overlapping tiles
+  out, to float in place. Those drops belong to the action: they leave the trees
+  only after the action has put its trees back, then float in place
+  through the admission recovery. They never carry into a later pass.
+- **A move onto a visible workspace is a user action too.** Its
+  destination pass runs first, with the user policy, before the source
+  changes (`admitByPress`). A mover that can't fit there is refused: the
+  destination tree goes back, the mover stays on its source, and it
+  shakes. The source retile after a move stays automatic, because taking
+  a leaf out only grows its sibling.
+- **The policy is the attempt's.** A pass starts with one policy and
+  keeps it through every follow-up: the adjusted pass, the re-ask, the
+  parked follow-up, the timeout retry, the end of a maximize, a swap's
+  undo (across screens too) and the pass that writes the tree from
+  before the press. Each attempt logs one debug line naming its policy
+  (`layout attempt: … policy=user`). The gate sets `FitGate.policy` once, and each follow-up reads it
+  from the attempt. None picks its own, so a user pass never turns
+  automatic partway.
+
+The batch move is not a press. Its callers, a layout restore and a
+relaunch, are automatic. Its outlook stays the leaf-only check, and the
+restore's own judge shapes the rebuilt tree (`judgeForPublish`).
 
 The keyboard swap follows the same rule after its readback, with its own
 text ("Not enough room to swap here") and a beep. A swap the fit check
-refuses before anything moves still shakes the focused window: the known
-minima rule out the swap as a whole and name no window. A move to a
-workspace has its own red shake and is unchanged.
+refuses before anything moves shakes the focused window. A swap whose two
+sides are judged again before the glide, and refused there, shakes the
+window that cannot fit, with nothing glided or written. A move to a
+workspace has its own red shake.
 
 With no tile beyond the focused one on its own screen, the keyboard swap
 continues past the monitor edge (#105): it swaps with the nearest tile on
@@ -435,8 +485,9 @@ write:
 A tree with no incumbents, such as startup into an empty key, takes the
 whole ladder.
 
-A move, a batch move and a revalidation retest skip the gate for now. They
-keep the old pre-shape (see Two-pass layout).
+A move, a batch move and a revalidation retest go through the gate like
+any pass. A retest's own pass is judged with the floors it sets aside read
+as zero (see "Explicit revalidation").
 
 If no leaf fits — every leaf is at the depth limit, or known minimums rule
 out each pair — the pass logs `no fitting tile slot: wid=<id> ws<N> — staying
@@ -454,6 +505,15 @@ on its own gets a narrower version in its admission retry: another pass when a
 refusal taught a new minimum and the fit check then finds a slot (see
 [Admission recovery](#admission-recovery)). A refusal that taught nothing
 still ends in the float.
+
+Float→tile places the window the way its outlook judged it: smart insert
+with the focused tile split first, the same as `admissionOutlook` and the
+move's pass. Each slot's pass is judged with the user policy
+(`source=floatToTile`). A slot whose whole tree cannot fit is refused before
+writing (`force insert refused before writing:`), and the next slot costs
+nothing to try. The press's retest, with learned floors set aside, writes
+one slot only. When the screen refuses it, the toggle stops there and
+shakes, and never retests a slot after a visible write.
 
 ## Max depth
 
@@ -852,13 +912,12 @@ Before the judge runs, automatic pins chosen for a rect of the other
 orientation are dropped on a copy (`dropAutomaticSplitOverrides(ifTurnedTo:)`),
 so the judge sees the tree that will be laid out.
 
-Swap, a forced insert (float→tile), the sole-window transfer and a
-maximize's full-frame write keep the pre-shape (`keepsPreShape`). So does
-every pass a move, a batch move or a revalidation retest runs:
-`WorkspaceOrchestrator.moveToWorkspace` and `moveWindows`, and
-`TilingEngine.revalidateAdmission`, run inside `keepingPreShape`. Their
-passes get no judge, no newcomer drop before writing and no re-ask, so
-they behave as they did before the gate. In the
+The sole-window transfer and a maximize's full-frame write keep the
+pre-shape (`keepsPreShape`): one window, nothing to judge. So do a
+scratchpad, the maximize's end and a removal when the verdict would drop
+an incumbent they may not drop. Swap, float→tile, moves and revalidation
+retests are judged. `TilingEngine.keepingPreShape` is left as a test seam
+only; no production pass runs inside it. In the
 pre-shape, a minimum the memory already knows (`observed` or `appHint`
 provenance) shapes the first pass: the candidate is adjusted for it before
 any frame is written, and its ratios are kept while the membership stays
@@ -906,8 +965,11 @@ first. By now the refusals have taught their floors. When the verdict
 fits or reshapes, and its layout differs from every layout this attempt
 has written (the candidate and the adjusted pass), one later pass writes
 it within the same `PassBudget` (`layout fit re-ask accepted`). There is
-no re-ask under a revalidation bypass: it hides every floor, so the judge
-would only repeat the refused candidate. An accepted re-ask takes its tree whole.
+no re-ask for a press's retest: it is the user policy's one attempt, and
+under its bypass the judge would only repeat the refused candidate. A
+retest whose rollback is refused, because an original was parked, still
+goes to the parked follow-up with the bypass lifted, under its own
+policy (see "Parked originals"). An accepted re-ask takes its tree whole.
 A refused one goes to the rollback, and so does a pass the re-ask cannot
 help: the same layout again, a `refused`, or a `cannotFit` that drops only
 newcomers (logged `— newcomers only: the rollback strands them`). The
@@ -928,8 +990,8 @@ Failed first tiles do not create a live tree; failed scratchpad migrations keep
 the source tree. The engine checks captured
 original frames against the usable screen before writing them back. Parked
 workspace frames are not valid restoration targets for a visible workspace;
-the result remains degraded without moving windows back offscreen. For an
-automatic pass that may drop, the parked follow-up runs first (see
+the result remains degraded without moving windows back offscreen. For a
+pass that is not a sole-window move, the parked follow-up runs first (see
 [Restoration correspondence is not tiled validity](#restoration-correspondence-is-not-tiled-validity)). An
 original is a restoration target when it lies within the restoration rect
 by the same one-point slack the rollback's own validation grants its
@@ -999,31 +1061,48 @@ Restored originals are never published as a tiled layout — the publication
 gate only accepts a candidate — so a verified rollback onto overlapping
 frames says the windows are back where they were, and nothing more.
 
-**Parked originals.** A refused pass whose originals are parked has no
-rollback: the frames it wrote stay on screen. For the automatic policy
-the pass then runs the parked follow-up (`parkedFollowUp`), the one
-routing point for this case:
+**Parked originals.** A refused pass whose originals are parked, or
+more than the slack off screen, has no rollback: the frames it wrote stay
+on screen. The pass then runs the parked follow-up (`parkedFollowUp`),
+the one routing point for this case. It judges with the attempt's own
+policy and with no bypass:
 
-1. It asks `LayoutFit` once more with the floors the refusals taught
-   (`source=parkedFollowUp`). When the layout differs from every layout
-   the attempt wrote and the `PassBudget` has room, one later pass writes
-   it. Accepted, the tree takes it (`layout fit parked follow-up
-   accepted`).
-2. Otherwise, when tiles on screen overlap, `LayoutFit.chooseDrops`
-   picks the fewest to leave out among them. Up to 8 tiles
-   (`exactDropLimit`) it tries every set: the smallest wins, then the
-   one with the fewest protected windows, then the fewest unprotected
-   incumbents. Past 8 it is greedy, and may leave out one more than it
-   needs: newcomers first, then unprotected incumbents, then the window
-   with the most overlaps. One
-   notice line names them (`source=parkedFollowUp verdict=cannotFit … —
-   the originals are parked and these tiles overlap`). They leave the
-   live tree and float in place through the admission recovery.
-3. The outcome stays degraded, so nothing is published as verified.
+1. **Automatic.** It asks `LayoutFit` once more with the floors the
+   refusals taught (`source=parkedFollowUp`). When the layout differs from
+   every layout the attempt wrote and the `PassBudget` has room, one later
+   pass writes it. Accepted, the tree takes it (`layout fit parked
+   follow-up accepted`).
+2. **User.** A toggle, a resize, a swap, a float→tile or a press's retest
+   gets no re-ask. It writes the tree as it was before the press
+   (`FitGate.preAction`), once, within the `PassBudget`. A member that was
+   not in that tree (a swapped-in or inserted window) goes back to its
+   original when a rollback would reach it. Accepted or not, the outcome
+   is a refusal: the caller puts its tree back and shakes (`layout fit
+   parked follow-up: … — the tree from before the press is back;
+   refused`).
+3. Otherwise, for a pass that may drop, when tiles on screen overlap,
+   `LayoutFit.chooseDrops` picks the fewest to leave out among them. Up
+   to 8 tiles (`exactDropLimit`) it tries every set: the smallest wins,
+   then the one with the fewest protected windows, then the fewest
+   unprotected incumbents. Past 8 it is greedy, and may leave out one more
+   than it needs: newcomers first, then unprotected incumbents, then the
+   window with the most overlaps. One notice line names them
+   (`source=parkedFollowUp verdict=cannotFit … — the originals are parked
+   and these tiles overlap`). The attempt owns them. When it ends, on any
+   exit, `endAttemptDrops` takes them out of the live tree (`dropForFit`)
+   and hands them to the admission recovery, which floats them in place,
+   centered when off screen. A user action holds them until it has put
+   its trees back, then routes them the same way. Newcomers among them
+   go back to their caller as refused instead. A drop set still filled
+   when the next attempt starts is a bug: it logs a fault and clears.
+4. The outcome stays degraded, so nothing is published as verified.
 
-A pass that keeps the pre-shape (a move, a batch move, a retest, swap,
-float→tile) and the user policy skip the follow-up and stay degraded as
-before.
+The sole-window move and the maximize's own write keep the pre-shape and
+skip the follow-up. A pass that may not drop (a toggle, a resize, a
+scratchpad, the end of a maximize, the retile after a removal) skips
+step 3. Those two, and a follow-up write that is refused or finds no
+budget, can still end degraded with tiles overlapping until the next
+retile.
 
 ### Unverified geometry
 
@@ -1446,7 +1525,7 @@ merging with it, so the axis a readback did not refuse goes back to unknown
 instead of inheriting a guess under an `observed` label. An `appHint` is
 another window's refusal, so its axis the readback did not refuse is kept,
 carried, unless the window just took a size at least
-`lowerMinSizeAcceptedDeltaPx` below it there. Dropping it reopened the
+`lowerMinSizeAcceptedDeltaPx` (10 pt) below it there. Dropping it reopened the
 admission trap: Dia's next window refused the height, forgot the hinted 500 width, and
 was split the other way into a width it refused too. A carried axis counts in
 every fit check, and the window's own refusal on that axis replaces it, but it
@@ -1485,9 +1564,9 @@ past it:
 - **It rises** on a window's `observed` refusal, per axis, and only on real
   readback evidence — a hint never feeds a hint, so it cannot ratchet itself
   upward window after window.
-- **It falls** when any window of that app accepts a size below it, by the
-  same `lowerMinSizeAcceptedDeltaPx` margin the per-window bound uses, per
-  axis and only down. The window's own entry does not matter: one with an
+- **It falls** when any window of that app accepts a size below it, by
+  more than the same `minSizeConflictSlackPx` (5 pt) the per-window bound
+  uses, per axis and only down. The window's own entry does not matter: one with an
   `observed`, `appHint` or `seeded` entry lowers it, and so does one with
   no entry at all. Zed's main window had no entry, took 659 pt, and the
   hint used to stay at the 829 an earlier window refused. Only an accepted
@@ -1526,11 +1605,13 @@ Hysteresis on both ends:
   size, on the affected axis only. Sentinels above
   `usableMinSizeMaxPx` (10 000 px) are rejected — apps occasionally
   report `INT_MAX` when AX cannot resolve.
-- **Lower (relax the floor):** the 10 px
-  `lowerMinSizeAcceptedDeltaPx` gate is an *either-axis* trigger. When
-  one axis comes at least that far below the bound, the new floor is the
-  per-axis `min` of the bound and the accepted size, so the other axis
-  can come down by less than the delta in the same step. That is not the
+- **Lower (relax the floor):** the 5 pt `minSizeConflictSlackPx` gate,
+  the slack `LayoutFit` allows, is an *either-axis* trigger. When one axis
+  comes more than that far below the bound, the new floor is the per-axis
+  `min` of the bound and the accepted size, so the other axis can come
+  down by less than the slack in the same step. The gate used to be
+  10 pt. A floor 5 to 10 pt over an accepted size then stayed, and the fit
+  check still held it, so every press retested it again. That is not the
   hysteresis it looks like, but it is not wrong either: the window did
   accept that size, so a floor above it was false. What the gate stops is
   a purely sub-pixel accept relaxing anything at all. Lowering keeps the
@@ -1605,11 +1686,19 @@ setting it aside would mean writing a frame the app said up front it will
 not take. The refusal diagnostics name `learned`, `appHint`, `seeded` and
 `structural` separately for the same reason.
 
-`TilingEngine.admissionOutlook` is the question. It runs the ordinary fit
-check, and if that refuses, runs it again with every observed bound for the
+`TilingEngine.admissionOutlook` is the question. It builds the tree the
+pass will build: the window smart-inserted with the focused tile split
+first (#79), and the automatic pins of a turned rect dropped. Then it asks
+`LayoutFit`, with the user policy, about that whole tree, the incumbents
+included. If that refuses, it asks again with every observed bound for the
 incoming window and for the destination's tenants set aside. Widening it to
 the tenants is the point: the bound that refuses an incoming window is
-usually a tenant's, not its own. The answer is `.fits`, `.revalidatable` —
+usually a tenant's, not its own. A hidden destination sets them aside
+too: its retest waits for the reveal. A failed insert is a structural
+refusal (axis `insert`). The incoming window's own floor is read without
+any bypass in place. `projectedAdmissionOutlook`, the batch move's
+question, stays the leaf-only check: smart insert must find each arrival a
+leaf. The answer is `.fits`, `.revalidatable` —
 memory alone refused, so one real attempt would settle it — or `.refused`,
 which the bypass did not change. Both checks read the same tree under the
 same structural rules — depth, slot geometry and topology — and no frame is
@@ -1689,8 +1778,11 @@ asked for. The move follows the existing assignment and parking, and
 `MinimaRevalidation` holds a marker carrying the destination, its screen and
 the source. The first retile after that workspace is shown spends the
 marker, as one `revalidateAdmission` pass. Accepted, the disproved bound is
-lowered. Refused, the newcomer is stranded and the bounded admission
-recovery takes it from there — one retry, then a float in place, or the
+lowered. The reveal's retest (`Retest.automatic`) sets the tenants'
+learned floors aside too: the reveal writes them on screen anyway. When
+its rollback is refused because an original was parked, the pass goes to
+the parked follow-up (see "Parked originals"). Refused, the newcomer is
+stranded and the bounded admission recovery takes it from there — one retry, then a float in place, or the
 timeout path in step 3 when the app did not answer in time.
 
 The marker is spent by that one reveal whatever the answer, and only by a
@@ -1744,13 +1836,30 @@ Direction swap (`Hypr+Shift+Arrow`) goes through
 2. Trial-swap the two windows with cleared `userSetRatio` flags.
 3. Reset every internal node's `splitRatio` to the default so the
    trial layout matches what the actual swap will produce.
-4. Ask `TilingEngine.layoutCanAccommodateKnownMinimums` whether the
-   resulting layout fits every recorded min size.
-5. If it does not, run the trial again with the observed bounds of both
-   windows and the tree's tenants set aside (`swapFit`). A pass here means
-   only memory refused, so the real swap runs under that bypass.
-6. Restore the snapshot and return the answer. Only a refusal by both trials
-   refuses the swap.
+4. Ask `LayoutFit`, with the user policy, about each side's tree: as it
+   stands, then with ratios moved or an automatic axis turned. A user pin
+   never turns. Only evidence floors count; a `seeded` guess never refuses
+   a swap.
+5. If no shape fits, run the trial again with the observed bounds of both
+   windows and the tree's tenants set aside (`swapFit`), as it stands and
+   then reshaped. A pass here means only memory refused, so the real swap
+   runs under that bypass, as the press's one retest.
+6. Restore the snapshot and return the answer. Only a refusal by both
+   trials refuses the swap.
+
+The swap itself judges both sides again, before its glide and before any
+write, under the same bypass. Floors can change between the check and the
+swap: the swap asks both windows about full screen first. A side that no
+longer fits refuses the whole swap with `.refusedBeforeWriting`, nothing
+glided, nothing written, and the trees and maximize put back. Under a
+bypass, a tenant the window server lists off its screen refuses that side
+there too, on one tree or across screens, so a retest that would have to
+write a parked tenant shows no glide. The glide
+then goes out from the judged trees. Each side's pass runs with the user
+policy (`source=swap`); under a bypass it is the press's retest
+(`Retest.press`), so a parked tenant refuses it before writing. A refusal on
+the second side after the first was written rolls both back, and the undo
+pass logs `source=swapUndo`.
 
 The synchronous `swapWindows` path returns true only after verified
 acceptance. A rejected attempt restores the prior tree and captured actual

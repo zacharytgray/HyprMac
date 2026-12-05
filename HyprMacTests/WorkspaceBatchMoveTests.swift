@@ -177,9 +177,10 @@ final class WorkspaceBatchMoveTests: XCTestCase {
         rig.assertNoHalfMoves()
     }
 
-    /// a layout restore moves windows through this batch path. until P4 its
-    /// outlook stays leaf-only, never the user policy: tenants with a user
-    /// pin and stale learned floors still take the arrival, as before
+    /// a layout restore moves windows through this batch path. it is
+    /// automatic, so its outlook stays leaf-only, never the user policy:
+    /// tenants with a user pin and stale learned floors still take the
+    /// arrival, as before
     func testARestoreMoveOntoTenantsWithLearnedFloorsStillLands() throws {
         let rig = BatchMoveRig()
         let visible = rig.visible(on: 0)
@@ -199,6 +200,52 @@ final class WorkspaceBatchMoveTests: XCTestCase {
 
         XCTAssertEqual(result.moved, [2001: visible])
         XCTAssertEqual(rig.treeIDs(visible), [1001, 1002, 2001])
+        rig.assertNoHalfMoves()
+    }
+
+    /// the same restore onto a hidden workspace. the tenants' learned
+    /// floors are set aside for the outlook and the retest waits for the
+    /// reveal, which writes those tenants anyway. the window moves, and no
+    /// tenant is written now (reviewer probe)
+    func testARestoreMoveOntoHiddenTenantsWithLearnedFloorsMoves() throws {
+        let rig = BatchMoveRig()
+        let visible = rig.visible(on: 0)
+        let hidden = rig.hidden(on: 0)
+        rig.fill(visible, [1001, 1003])
+        let tenants = rig.fill(hidden, [2001, 2002])
+        let root = try XCTUnwrap(rig.engine.existingTree(forWorkspace: hidden, screen: rig.screens[0])?.root)
+        root.splitOverride = .horizontal
+        root.splitOverrideIsAutomatic = false
+        for (window, floor) in zip(tenants, [CGSize(width: 1350, height: 1100), CGSize(width: 900, height: 600)]) {
+            window.observedMinSize = floor
+            window.minSizeProvenance = .observed
+        }
+        rig.engine.primeMinimumSizes(tenants)
+        let tenantFrames = tenants.map { rig.frames[$0.windowID] }
+
+        let result = rig.orchestrator.moveWindows([(rig.window(1001), hidden)])
+
+        XCTAssertEqual(result.moved, [1001: hidden])
+        XCTAssertEqual(tenants.map { rig.frames[$0.windowID] }, tenantFrames, "no tenant written to test it")
+        rig.assertNoHalfMoves()
+    }
+
+    /// one hidden tenant whose stale learned floor is larger than any half.
+    /// d224eb5's case on one display, where every move targets a hidden
+    /// workspace: the move still goes through (reviewer probe)
+    func testARestoreMoveOntoAHiddenTenantWithAStaleFloorMoves() {
+        let rig = BatchMoveRig()
+        let visible = rig.visible(on: 0)
+        let hidden = rig.hidden(on: 0)
+        rig.fill(visible, [1001, 1003])
+        let tenants = rig.fill(hidden, [2001])
+        tenants[0].observedMinSize = CGSize(width: 2300, height: 1500)
+        tenants[0].minSizeProvenance = .observed
+        rig.engine.primeMinimumSizes(tenants)
+
+        let result = rig.orchestrator.moveWindows([(rig.window(1001), hidden)])
+
+        XCTAssertEqual(result.moved, [1001: hidden])
         rig.assertNoHalfMoves()
     }
 

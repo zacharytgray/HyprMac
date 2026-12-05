@@ -213,9 +213,9 @@ final class SwapStartLatencyTests: XCTestCase {
         XCTAssertFalse(trace.events.contains("fullscreen 2"), "nobody asked the held window")
     }
 
-    /// A known minimum the other slot can't hold still refuses the swap,
-    /// with the shake, before anything moves or glides.
-    func testAKnownMinimumStillRefusesTheSwap() {
+    /// A seeded minimum is a guess the app published unasked. It never
+    /// refuses a swap: the swap glides and writes, with no shake.
+    func testASeededMinimumNoLongerRefusesTheSwap() {
         _ = seed()
         // wider than the whole screen: no arrangement holds it in 2's slot
         let focused = engine.windows(inTreeForWorkspace: workspace, screen: screen).first { $0.windowID == 1 }
@@ -224,7 +224,33 @@ final class SwapStartLatencyTests: XCTestCase {
 
         dispatcher.dispatch(.swapDirection(.right))
 
-        XCTAssertEqual(shakes, [1], "the fit check's shake, on the focused window")
+        XCTAssertEqual(shakes, [])
+        XCTAssertTrue(trace.events.contains("glide"))
+        XCTAssertTrue(trace.events.contains { $0.hasPrefix("write ") })
+    }
+
+    /// The check said yes, then a floor no shape holds turned up while the
+    /// swap asked its windows about full screen. Both sides are judged again
+    /// before the glide: refused with the shake on that window, nothing
+    /// glides, nothing is written.
+    func testAFloorLearnedAsTheSwapStartsRefusesItBeforeTheGlide() {
+        _ = seed()
+        let focused = engine.windows(inTreeForWorkspace: workspace, screen: screen).first { $0.windowID == 1 }
+        let probe = engine.isInNativeFullScreen
+        engine.isInNativeFullScreen = { [unowned self] window in
+            if window.windowID == 1, let focused, focused.minSizeProvenance != .observed {
+                // nearly the whole screen: no tile beside another holds it
+                focused.observedMinSize = CGSize(width: screen.frame.width * 0.95,
+                                                 height: screen.frame.height * 0.9)
+                focused.minSizeProvenance = .observed
+                engine.primeMinimumSizes([focused])
+            }
+            return probe(window)
+        }
+
+        dispatcher.dispatch(.swapDirection(.right))
+
+        XCTAssertEqual(shakes, [1], "the shake goes on the window that cannot fit")
         XCTAssertFalse(trace.events.contains("glide"))
         XCTAssertFalse(trace.events.contains { $0.hasPrefix("write ") })
     }

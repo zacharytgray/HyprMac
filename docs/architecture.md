@@ -1052,12 +1052,21 @@ Every background pass (reveal, switch, admission, retiles, drift,
 restores, scratchpad, maximize end, removal) goes through the same gate
 with the automatic policy. After a refusal, `answerRefusal` asks it once
 more (the re-ask, which replaced the admission topology recovery). Swap,
-a forced insert (float→tile), the sole-window transfer, moves, batch moves
-and revalidation retests keep the old pre-shape and
-`layoutCanAccommodateKnownMinimums` for now. A caller opts a pass out with
-`TilingEngine.keepingPreShape`. The plan in
-`plans/2026-12-04-layout-fit-authority.md` moves them over in later
-phases. The places that publish a tree without writing (a display
+float→tile and moves go through the gate with the user policy; batch moves
+and a marker's retest on reveal with the automatic policy. A move onto a
+visible workspace runs its destination pass first, through
+`TilingEngine.admitByPress`, which wraps `tileWindows` in `pressing` so
+every attempt on that key is a user one. A refusal puts the destination
+back and the orchestrator shakes the mover, which stays on its source.
+The source retile stays automatic: taking a leaf out only grows its
+sibling. The batch move (a layout restore, a relaunch handoff) stays
+automatic. Their outlooks and the swap check judge the
+whole tree with it too, which replaced `layoutCanAccommodateKnownMinimums`.
+When learned floors alone are in the way, the press gets one retest with
+those floors set aside, scoped by `TilingEngine.retesting(_:)`
+(`Retest.press` or `Retest.automatic`). A restore's batch move keeps the
+leaf-only outlook. Only one-window passes keep the old
+pre-shape; `TilingEngine.keepingPreShape` remains as a test seam. The places that publish a tree without writing (a display
 change, a resume, a hidden restore) judge it too (`judgeForPublish`).
 
 When a retile, a reveal, a restore, a display change or a resume finds no
@@ -1069,8 +1078,28 @@ drain into `AdmissionRecovery.noteDropped(_:)` right after the call. The
 recovery floats them in place at its next turn (`cause=fitDrop`), with no
 retry, rule prompt or shake. A refused pass whose originals are parked
 has no rollback, so `parkedFollowUp` asks once more and, when tiles still
-overlap, picks the drops with `LayoutFit.chooseDrops`.
+overlap, picks the drops with `LayoutFit.chooseDrops`. A user action
+there writes its tree from before the press (`FitGate.preAction`, copied
+by `pressing`) and reports a refusal instead of asking again.
 
+Drops belong to the attempt that chose them. `applyVerifiedLayout` checks
+at its start that `passFitDrops` is empty (a `.fault` and an
+`assertionFailure` if not) and runs `endAttemptDrops` in a `defer`, so it
+fires on every exit. That helper hands the drops to a caller inside
+`collectingFitDrops` (`tileWindows` and the rebuild, which report
+newcomers as refused and incumbents in `droppedIDs`). It routes the
+incumbents through `dropForFit` and the fit-drop queue, then calls
+`fitDropsQueued`, which `WindowManager` wires to drain into
+`AdmissionRecovery.noteDropped(_:)`. Inside `pressing` the incumbents wait
+in `pressDrops` until the scope ends, after the caller has restored its
+trees; the swap routes them right after `restoreSides()`. The recovery
+skips an id it already holds as a fit drop on that workspace.
+
+- **Policy.** An attempt keeps the policy it starts with. The gate sets
+  `FitGate.policy` once in `VerifiedAttempt.fit`, and every follow-up (the
+  adjusted pass, the re-ask, the parked follow-up, the timeout retry, the
+  end of a maximize, a swap's undo) reads it from there. No follow-up
+  picks its own.
 - **Floors.** Only evidence floors (`observed`, `appHint`) decide whether a
   tree fits, and only they choose axes, pins, the rebuild order and the
   drops. A seeded floor, or a window with no `MinSizeMemory` entry, is a
@@ -1131,9 +1160,9 @@ overlap, picks the drops with `LayoutFit.chooseDrops`.
 
 `MinSizeMemory` records observed minimums so subsequent layout
 decisions know which apps cannot shrink. Min sizes lower only when
-the app accepts a tighter resize by at least
-`lowerMinSizeAcceptedDeltaPx` (10 px) — sub-pixel accepts cannot
-ratchet the floor down.
+the app accepts a tighter resize by more than
+`minSizeConflictSlackPx` (5 px), the slack `LayoutFit` allows — sub-pixel
+accepts cannot ratchet the floor down.
 
 See `docs/tiling-algorithm.md` for the full algorithm walkthrough.
 

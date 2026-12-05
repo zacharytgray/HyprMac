@@ -355,6 +355,9 @@ final class AdmissionRecovery {
     /// - Returns: whether anything was recorded.
     private func recordDrops(_ ids: Set<CGWindowID>, workspace: Int, screen: NSScreen,
                              generation: UInt64, failure: FrameSizingFailure?) -> Bool {
+        // the engine routes a drop as its attempt ends, and the pass's
+        // result names it again: one record
+        let ids = ids.filter { records[$0]?.fitDrop != true || records[$0]?.workspace != workspace }
         guard !ids.isEmpty, !ScratchpadID.isScratchpad(workspace) else { return false }
         for id in ids {
             records[id] = Record(workspace: workspace, screen: screen, sinceGeneration: generation,

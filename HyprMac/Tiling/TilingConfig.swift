@@ -50,9 +50,9 @@ enum TilingConfig {
     // we'd treat 1px overshoots as min-size violations.
     static let minSizeConflictSlackPx: CGFloat = 5
 
-    // an observed actual size this many px smaller than the recorded min
-    // unlocks a new (lower) min bound. without this, a one-time tight resize
-    // would never relax our memory of an app's minimum.
+    // a refused axis keeps a borrowed app hint on the other axis unless the
+    // window just took this many px less there. lowering an accepted bound
+    // uses minSizeConflictSlackPx, the fit check's slack.
     static let lowerMinSizeAcceptedDeltaPx: CGFloat = 10
 
     // upper bound for "real" min-size readings. anything above this is

@@ -56,11 +56,15 @@ private final class FollowRig {
     var frames: [CGWindowID: CGRect] = [:]
     // windows that take every write and never move, so their layout fails
     var ignoresWrites: Set<CGWindowID> = []
+    /// the smallest size a window takes, as an app keeps its minimum
+    var floors: [CGWindowID: CGSize] = [:]
     var windows: [CGWindowID: HyprWindow] = [:]
     var focused: HyprWindow?
     var warps: [CGPoint] = []
     var bordered: [CGWindowID] = []
     var announced: [String] = []
+    /// every size the engine wrote, in order
+    var sizeWrites: [(CGWindowID, CGSize)] = []
     private var clock: TimeInterval = 0
 
     init() {
@@ -112,7 +116,12 @@ private final class FollowRig {
         FrameSizingIO(
             setMessagingTimeout: { _, _ in .success },
             writeSize: { [unowned self] id, size, _ in
-                if !ignoresWrites.contains(id) { frames[id]?.size = size }
+                sizeWrites.append((id, size))
+                let floor = floors[id] ?? .zero
+                if !ignoresWrites.contains(id) {
+                    frames[id]?.size = CGSize(width: max(size.width, floor.width),
+                                              height: max(size.height, floor.height))
+                }
                 return .success
             },
             writePosition: { [unowned self] id, point, _ in
@@ -226,19 +235,64 @@ final class WorkspaceFollowTests: XCTestCase {
         XCTAssertEqual(rig.bordered, [mover.windowID])
     }
 
-    func testAMoveWhoseFirstLayoutFailsStillWarpsOntoTheDestinationScreen() {
+    /// the move's own pass on the destination runs before the source
+    /// changes, with the user policy. a mover the screen refuses is put
+    /// back and the move is refused: it stays on the source, nothing warps
+    func testAMoveWhoseFirstLayoutFailsIsRefusedAndStaysOnTheSource() {
         let (mover, tenant, destination) = seedVisibleMove()
+        let source = rig.visible(on: 0)
         rig.ignoresWrites = [mover.windowID]
 
-        rig.orchestrator.moveToWorkspace(destination)
+        let lines = loggedLines { rig.orchestrator.moveToWorkspace(destination) }
 
-        XCTAssertEqual(rig.workspaceManager.workspaceFor(mover.windowID), destination,
-                       "the move stands; recovery owns the layout from here")
-        XCTAssertEqual(rig.treeIDs(destination), [tenant.windowID], "no slot to aim at")
-        XCTAssertEqual(rig.warps, [center(rig.rect(1))], "the middle of the destination screen")
-        XCTAssertEqual(rig.focusController.lastFocusedID, mover.windowID,
-                       "ensureFocus keeps the moved window once the cursor is on its screen")
-        XCTAssertEqual(rig.bordered, [mover.windowID])
+        XCTAssertEqual(rig.workspaceManager.workspaceFor(mover.windowID), source, "the move was refused")
+        XCTAssertEqual(rig.treeIDs(destination), [tenant.windowID])
+        XCTAssertTrue(rig.treeIDs(source).contains(mover.windowID), "it keeps its source tile")
+        XCTAssertTrue(rig.warps.isEmpty, "a refused move never warps")
+        XCTAssertTrue(lines.contains { $0.contains("moveToWorkspace(\(destination)): destination refused") },
+                      "the refusal path, which shakes: \(lines)")
+    }
+
+    /// the destination's two tenants are stacked by the user. floors
+    /// nobody knows yet: 21 and 22 keep 700 high, the mover 1000. the
+    /// outlook admits the move, then the screen refuses every stacked
+    /// shape. only flipping the user's pin would hold them, and the move's
+    /// pass carries the user policy: the move is refused, the window stays
+    /// on the source, and the pin holds
+    func testAMoveTheScreenRefusesNeverFlipsADestinationUserPin() throws {
+        let source = rig.visible(on: 0)
+        let destination = rig.visible(on: 1)
+        let mover = rig.add(11, to: source)
+        rig.add(12, to: source)
+        rig.tile(source)
+        rig.add(21, to: destination)
+        rig.add(22, to: destination)
+        let root = try XCTUnwrap({ () -> BSPTree? in
+            rig.tile(destination)
+            return rig.engine.existingTree(forWorkspace: destination, screen: rig.screens[1])
+        }()?.root)
+        root.splitOverride = .vertical
+        root.splitOverrideIsAutomatic = false
+        rig.tile(destination)
+        rig.floors = [21: CGSize(width: 0, height: 700), 22: CGSize(width: 0, height: 700),
+                      11: CGSize(width: 0, height: 1000)]
+        rig.focused = mover
+        XCTAssertEqual(rig.engine.admissionOutlook(mover, onWorkspace: destination, screen: rig.screens[1]),
+                       .fits, "precondition: the outlook admits the move")
+
+        let lines = loggedLines { rig.orchestrator.moveToWorkspace(destination) }
+
+        XCTAssertTrue(lines.contains { $0.contains("layout attempt:") && $0.contains("ws=\(destination)")
+                                         && $0.contains("policy=user") },
+                      "the move's pass on the destination is the user's: \(lines)")
+        XCTAssertTrue(lines.contains { $0.contains("moveToWorkspace(\(destination)): destination refused") },
+                      "the move is refused, which shakes: \(lines)")
+        XCTAssertEqual(rig.workspaceManager.workspaceFor(mover.windowID), source)
+        XCTAssertEqual(rig.treeIDs(destination), [21, 22])
+        let after = try XCTUnwrap(rig.engine.existingTree(forWorkspace: destination, screen: rig.screens[1])?.root)
+        XCTAssertEqual(after.splitOverride, .vertical, "the user's stacked pin holds")
+        XCTAssertFalse(after.splitOverrideIsAutomatic)
+        XCTAssertTrue(rig.rect(0).contains(center(rig.frames[11]!)), "the mover is back on the source screen")
     }
 
     func testACarriedFloaterWarpsToWhereItWasPut() {
@@ -328,6 +382,39 @@ final class WorkspaceFollowTests: XCTestCase {
         let slot = try XCTUnwrap(rig.engine.intendedRect(
             for: mover.windowID, onWorkspace: destination, screen: rig.screens[1]))
         XCTAssertEqual(rig.warps, [center(slot)])
+    }
+
+    /// the hidden destination was laid out side by side before 21 and 22
+    /// learned floors that only fit stacked. the follow's reveal judges the
+    /// tenants before it writes: stacked, and never side by side
+    func testFollowOntoAHiddenSideBySideTreeThatOnlyFitsStackedStacksIt() throws {
+        let (mover, _, _) = seedSource()
+        let destination = rig.hidden(on: 1)
+        let tenants = [rig.add(21, to: destination), rig.add(22, to: destination)]
+        _ = rig.engine.seedTree(tenants, onWorkspace: destination, screen: rig.screens[1])
+        XCTAssertEqual(rig.engine.existingTree(forWorkspace: destination, screen: rig.screens[1])?
+            .root.splitOverride ?? .horizontal, .horizontal, "precondition: side by side")
+        // parked, as a hidden workspace's windows are
+        rig.frames[21] = CGRect(x: 4795, y: 1595, width: 1192, height: 1584)
+        rig.frames[22] = CGRect(x: 4796, y: 1596, width: 1192, height: 1584)
+        for (tenant, width) in zip(tenants, [CGFloat(1300), 1150]) {
+            tenant.observedMinSize = CGSize(width: width, height: 0)
+            tenant.minSizeProvenance = .observed
+        }
+        rig.engine.primeMinimumSizes(tenants)
+        rig.sizeWrites = []
+
+        rig.orchestrator.moveToWorkspace(destination, follow: true)
+
+        XCTAssertEqual(rig.visible(on: 1), destination)
+        XCTAssertEqual(rig.treeIDs(destination), [21, 22, mover.windowID])
+        XCTAssertEqual(rig.engine.existingTree(forWorkspace: destination, screen: rig.screens[1])?
+            .root.splitOverride, .vertical, "stacked")
+        for (id, floor) in [(CGWindowID(21), CGFloat(1300)), (22, 1150)] {
+            let widths = rig.sizeWrites.filter { $0.0 == id }.map(\.1.width)
+            XCTAssertFalse(widths.isEmpty, "\(id) was revealed")
+            XCTAssertTrue(widths.allSatisfy { $0 >= floor - 5 }, "\(id) was never written side by side: \(widths)")
+        }
     }
 
     func testFollowWhoseFirstLayoutFailsStillLandsTheCursorOnTheDestination() {

@@ -4917,6 +4917,12 @@ private extension WindowManager {
         }
         // the same pass a drift re-apply runs, so anything it strands still
         // reaches the newcomer recovery
+        // an attempt's dropped incumbents float through the recovery as
+        // soon as the attempt (or the user action it belongs to) ends
+        tilingEngine.fitDropsQueued = { [weak self] in
+            guard let self else { return }
+            self.admissionRecovery.noteDropped(self.tilingEngine.takeFitDrops())
+        }
         admissionRecovery.retileVacated = { [weak self] workspace, screen in
             self?.reapplyLayout(onWorkspace: workspace, screen: screen)
         }

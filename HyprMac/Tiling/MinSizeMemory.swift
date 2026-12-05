@@ -66,9 +66,9 @@ struct FixedSize: Equatable, Codable {
 ///   kept unless this window just took a smaller size there: the hint is
 ///   another window's refusal, and dropping it sends the next pass into
 ///   the slot that axis already ruled out.
-/// - Lower: requires an accepted size at least
-///   `lowerMinSizeAcceptedDeltaPx` below the current bound — sub-pixel
-///   accepts cannot ratchet the floor down.
+/// - Lower: requires an accepted size more than
+///   `minSizeConflictSlackPx` below the current bound, the fit check's own
+///   slack — sub-pixel accepts cannot ratchet the floor down.
 ///
 /// The memory is mirrored back onto each `HyprWindow.observedMinSize` and
 /// `HyprWindow.minSizeProvenance`. Only this class reads the mirror: `prime`
@@ -299,8 +299,10 @@ class MinSizeMemory {
         return true
     }
 
-    /// An accepted readback at least `lowerMinSizeAcceptedDeltaPx` smaller than
-    /// the recorded bound unlocks a new (lower) bound. without this, a
+    /// An accepted readback more than `minSizeConflictSlackPx` smaller than
+    /// the recorded bound unlocks a new (lower) bound: the slack `LayoutFit`
+    /// allows, so a floor it would still hold against the accepted size
+    /// never stays. without this, a
     /// previously-recorded high mark would never relax even after the app
     /// learns to shrink (e.g., after a window-mode toggle in Xcode).
     ///
@@ -316,8 +318,11 @@ class MinSizeMemory {
         lowerAppHint(for: window, accepted: actual)
         guard let existing = known[window.windowID] else { return }
         let knownSize = existing.size
-        guard actual.width < knownSize.width - TilingConfig.lowerMinSizeAcceptedDeltaPx
-            || actual.height < knownSize.height - TilingConfig.lowerMinSizeAcceptedDeltaPx else { return }
+        // the fit slack, so a floor the fit check would still hold against
+        // this size comes down to it
+        let delta = TilingConfig.minSizeConflictSlackPx
+        guard actual.width < knownSize.width - delta
+            || actual.height < knownSize.height - delta else { return }
         let updated = CGSize(width: min(knownSize.width, actual.width),
                              height: min(knownSize.height, actual.height))
         let axis = FrameReadbackPoller.axis(width: updated.width < knownSize.width,
@@ -381,7 +386,7 @@ class MinSizeMemory {
     private func lowerAppHint(for window: HyprWindow, accepted: CGSize) {
         guard let bundleID = window.bundleID, !bundleID.isEmpty,
               let existing = appHints[bundleID] else { return }
-        let delta = TilingConfig.lowerMinSizeAcceptedDeltaPx
+        let delta = TilingConfig.minSizeConflictSlackPx
         let lowered = CGSize(
             width: accepted.width > 0 && accepted.width < existing.width - delta
                 ? accepted.width : existing.width,

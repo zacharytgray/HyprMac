@@ -90,10 +90,12 @@ enum LayoutFit {
     }
 
     enum Policy: String {
-        /// toggle, resize, swap, move, batch move, float→tile, tiled drag:
-        /// steps 1-2. never flips a user pin, never rebuilds, never drops
+        /// a user's own action: toggle, resize, swap, a move onto a visible
+        /// workspace, float→tile, tiled drag. steps 1-2. never flips a user
+        /// pin, never rebuilds, never drops
         case user
-        /// every background pass and publish point: the full ladder
+        /// every background pass and publish point, and the batch move (a
+        /// layout restore, a relaunch handoff): the full ladder
         case automatic
     }
 

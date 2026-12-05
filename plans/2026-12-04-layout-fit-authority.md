@@ -1030,6 +1030,20 @@ commit body. L1b's result decides P8: cause confirmed, or "no repro", which mean
   bug's shape. P3b narrows the scope to the mover's own pass (or the destination key), judges the
   follow reveal, and removes the scope when the two tiers are in. It also flips
   `testAMovePassWritesTheSameFramesAsBeforeTheGate`, which records HEAD behavior.
+- **P3b as built.** The policy an attempt starts with is set once on the attempt and every
+  follow-up reads it; it never changes from user to automatic partway. A user action (toggle,
+  resize, swap, single move onto a visible workspace, float→tile, maximize) that can't fit writes
+  the pre-press tree back, shakes and never returns accepted; only if that write fails does the
+  no-fit outcome run. Each attempt owns its drops: `endAttemptDrops` routes them on every exit and
+  an attempt asserts it starts with none. Swap order: as it stands, reshaped (steps 1-2), retest
+  under the bypass, reshaped under the bypass; a swap refused for a parked or off-screen tenant
+  shows no glide and writes nothing. A move or batch move onto a hidden workspace keeps d224eb5
+  (settled at the reveal). Batch move (restore, relaunch handoff) stays automatic, with HEAD's
+  leaf-only outlook; the gate judges its pass whole. Float→tile inserts into the tree its outlook
+  judged. Lowering uses the 5 pt slack. `layoutCanAccommodateKnownMinimums` is gone;
+  `keepingPreShape` is a test seam; `NewcomerRefusal` remains for the startup path. Two last fixes
+  (a cross-screen swap drop routed by the tree that holds it; the maximize end leaving out drops)
+  have no test that reaches them.
 - **Start from** the first P3 diff, kept at `~/Scratch/hyprmac-layout-fit/p3-full/`.
 - **Tests:** the visible retest that refuses (rollback, shake, no overlap); the parked-tenant case (no
   tenant written on screen); a refused rollback reaching the no-fit outcome; an accepted retest
