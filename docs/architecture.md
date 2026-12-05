@@ -695,21 +695,7 @@ one it replaced, and the first start of the process (opt-in via
 A settle under the same key (Dock resize, arrangement drag, primary
 change) does not restore. Display keys are sorted `name:WxH` pairs, so
 identical monitor models at the same size alias regardless of
-arrangement.
-
-A key with an empty display name (`:1920x1080`, or one such segment in
-a multi-display key) is never saved or restored. macOS can list a
-display with no name for a moment while one is unplugged, and a key
-built then names no real setup. `LayoutSnapshotStore.hasUnnamedDisplay`
-is the check. Saves, restores, and the relaunch handoff all skip such a
-key: `saveRelaunchHandoff` writes nothing, and the launch ignores a handoff
-it took under one. The tutorial's desk is not skipped. It is not kept for
-later reuse, and it must come back whenever the tutorial ends. `settledDisplayKey` still settles on it: the next
-departing save refuses it, while keeping the old key would file the
-transient desk under the real setup. Loading the file drops entries
-saved under such keys by older builds and rewrites the file once.
-
-Both actions are dropped
+arrangement. Both actions are dropped
 while a display transition is settling. `LayoutRestorer`
 (`Core/Workspace/LayoutRestorer.swift`) runs the restore and returns a
 `LayoutRestoreOutcome`; `WindowManager` only looks up the snapshot,

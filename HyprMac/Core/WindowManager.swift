@@ -1259,11 +1259,7 @@ class WindowManager {
                 // an update relaunch puts the desk back as it was. any
                 // other launch follows the Restore at launch setting
                 let key = LayoutSnapshotStore.displayKey(screens: self.displayManager.screens)
-                let handoff = self.relaunchHandoffStore.take(displayKey: key)
-                if handoff != nil, LayoutSnapshotStore.hasUnnamedDisplay(key) {
-                    // take deleted the file, so it is gone either way
-                    hyprLog(.notice, .lifecycle, "relaunch handoff: ignored, a display has no name in '\(key)'")
-                } else if let handoff {
+                if let handoff = self.relaunchHandoffStore.take(displayKey: key) {
                     self.restoreRelaunchHandoff(handoff, windows: initialWindows)
                 } else if self.config.restoreLayoutOnLaunch {
                     self.restoreLayoutSnapshot(manual: false, windows: initialWindows)
@@ -2690,9 +2686,8 @@ class WindowManager {
     /// (default: the current topology). Floaters, scratchpad members, and
     /// windows without a workspace are in no tree, so they are never saved.
     ///
-    /// - Returns: `false` when nothing was saved — no tiled windows, a
-    ///   display with no name, an automatic save yielding to a manual
-    ///   snapshot, or a failed write.
+    /// - Returns: `false` when nothing was saved — no tiled windows, an
+    ///   automatic save yielding to a manual snapshot, or a failed write.
     @discardableResult
     private func saveLayoutSnapshot(manual: Bool, displayKey: String? = nil) -> Bool {
         let key = displayKey ?? LayoutSnapshotStore.displayKey(screens: displayManager.screens)
@@ -2704,13 +2699,9 @@ class WindowManager {
         }
         do {
             let saved = try layoutStore.save(displayKey: key, workspaces: workspaces, manual: manual)
-            if manual, saved {
+            if manual {
                 let count = workspaces.reduce(0) { $0 + $1.refs.count }
                 showLayoutHUD(title: "Saved", detail: "\(count) window\(count == 1 ? "" : "s")", failed: false)
-            } else if manual {
-                let detail = LayoutSnapshotStore.hasUnnamedDisplay(key)
-                    ? "A display has no name yet" : "No free snapshot slot"
-                showLayoutHUD(title: "Couldn't save", detail: detail, failed: true)
             }
             return saved
         } catch {
@@ -2724,17 +2715,10 @@ class WindowManager {
     /// say whether it was complete, partial, or failed.
     ///
     /// - Parameter windows: pre-fetched window list; AX is queried when nil.
-    /// - Returns: `false` when there is no snapshot for this topology, or
-    ///   a display has no name.
+    /// - Returns: `false` when there is no snapshot for this topology.
     @discardableResult
     private func restoreLayoutSnapshot(manual: Bool, windows: [HyprWindow]? = nil) -> Bool {
         let key = LayoutSnapshotStore.displayKey(screens: displayManager.screens)
-        if LayoutSnapshotStore.hasUnnamedDisplay(key) {
-            hyprLog(.notice, .lifecycle,
-                    "layout restore '\(key)' (\(manual ? "manual" : "auto")) skipped — a display has no name")
-            if manual { showLayoutHUD(title: "Couldn't restore", detail: "A display has no name yet", failed: true) }
-            return false
-        }
         let snapshot = layoutStore.snapshot(for: key)
         let allWindows = snapshot == nil ? [] : (windows ?? accessibility.getAllWindows())
         let outcome = layoutRestorer.restore(snapshot, windows: allWindows)
@@ -2775,10 +2759,6 @@ class WindowManager {
     func saveRelaunchHandoff() {
         guard isRunning else { return }
         let handoff = currentDesk()
-        if LayoutSnapshotStore.hasUnnamedDisplay(handoff.displayKey) {
-            hyprLog(.notice, .lifecycle, "relaunch handoff not saved — a display has no name in '\(handoff.displayKey)'")
-            return
-        }
         do {
             try relaunchHandoffStore.write(handoff)
             let tiled = handoff.workspaces.reduce(0) { $0 + $1.refs.count }
@@ -4689,8 +4669,6 @@ class WindowManager {
             }
             self.lastDisplayFingerprint = fingerprint
             let departedKey = self.settledDisplayKey
-            // a key with an unnamed display settles too. the next departing
-            // save refuses it; keeping the old key would file this desk under it
             self.settledDisplayKey = LayoutSnapshotStore.displayKey(screens: self.displayManager.screens)
             self.focusBorder.primaryScreenHeight = self.displayManager.primaryScreenHeight
             self.focusBrackets.primaryScreenHeight = self.displayManager.primaryScreenHeight

@@ -1367,8 +1367,12 @@ more than 5 pt, or tiles overlap or can't be placed.
   attempt-owned fit drops (`passFitDrops`, `endAttemptDrops`,
   `routeFitDrops`, `fitDroppedIDs`, `takeFitDrops`), the publish points
   (`judgeForPublish`), MinSizeMemory lowering, AdmissionRecovery centering
-  and hand-off, the unnamed-display commit, and the log-only lines. The
-  user-action gates are gone (step I-2 below).
+  and hand-off, and the log-only lines. The user-action gates are gone
+  (step I-2 below).
+- **Unnamed display key (D5).** Commit 613124b is reverted on this branch.
+  Snapshots save and restore under a key with an empty display name, as
+  in next. The change lives on the local branch
+  `fix/unnamed-display-snapshot-key`.
 - **Tests.** `NextParityTests` (20 scenarios) passes on 67cf0c6 and on
   this branch with the same expected strings.
 

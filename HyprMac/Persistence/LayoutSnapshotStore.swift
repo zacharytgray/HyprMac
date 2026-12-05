@@ -194,36 +194,16 @@ final class LayoutSnapshotStore {
             .joined(separator: "|")
     }
 
-    /// Whether any display in `key` has an empty name. An unplug can list
-    /// a display with no name for a moment, and a key built then names no
-    /// real setup, so nothing is saved, restored or kept under it. An
-    /// empty key (no displays) is not counted here.
-    static func hasUnnamedDisplay(_ key: String) -> Bool {
-        guard !key.isEmpty else { return false }
-        // a name holding "|" is not handled; it splits into two segments
-        return key.split(separator: "|", omittingEmptySubsequences: false).contains { segment in
-            // the size follows the last colon; a name may hold colons
-            let name = segment.lastIndex(of: ":").map { segment[..<$0] } ?? segment
-            return name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
-    }
-
     // MARK: - save
 
     /// Store `workspaces` under `displayKey`. An automatic save never
     /// replaces a manual one.
     ///
-    /// - Returns: `false` when the save was skipped: a display in the key
-    ///   has no name, or (automatic only) a manual or unreadable snapshot
-    ///   holds the key, or manual snapshots fill every slot.
+    /// - Returns: `false` when an automatic save was skipped: a manual or
+    ///   unreadable snapshot holds the key, or manual snapshots fill every slot.
     /// - Throws: the write error. Memory is left as it was before the call.
     @discardableResult
     func save(displayKey: String, workspaces: [WorkspaceLayout], manual: Bool) throws -> Bool {
-        if Self.hasUnnamedDisplay(displayKey) {
-            hyprLog(.notice, .lifecycle,
-                    "layout \(manual ? "save" : "auto-save") skipped — a display has no name in '\(displayKey)'")
-            return false
-        }
         if !manual, let existing = snapshots[displayKey], existing.isManual {
             hyprLog(.debug, .lifecycle, "layout auto-save skipped — manual snapshot exists for '\(displayKey)'")
             return false
@@ -306,21 +286,6 @@ final class LayoutSnapshotStore {
                 snapshots[key] = snap
             } else {
                 unreadable[key] = value
-            }
-        }
-        // keys from a moment a display had no name, saved by older builds
-        let unnamed = Set(snapshots.keys).union(unreadable.keys).filter(Self.hasUnnamedDisplay).sorted()
-        if !unnamed.isEmpty {
-            for key in unnamed {
-                snapshots[key] = nil
-                unreadable[key] = nil
-            }
-            hyprLog(.notice, .lifecycle, "layout snapshots: dropped \(unnamed.count) saved under a display with no name: "
-                    + unnamed.map { "'\($0)'" }.joined(separator: ", "))
-            do {
-                try persist()
-            } catch {
-                hyprLog(.warning, .lifecycle, "layout snapshots: cleanup not written: \(error)")
             }
         }
         hyprLog(.debug, .lifecycle,
