@@ -742,7 +742,7 @@ final class TiledDragTransactionTests: XCTestCase {
         let fake = FakeAX(frames: originals)
         let transaction = TiledDragTransaction(
             ioFactory: fake.factory,
-            minimumSize: { $0?.windowID == 1 ? CGSize(width: 619, height: 0) : .zero }
+            floor: floors([1: observed(619, 0)])
         )
         guard case let .captured(snapshot) = transaction.capture(
             draggedID: 2, tree: tree, context: context, generation: 1,
@@ -774,7 +774,7 @@ final class TiledDragTransactionTests: XCTestCase {
         let fake = FakeAX(frames: originals)
         let transaction = TiledDragTransaction(
             ioFactory: fake.factory,
-            minimumSize: { _ in CGSize(width: 500, height: 446) }
+            floor: floors([1: observed(500, 446), 2: observed(500, 446)])
         )
         guard case let .captured(snapshot) = transaction.capture(
             draggedID: 2, tree: tree, context: context, generation: 1,
@@ -800,10 +800,368 @@ final class TiledDragTransactionTests: XCTestCase {
         // minimums that fit the column still preview and drop
         let roomy = TiledDragTransaction(
             ioFactory: FakeAX(frames: originals).factory,
-            minimumSize: { _ in CGSize(width: 500, height: 400) }
+            floor: floors([1: observed(500, 400), 2: observed(500, 400)])
         )
         XCTAssertNotNil(roomy.previewFrame(snapshot, plan: .sameTree(hit), swap: false,
                                            target: nil))
+    }
+
+    // MARK: - the shared fit rule
+
+    /// a 1200x800 screen, gap 8, padding 8: 1184x784 inside
+    private func handContext(_ tree: BSPTree, workspace: Int = 1,
+                             usableFrame: CGRect = CGRect(x: 0, y: 0, width: 1200, height: 800),
+                             displayID: CGDirectDisplayID = 77) -> TiledDragContext {
+        TiledDragContext(
+            workspace: workspace, physicalDisplayID: displayID, usableFrame: usableFrame,
+            gap: 8, padding: 8, maxDepth: 3,
+            memberIDs: Set(tree.allWindows.map(\.windowID)), floatingIDs: [],
+            fingerprint: tree.structuralFingerprint())
+    }
+
+    private func handLeaf(_ id: CGWindowID) -> BSPNode { BSPNode(window: makeWindow(id: id)) }
+
+    private func handSplit(_ left: BSPNode, _ right: BSPNode) -> BSPNode {
+        let node = BSPNode()
+        node.left = left
+        node.right = right
+        left.parent = node
+        right.parent = node
+        return node
+    }
+
+    private func handTree(_ root: BSPNode) -> BSPTree {
+        let tree = BSPTree()
+        tree.root = root
+        return tree
+    }
+
+    /// the split holding exactly these two windows
+    private func split(holding a: CGWindowID, _ b: CGWindowID, in tree: BSPTree) -> BSPNode? {
+        func walk(_ node: BSPNode) -> BSPNode? {
+            if let left = node.left?.window?.windowID, let right = node.right?.window?.windowID,
+               Set([left, right]) == Set([a, b]) { return node }
+            return node.left.flatMap(walk) ?? node.right.flatMap(walk)
+        }
+        return walk(tree.root)
+    }
+
+    /// Floors `crowded` refused by more than its 20 pt also refuse under
+    /// `LayoutFit`, on an insert and on a Hypr swap, with nothing but the
+    /// restoration written. Records behavior that held before.
+    func testDropRefusedWhereCrowdedRefusedOnEvidenceFloors() {
+        // two windows 420 tall cannot stack in a 784 column
+        let (tree, _, context) = fixture()
+        let originals = layoutFrames(tree, context)
+        var fake = FakeAX(frames: originals)
+        var transaction = TiledDragTransaction(
+            ioFactory: fake.factory, floor: floors([1: observed(0, 420), 3: observed(0, 420)]))
+        guard case let .captured(snapshot) = transaction.capture(
+            draggedID: 1, tree: tree, context: context, generation: 1,
+            currentContext: { context }) else { return XCTFail("capture failed") }
+        XCTAssertNil(transaction.previewFrame(snapshot, plan: .sameTree(TiledDragTarget(windowID: 3, edge: .bottom)),
+                                              swap: false, target: nil))
+        fake.frames[1]!.origin.x += 100
+        var outcome = transaction.drop(snapshot, mode: .insert(targetID: 3, edge: .bottom),
+                                       currentContext: { context })
+        guard case .rejectedRestored(reason: .preflight(.noRoom), _) = outcome else {
+            return XCTFail("expected a no-room restore, got \(outcome)")
+        }
+        XCTAssertEqual(fake.frames, originals)
+        XCTAssertEqual(fake.writes.count, originals.count * 3, "only the restoration is written")
+
+        // all three need 1100 x 300: no two fit side by side, and three
+        // rows need 901 of 784. no ratio and no free axis makes room
+        fake = FakeAX(frames: originals)
+        transaction = TiledDragTransaction(
+            ioFactory: fake.factory,
+            floor: floors([1: observed(1100, 300), 2: observed(1100, 300), 3: observed(1100, 300)]))
+        guard case let .captured(swapped) = transaction.capture(
+            draggedID: 1, tree: tree, context: context, generation: 1,
+            currentContext: { context }) else { return XCTFail("capture failed") }
+        fake.frames[1]!.origin.x += 100
+        outcome = transaction.drop(swapped, mode: .swap(targetID: 2), currentContext: { context })
+        guard case .rejectedRestored(reason: .preflight(.noRoom), _) = outcome else {
+            return XCTFail("expected a no-room restore, got \(outcome)")
+        }
+        XCTAssertEqual(fake.frames, originals)
+        XCTAssertEqual(fake.writes.count, originals.count * 3, "only the restoration is written")
+        XCTAssertEqual(tree.structuralFingerprint(), context.fingerprint)
+    }
+
+    /// The drag's edge insert is a user pin. A drop that would fit only with
+    /// that split turned is refused, never turned. A free split elsewhere may
+    /// still turn to make room: steps 1-2 of the user policy.
+    func testDropNeverFlipsTheAxisTheDragChose() {
+        // stacked, 1 and 2 need 500 + 400 + gap of a 784 column. side by
+        // side they would fit, but the drag asked for a stack
+        let tree = BSPTree()
+        [makeWindow(id: 1), makeWindow(id: 2)].forEach { _ = tree.insert($0, maxDepth: 3) }
+        let context = handContext(tree)
+        let originals = layoutFrames(tree, context)
+        let fake = FakeAX(frames: originals)
+        let transaction = TiledDragTransaction(
+            ioFactory: fake.factory, floor: floors([1: observed(0, 500), 2: observed(0, 400)]))
+        guard case let .captured(snapshot) = transaction.capture(
+            draggedID: 2, tree: tree, context: context, generation: 1,
+            currentContext: { context }) else { return XCTFail("capture failed") }
+        fake.frames[2]!.origin.x -= 100
+        let outcome = transaction.drop(snapshot, mode: .insert(targetID: 1, edge: .bottom),
+                                       currentContext: { context })
+        guard case .rejectedRestored(reason: .preflight(.noRoom), _) = outcome else {
+            return XCTFail("the drag's stack must refuse, not turn into columns, got \(outcome)")
+        }
+        XCTAssertEqual(fake.frames, originals)
+        XCTAssertEqual(fake.writes.count, originals.count * 3)
+
+        // [1 / 2] | [3 / 4], all free. 4 dropped right of 3 needs 808 wide
+        // for the pair, and 1 and 2, 400 tall each, cannot stack in 784.
+        // the left column turns to fit; the drag's split stays a column
+        let four = handTree(handSplit(handSplit(handLeaf(1), handLeaf(2)),
+                                      handSplit(handLeaf(3), handLeaf(4))))
+        let wide = handContext(four)
+        let frames = layoutFrames(four, wide)
+        let ax = FakeAX(frames: frames)
+        let drag = TiledDragTransaction(
+            ioFactory: ax.factory,
+            floor: floors([1: observed(0, 400), 2: observed(0, 400),
+                           3: observed(400, 0), 4: observed(400, 0)]))
+        guard case let .captured(press) = drag.capture(
+            draggedID: 4, tree: four, context: wide, generation: 1,
+            currentContext: { wide }) else { return XCTFail("capture failed") }
+        ax.frames[4]!.origin.x += 100
+        guard case let .committed(candidate, actual, _) = drag.drop(
+            press, mode: .insert(targetID: 3, edge: .right), currentContext: { wide }) else {
+            return XCTFail("a free split turning makes room, so the drop commits")
+        }
+        let dragged = split(holding: 3, 4, in: candidate)
+        XCTAssertEqual(dragged?.splitOverride, .horizontal)
+        XCTAssertEqual(dragged?.splitOverrideIsAutomatic, false, "the drag's pin is the user's")
+        let other = split(holding: 1, 2, in: candidate)
+        XCTAssertEqual(other?.splitOverride, .horizontal, "the free column turned")
+        XCTAssertEqual(other?.splitOverrideIsAutomatic, true)
+        for id: CGWindowID in [3, 4] { XCTAssertGreaterThanOrEqual(actual[id]?.width ?? 0, 395, "window \(id)") }
+        for id: CGWindowID in [1, 2] { XCTAssertGreaterThanOrEqual(actual[id]?.height ?? 0, 395, "window \(id)") }
+        XCTAssertEqual(four.structuralFingerprint(), wide.fingerprint)
+    }
+
+    /// A seeded floor is a guess: it steers a ratio that must move, but it
+    /// never refuses a drop. `crowded` used to refuse this one. Changed on
+    /// purpose: the floor rule every user action shares.
+    func testASeededFloorNoLongerRefusesADrop() {
+        let tree = BSPTree()
+        [makeWindow(id: 1), makeWindow(id: 2)].forEach { _ = tree.insert($0, maxDepth: 3) }
+        let context = handContext(tree)
+        let originals = layoutFrames(tree, context)
+        let fake = FakeAX(frames: originals)
+        let transaction = TiledDragTransaction(
+            ioFactory: fake.factory, floor: floors([1: seeded(0, 500), 2: seeded(0, 400)]))
+        guard case let .captured(snapshot) = transaction.capture(
+            draggedID: 2, tree: tree, context: context, generation: 1,
+            currentContext: { context }) else { return XCTFail("capture failed") }
+        let hit = TiledDragTarget(windowID: 1, edge: .bottom)
+        XCTAssertNotNil(transaction.previewFrame(snapshot, plan: .sameTree(hit), swap: false, target: nil))
+        fake.frames[2]!.origin.x -= 100
+        guard case let .committed(candidate, actual, _) = transaction.drop(
+            snapshot, mode: .insert(targetID: 1, edge: .bottom), currentContext: { context }) else {
+            return XCTFail("a seeded guess must not refuse the drop")
+        }
+        XCTAssertEqual(candidate.root.splitOverride, .vertical, "stacked, as the drag asked")
+        XCTAssertGreaterThan(actual[2]?.minY ?? 0, actual[1]?.maxY ?? .infinity, "2 lands under 1")
+    }
+
+    /// `crowded` let a floor overflow its slot by up to 20 pt, the readback
+    /// tolerance; `LayoutFit` allows its 5 pt slack. So a drop 5-20 pt short
+    /// of a floor, which went through before, is now refused. Changed on
+    /// purpose: the margin every user action shares. Within 5 pt it still
+    /// commits.
+    func testADropShortOfAFloorByFiveToTwentyPointsIsNowRefused() {
+        let tree = BSPTree()
+        [makeWindow(id: 1), makeWindow(id: 2)].forEach { _ = tree.insert($0, maxDepth: 3) }
+        let context = handContext(tree)
+        let originals = layoutFrames(tree, context)
+        // at 0.85, the widest ratio, 1's column is 1184 * 0.85 - 4 = 1002.4
+        for (width, fits) in [(CGFloat(1015), false), (1007, true)] {
+            let fake = FakeAX(frames: originals)
+            let transaction = TiledDragTransaction(ioFactory: fake.factory, floor: floors([1: observed(width, 0)]))
+            guard case let .captured(snapshot) = transaction.capture(
+                draggedID: 2, tree: tree, context: context, generation: 1,
+                currentContext: { context }) else { return XCTFail("capture failed") }
+            fake.frames[2]!.origin.y += 100
+            let outcome = transaction.drop(snapshot, mode: .insert(targetID: 1, edge: .right),
+                                           currentContext: { context })
+            switch (outcome, fits) {
+            case (.rejectedRestored(reason: .preflight(.noRoom), _), false):
+                XCTAssertEqual(fake.frames, originals)
+                XCTAssertEqual(fake.writes.count, originals.count * 3, "only the restoration is written")
+            case let (.committed(_, actual, _), true):
+                XCTAssertGreaterThanOrEqual(actual[1]?.width ?? 0, width - 5 - 0.01)
+            default:
+                XCTFail("floor \(width): got \(outcome)")
+            }
+        }
+    }
+
+    /// A border dragged into a neighbor's floor stops at that floor: the
+    /// hand-set ratio moves back as far as the floor needs. The old adjust
+    /// never moved a hand-set ratio, so this refused. Changed on purpose: a
+    /// keyboard resize stops at the floor the same way.
+    func testAResizeIntoANeighborsFloorStopsAtTheFloor() {
+        let tree = BSPTree()
+        [makeWindow(id: 1), makeWindow(id: 2)].forEach { _ = tree.insert($0, maxDepth: 3) }
+        let context = handContext(tree)
+        let originals = layoutFrames(tree, context)
+        let fake = FakeAX(frames: originals)
+        let transaction = TiledDragTransaction(ioFactory: fake.factory, floor: floors([2: observed(500, 0)]))
+        guard case let .captured(snapshot) = transaction.capture(
+            draggedID: 1, tree: tree, context: context, generation: 1,
+            currentContext: { context }) else { return XCTFail("capture failed") }
+        // 1 grows to 800, which would leave 2 only 376
+        var grown = originals[1]!
+        grown.size.width = 800
+        fake.frames[1] = grown
+        guard case let .committed(candidate, actual, _) = transaction.drop(
+            snapshot, mode: .resize(frame: grown), currentContext: { context }) else {
+            return XCTFail("the resize must stop at 2's floor, not restore")
+        }
+        XCTAssertTrue(candidate.root.userSetRatio)
+        XCTAssertEqual(actual[2]?.width ?? 0, 500, accuracy: 0.01)
+        XCTAssertGreaterThan(actual[1]?.width ?? 0, originals[1]!.width, "1 still grew")
+    }
+
+    /// A border dragged into a floor that leaves no room at all moves
+    /// nothing, so it is refused with the drag's feedback and restored, as
+    /// the keyboard resize refuses when its split cannot move.
+    func testAResizeWithNoRoomLeftIsRefused() {
+        let tree = BSPTree()
+        [makeWindow(id: 1), makeWindow(id: 2)].forEach { _ = tree.insert($0, maxDepth: 3) }
+        let context = handContext(tree)
+        let originals = layoutFrames(tree, context)
+        let fake = FakeAX(frames: originals)
+        // 2's floor is its whole column
+        let transaction = TiledDragTransaction(
+            ioFactory: fake.factory, floor: floors([2: observed(originals[2]!.width, 0)]))
+        guard case let .captured(snapshot) = transaction.capture(
+            draggedID: 1, tree: tree, context: context, generation: 1,
+            currentContext: { context }) else { return XCTFail("capture failed") }
+        var grown = originals[1]!
+        grown.size.width = 800
+        fake.frames[1] = grown
+        let outcome = transaction.drop(snapshot, mode: .resize(frame: grown), currentContext: { context })
+        guard case .rejectedRestored(reason: .preflight(.noRoom), _) = outcome else {
+            return XCTFail("a resize that cannot move must refuse, got \(outcome)")
+        }
+        XCTAssertEqual(fake.frames, originals)
+        XCTAssertEqual(fake.writes.count, originals.count * 3, "only the restoration is written")
+    }
+
+    /// A resize changes ratios only. When only a turned axis would fit, it
+    /// is refused, as before, never turned.
+    func testAResizeNeverTurnsAnAxis() {
+        let (tree, _, context) = fixture()
+        let originals = layoutFrames(tree, context)
+        let fake = FakeAX(frames: originals)
+        // 2 and 3 stack in one 784 column and need 420 each
+        let transaction = TiledDragTransaction(
+            ioFactory: fake.factory, floor: floors([2: observed(0, 420), 3: observed(0, 420)]))
+        guard case let .captured(snapshot) = transaction.capture(
+            draggedID: 1, tree: tree, context: context, generation: 1,
+            currentContext: { context }) else { return XCTFail("capture failed") }
+        var narrowed = originals[1]!
+        narrowed.size.width -= 60
+        fake.frames[1] = narrowed
+        let outcome = transaction.drop(snapshot, mode: .resize(frame: narrowed), currentContext: { context })
+        guard case .rejectedRestored(reason: .preflight(.noRoom), _) = outcome else {
+            return XCTFail("a resize must not turn the column into a row, got \(outcome)")
+        }
+        XCTAssertEqual(fake.frames, originals)
+        XCTAssertEqual(tree.structuralFingerprint(), context.fingerprint)
+    }
+
+    /// A swap makes no pin, so the trees it lands in may turn a free split
+    /// to fit, as the keyboard swap does. 10 at 1100 wide cannot take 1's
+    /// half-screen column, so the source turns into rows and 10 gets the
+    /// full width. No user pin turns.
+    func testACrossSwapTurnsAFreeSplitToFit() {
+        let (tree, context, target, frames) = crossFixture()
+        let fake = FakeAX(frames: frames)
+        let transaction = TiledDragTransaction(ioFactory: fake.factory, floor: floors([10: observed(1100, 0)]))
+        guard case let .captured(snapshot) = transaction.capture(
+            draggedID: 1, tree: tree, context: context, generation: 1,
+            currentContext: { context }) else { return XCTFail("capture failed") }
+        let release = CGRect(origin: CGPoint(x: 1300, y: 100), size: frames[1]!.size)
+        fake.frames[1] = release
+        let outcome = transaction.dropAcrossTrees(
+            snapshot, into: target, pointer: center(frames[10]!), swapRequested: true,
+            releaseFrame: release, currentContext: { context })
+        guard case let .acrossTrees(.committed(source, actual, _), _) = outcome else {
+            return XCTFail("a free split turning makes room, got \(outcome)")
+        }
+        XCTAssertNil(tree.root.splitOverride, "the source's root was free")
+        XCTAssertEqual(source.root.splitOverride, .vertical, "the source restacked into rows")
+        XCTAssertEqual(source.root.splitOverrideIsAutomatic, true)
+        XCTAssertGreaterThanOrEqual(actual[10]?.width ?? 0, 1095)
+        for id: CGWindowID in [2, 3] {
+            XCTAssertGreaterThan(actual[id]?.minY ?? 0, actual[10]?.maxY ?? .infinity, "window \(id) below 10")
+        }
+    }
+
+    /// A drop across monitors judges both trees before it writes anything.
+    /// One that does not fit on the source refuses with the release screen
+    /// only read (behavior that held before). One where both fit commits the
+    /// trees `LayoutFit` judged, ratios moved on each screen, past the one
+    /// split per axis the old adjust could move.
+    func testCrossMonitorDropJudgesBothTrees() {
+        let (tree, context, target, frames) = crossFixture()
+        let release = CGRect(origin: CGPoint(x: 1300, y: 100), size: frames[1]!.size)
+
+        // 1 leaves; 2 and 3 fit neither side by side (700 + 600 of 1184)
+        // nor stacked (500 + 400 of 784)
+        var fake = FakeAX(frames: frames)
+        var transaction = TiledDragTransaction(
+            ioFactory: fake.factory, floor: floors([2: observed(700, 500), 3: observed(600, 400)]))
+        guard case let .captured(snapshot) = transaction.capture(
+            draggedID: 1, tree: tree, context: context, generation: 1,
+            currentContext: { context }) else { return XCTFail("capture failed") }
+        fake.frames[1] = release
+        let ten = frames[10]!
+        let leftOfTen = CGPoint(x: ten.minX + 5, y: ten.midY)
+        var outcome = transaction.dropAcrossTrees(
+            snapshot, into: target, pointer: leftOfTen, swapRequested: false,
+            releaseFrame: release, currentContext: { context })
+        guard case .rejectedRestored(reason: .preflight(.noRoom), _) = outcome else {
+            return XCTFail("the source cannot fit: expected a restore, got \(outcome)")
+        }
+        XCTAssertEqual(Set(fake.writes.map { $0.0 }), [1, 2, 3], "nothing written on the release screen")
+        XCTAssertEqual(fake.writes.count, 3 * 3, "one resize-move-resize per source original")
+
+        // 1 and 10 need 808 between them, so the release root has to move,
+        // not only their own split; 2 needs 700 of the source's width
+        fake = FakeAX(frames: frames)
+        let both: [CGWindowID: LayoutFit.Floor] = [1: observed(400, 0), 10: observed(400, 0),
+                                                   2: observed(700, 0)]
+        transaction = TiledDragTransaction(ioFactory: fake.factory, floor: floors(both))
+        guard case let .captured(again) = transaction.capture(
+            draggedID: 1, tree: tree, context: context, generation: 1,
+            currentContext: { context }) else { return XCTFail("capture failed") }
+        fake.frames[1] = release
+        outcome = transaction.dropAcrossTrees(
+            again, into: target, pointer: leftOfTen, swapRequested: false,
+            releaseFrame: release, currentContext: { context })
+        guard case let .acrossTrees(.committed(source, actual, _), cross) = outcome,
+              let arrived = cross.targetCandidate else {
+            return XCTFail("both trees fit: expected a commit, got \(outcome)")
+        }
+        XCTAssertTrue(LayoutFit.meetsEvidenceFloors(source, in: context.usableFrame, gap: 8, padding: 8,
+                                                    floor: floors(both)))
+        XCTAssertTrue(LayoutFit.meetsEvidenceFloors(arrived, in: target.context.usableFrame, gap: 8,
+                                                    padding: 8, floor: floors(both)))
+        XCTAssertNotEqual(arrived.root.splitRatio, TilingConfig.defaultRatio, "the release root moved")
+        XCTAssertNotEqual(source.root.splitRatio, TilingConfig.defaultRatio, "the source split moved")
+        for id: CGWindowID in [1, 10] { XCTAssertGreaterThanOrEqual(actual[id]?.width ?? 0, 395, "window \(id)") }
+        XCTAssertGreaterThanOrEqual(actual[2]?.width ?? 0, 695)
+        XCTAssertEqual(tree.structuralFingerprint(), context.fingerprint)
+        XCTAssertEqual(target.tree.structuralFingerprint(), target.context.fingerprint)
     }
 
     func testDropReleaseAtThresholdUsesOrdinaryNoTargetRestoration() {
@@ -1065,10 +1423,11 @@ final class TiledDragTransactionTests: XCTestCase {
     func testAcrossTreesSwapThatCannotFitAKnownMinimumRestoresOnlyTheSource() {
         let (tree, context, target, frames) = crossFixture()
         let fake = FakeAX(frames: frames)
-        // 10 cannot shrink into the dragged window's slot, even at 0.85
+        // 10 is wider than the source screen, so no ratio and no free
+        // axis gives it room
         let transaction = TiledDragTransaction(
             ioFactory: fake.factory,
-            minimumSize: { $0?.windowID == 10 ? CGSize(width: 1100, height: 0) : .zero })
+            floor: floors([10: observed(1300, 0)]))
         guard case let .captured(snapshot) = transaction.capture(
             draggedID: 1, tree: tree, context: context, generation: 1,
             currentContext: { context }) else { return XCTFail("capture failed") }
@@ -1379,12 +1738,12 @@ final class TiledDragTransactionTests: XCTestCase {
         XCTAssertNil(transaction.previewFrame(snapshot, plan: .otherMonitor(hit), swap: false,
                                               target: nil))
 
-        // 11 cannot shrink into the dragged window's slot, so the drop would
-        // restore with noRoom, and the preview shows nothing
-        let crowded = TiledDragTransaction(
+        // 11 is wider than the source screen, so the drop would restore
+        // with noRoom, and the preview shows nothing
+        let noRoom = TiledDragTransaction(
             ioFactory: FakeAX(frames: frames).factory,
-            minimumSize: { $0?.windowID == 11 ? CGSize(width: 1100, height: 0) : .zero })
-        XCTAssertNil(crowded.previewFrame(snapshot, plan: .otherMonitor(hit), swap: true,
+            floor: floors([11: observed(1300, 0)]))
+        XCTAssertNil(noRoom.previewFrame(snapshot, plan: .otherMonitor(hit), swap: true,
                                           target: target))
     }
 
@@ -1680,5 +2039,18 @@ final class TiledDragTransactionTests: XCTestCase {
 
     private func center(_ frame: CGRect) -> CGPoint {
         CGPoint(x: frame.midX, y: frame.midY)
+    }
+
+    private func observed(_ width: CGFloat, _ height: CGFloat) -> LayoutFit.Floor {
+        LayoutFit.Floor(size: CGSize(width: width, height: height), provenance: .observed)
+    }
+
+    private func seeded(_ width: CGFloat, _ height: CGFloat) -> LayoutFit.Floor {
+        LayoutFit.Floor(size: CGSize(width: width, height: height), provenance: .seeded)
+    }
+
+    /// the drag's floor closure over a table. a window not in it has none
+    private func floors(_ table: [CGWindowID: LayoutFit.Floor]) -> (HyprWindow) -> LayoutFit.Floor {
+        { table[$0.windowID] ?? .none }
     }
 }

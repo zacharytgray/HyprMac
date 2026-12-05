@@ -1067,6 +1067,15 @@ commit body. L1b's result decides P8: cause confirmed, or "no repro", which mean
   `docs/debugging.md` "Tiled drag decisions and drops across monitors".
 - **Exit:** suite green; live drag check in L2.
 
+- **P7 as built.** The drag judges with `LayoutFit` user policy through its own floor closure
+  (`dragFitFloor`: a borrowed app hint reads as none). Preview, same-tree drop and cross-monitor
+  drop share one `fit`; a cross drop judges the release tree, then the source, before any write.
+  Seeded floors no longer refuse; the margin is 5 pt (the old `crowded` accepted drops up to 20 pt
+  short). A swap or drop, which makes no pin, can turn free splits to fit, like the keyboard swap.
+  A drag resize changes ratios only: it stops at a floor, and is refused with the old feedback
+  when it cannot move or would need an axis turn. `adjustedLayouts`, `crowded` and
+  `dragMinimumSize` are gone. A drop whose write and restore both fail still ends degraded.
+
 ### L2: live, on the hub, after P7
 
 See section 5. Exit: every item passes, or a failure is written up with its log lines before any

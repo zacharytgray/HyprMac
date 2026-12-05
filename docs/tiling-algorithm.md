@@ -830,6 +830,10 @@ the new automatic pins, and a turned rect still drops them. No fit is
 `.refusedBeforeWriting`. The key has already judged the same tree before
 starting its generation, so in practice the gate finds it fits.
 
+**A tiled drag** does not pass through the gate. It judges its own
+candidate with the same user policy before its first write, with its own
+floor closure (see "Pointer target insertion").
+
 **Background passes** pass the automatic policy. They are the reveal and
 workspace switch, a rect change under the same key, a gap or padding
 change, Retile All and max splits, the drift re-apply, a new window or a
@@ -1581,7 +1585,7 @@ past it:
   being refused on a sibling's word. When that attempt is accepted the entry
   becomes the window's own `observed` record at the size it took, and the
   app's hint comes down with it. A tiled drag (resize or drop) reads a
-  borrowed `appHint` as zero too (`dragMinimumSize`). An accepted drop lowers
+  borrowed `appHint` as zero too (`dragFitFloor`). An accepted drop lowers
   each borrowed entry, and the app's hint, to the size the window took, and
   keeps it `appHint`, so the next drag can still go smaller and the next
   ordinary pass does not pull the tile back out. A drop the app refuses is
@@ -1929,13 +1933,36 @@ This hard limit also applies to Hypr swaps and manual resize candidates;
 an existing tree deeper than a newly lowered limit is restored rather than
 applied. Keyboard swapping retains its existing path.
 
-The candidate's layout gets the known-minimum ratio adjustment. If a known
-minimum still overflows its slot by more than 20 points
-(`TilingConfig.frameToleranceXPx`), the drop is refused (`noRoom`) before
-any candidate write, and the captured frames are restored. Two windows with
-a 446 pt minimum height cannot stack in an 835 pt column, for example. This
-covers inserts, Hypr swaps and manual resizes. The cross-monitor drop uses
-the same check (`crowded`).
+`LayoutFit` judges the candidate with the user policy, the rule every user
+action shares (toggle, resize, swap, move, float→tile). It moves ratios
+first, then turns free axes: splits with no pin or an automatic one. The
+split the drag made is a user pin on the axis its edge chose, so a drop
+never turns it. A user policy never turns a user pin, never rebuilds and
+never drops a window, so a drop never floats anything. If no shape fits,
+the drop is refused (`noRoom`) before any candidate write, and the captured
+frames are restored. Two windows with a 446 pt minimum height cannot stack
+in an 835 pt column, for example. This covers inserts, Hypr swaps and manual
+resizes.
+
+A swap or a drop makes no pin of its own beyond the drag's split, so the
+tree it lands in may turn a free split to fit, as the keyboard swap does. A
+window too wide for a half-screen column can swap in when the free root
+turns the source into rows. A manual resize moves ratios only and never
+turns an axis. A resize past a floor stops at the floor when a ratio can
+give it room. A resize the floor holds where it was moves nothing, so it is
+refused (`noRoom`) with the beep and the shake, as the keyboard resize is.
+
+The drag reads floors through its own closure (`dragFitFloor`). A hint
+borrowed from another window of the app is set aside, as for any explicit
+request. The window's own `observed` floor is evidence and decides. A
+`seeded` floor, or one with no memory entry, is a guess: it never refuses a
+drop and only steers a ratio that has to move. A window fits its slot within
+5 points (`TilingConfig.minSizeConflictSlackPx`), the same slack as every
+other fit. Before the shared rule the drag counted seeded floors, moved at
+most one split per axis per window, left hand-set ratios alone, and let a
+floor overflow by 20 points. So a drop 5 to 20 points short of a floor now
+refuses, and a drop that needed two ratios moved, or a free axis turned, now
+lands.
 
 The engine applies the candidate through the verified sizing transaction
 and replaces the mapped tree only after all resulting frames are accepted.
@@ -1969,7 +1996,8 @@ drop places the window the way a same-tree drop does:
   The edge is measured from the point clamped into that tile.
 - A latched Hypr gesture swaps it with that tile. The
   two windows trade leaves, trees and workspaces. Both topologies stay as
-  they were. Ratios move only for a known-minimum conflict, as on any drop.
+  they were, unless `LayoutFit` has to move a ratio or turn a free axis
+  for a floor, as on any drop.
 - A workspace with no tiles takes the window as its tree root, swap or not.
 
 The source tree loses the window the way it would on a close, and a source
@@ -1980,11 +2008,11 @@ The release screen's tree is read before anything is written, and its
 members' actual frames become its originals for a rollback. The target tile is
 chosen from that tree's own layout slots, the same ones the live preview uses.
 Both candidates are private clones from `BSPTree`, built in the engine's drop
-path. Each must stay within its own screen's Max Splits. Each layout gets the
-same known-minimum ratio adjustment and refusal as a same-tree drop. If a
-known minimum still overflows its slot by more than 20 points
-(`TilingConfig.frameToleranceXPx`, the overshoot a readback may show), the
-drop is refused (`noRoom`) before any candidate write. The release screen's
+path. Each must stay within its own screen's Max Splits. `LayoutFit` judges
+both trees with the user policy, the release screen's first, before anything
+is written on either screen. If either does not fit, the drop is refused
+(`noRoom`) and only the source is put back. When both fit, the trees it
+judged are the ones written and published. The release screen's
 frames go out first, then the source's. Each screen has its own
 `FrameSizingAttempt` against its own usable frame. A window crossing screens
 takes the engine's write order, and two displays with different backing
@@ -2168,6 +2196,13 @@ Two gaps remain:
   keep the old pre-shape and do not drop. The next retile of the key does.
 - Moves, batch moves and retests keep the pre-shape and skip the parked
   follow-up until they get their own routing.
+
+### A drag whose write and rollback both fail
+
+A tiled drag that is refused after its writes began, and whose rollback is
+refused too, still ends `degraded`, as before. It does not go to the no-fit
+outcome that floats the fewest windows. The key is marked unverified and
+the next accepted layout settles it.
 
 ### Seeded floors at startup
 

@@ -670,7 +670,7 @@ class TilingEngine {
     /// only repeats the resize the user just watched.
     ///
     /// An explicit request — a float→tile, a move, the fit diagnostic, a
-    /// tiled drag (`dragMinimumSize`) — sets aside an app hint too. A hint
+    /// tiled drag (`dragFitFloor`) — sets aside an app hint too. A hint
     /// is another window's evidence, and this window has never been asked;
     /// without this the hinted window has no way back into a tree and only a
     /// restart clears it.
@@ -685,15 +685,14 @@ class TilingEngine {
         return minSizes.minimumSize(for: window)
     }
 
-    /// The bound a tiled drag honours. A drag is the user asking, so a hint
-    /// borrowed from another window of the app is set aside like any other
-    /// explicit request; the window's own evidence still counts. If the app
+    /// The floor a tiled drag hands `LayoutFit`. A drag is the user asking,
+    /// so a hint borrowed from another window of the app is set aside like
+    /// any other explicit request; the window's own evidence still counts,
+    /// and a seeded guess only steers, as `fitFloor` reads it. If the app
     /// really refuses, the drop is restored as for any refusal.
-    private func dragMinimumSize(for window: HyprWindow?) -> CGSize {
-        guard let window, minSizes.entry(for: window.windowID)?.provenance != .appHint else {
-            return .zero
-        }
-        return minimumSize(for: window)
+    private func dragFitFloor(_ window: HyprWindow) -> LayoutFit.Floor {
+        guard minSizes.entry(for: window.windowID)?.provenance != .appHint else { return .none }
+        return fitFloor(window)
     }
 
     /// A drop the windows took. A borrowed hint it set aside comes down to
@@ -1032,7 +1031,7 @@ class TilingEngine {
             return .unknown(.superseded)
         }
         let transaction = TiledDragTransaction(ioFactory: frameSizingIOFactory,
-                                               minimumSize: dragMinimumSize(for:))
+                                               floor: dragFitFloor)
         return transaction.capture(
             draggedID: draggedID, tree: sourceTree, context: context,
             generation: generation,
@@ -1067,7 +1066,7 @@ class TilingEngine {
             floatingIDs: initialLocation.floatingIDs, sourceTree: sourceTree
         ) else { return .unknown(.superseded) }
         let transaction = TiledDragTransaction(ioFactory: frameSizingIOFactory,
-                                               minimumSize: dragMinimumSize(for:))
+                                               floor: dragFitFloor)
         return transaction.capture(
             pointer: pointer, tree: sourceTree, context: context,
             occludingWindows: occludingWindows, generation: generation,
@@ -1166,7 +1165,7 @@ class TilingEngine {
 
         guard currentContext() == snapshot.context else { return .superseded }
         let transaction = TiledDragTransaction(ioFactory: frameSizingIOFactory,
-                                               minimumSize: dragMinimumSize(for:))
+                                               floor: dragFitFloor)
         let outcome: TiledDragDropOutcome
         var crossTarget: CrossMonitorTarget?
         if case let .crossMonitor(pointer, swapRequested) = mode {
@@ -1380,7 +1379,7 @@ class TilingEngine {
     /// and layouts the drop itself builds. nil when that drop would restore.
     func tiledDragPreviewFrame(_ snapshot: TiledDragSnapshot, plan: TiledDropPlan, swap: Bool,
                                target: TiledDragCrossTarget?) -> CGRect? {
-        TiledDragTransaction(ioFactory: frameSizingIOFactory, minimumSize: dragMinimumSize(for:))
+        TiledDragTransaction(ioFactory: frameSizingIOFactory, floor: dragFitFloor)
             .previewFrame(snapshot, plan: plan, swap: swap, target: target)
     }
 

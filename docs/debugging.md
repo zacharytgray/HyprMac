@@ -1739,6 +1739,21 @@ Release build. Everything else is `.notice`.
   ws<M> refused: <rejection>`, `… accepted but not fully written: <failure> —
   restoring both trees` and `… release screen read failed reason=<…> —
   restoring the source`.
+- `tiled drag: no room for <id> min=<w,h> slot=<w,h>`, or the same after
+  `tiled drag across monitors:`, means `LayoutFit` refused the drop with the
+  user policy and the drop restored with nothing else written. `min` is the
+  floor that decided. It is always evidence: an `observed` floor, never a
+  seeded guess or a hint borrowed from another window of the app. `slot` is
+  that window's slot in the tree the drop built, before any ratio moved. A
+  floor may overflow its slot by 5 points, not 20 as before. Check
+  `knownMinimumSizes` in the state dump for the floor's provenance.
+- `tiled drag: no room for resize of <id> — a floor holds the split where
+  it was` means a resize that would have moved nothing. It restores and
+  beeps, as the keyboard resize does. A resize never turns an axis, so one
+  that needs a turned axis logs the plain `no room for` line.
+- `tiled drag: layout fit reshaped(flippedAxes) ws<N> windows=[…]` means the
+  drop fit only after a free split turned. The split the drag made never
+  turns. The preview computes the same verdict without logging it.
 
 Failure reasons print raw AX codes, for example `writeFailed(77705, -25204)`
 (`-25204` is `kAXErrorCannotComplete`, what an AX messaging timeout

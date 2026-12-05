@@ -62,8 +62,8 @@ enum TilingConfig {
 
     // MARK: - frame readback (two-pass layout)
 
-    // per-window match tolerance in the verified readback, and how far a known
-    // minimum may overflow its slot. ignores rounding noise.
+    // per-window match tolerance in the verified readback. ignores rounding
+    // noise. a floor's own slack is minSizeConflictSlackPx.
     static let frameToleranceXPx: CGFloat = 20
 
     // MARK: - pointer input
