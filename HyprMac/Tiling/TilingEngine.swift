@@ -2498,6 +2498,16 @@ class TilingEngine {
             guard layoutGeneration == attempt.generation else { return degraded() }
         }
         guard attempt.fit.dropsIncumbents else { return degraded() }
+        // a drop only when the floors are why: `LayoutFit` on the same tree
+        // finds no shape that holds them. a tile that landed in the wrong
+        // spot overlaps too, and ends degraded as next
+        let request = fitRequest(for: attempt.judged, in: attempt.rect, policy: .automatic,
+                                 newcomers: attempt.newcomerIDs, maxDepth: attempt.fit.maxDepth)
+        guard case .cannotFit = LayoutFit.judge(request) else {
+            hyprLog(.debug, .tiling, "layout fit: \(attempt.fit.scope) source=parkedFollowUp"
+                    + " — the floors fit, nothing dropped for an overlap")
+            return degraded()
+        }
         let written = Set(attempt.windows.map(\.windowID))
         let drop = LayoutFit.chooseDrops(fitRequest(for: attempt.tree, in: attempt.rect, policy: .automatic,
                                                     newcomers: attempt.newcomerIDs,
@@ -2883,9 +2893,14 @@ class TilingEngine {
     /// The tree next (67cf0c6) writes first for `tree`: a copy with every
     /// known floor that overflows its slot pre-shaped by
     /// `adjustForMinSizes`, aspect turns and saved ratios as they fall.
-    /// nil when that tree truly can't fit: an evidence floor more than the
-    /// slack over its slot. Then, and only then, the `LayoutFit` ladder
-    /// decides. `adjusted` says whether the pre-shape moved a ratio.
+    /// `adjusted` says whether the pre-shape moved a ratio.
+    ///
+    /// A pre-shape that leaves an evidence floor short still counts as
+    /// next's tree when next's own adjusted pass, run after the refusal it
+    /// would get, settles every floor (`nextAdjustedPassSettles`). Next
+    /// writes it, is refused, and the adjusted pass fits it, so the branch
+    /// does the same. nil only when next's flow would still end short or
+    /// overlapping. Then, and only then, the `LayoutFit` ladder decides.
     private func nextShape(_ tree: BSPTree, in rect: CGRect,
                            fit: FitGate) -> (tree: BSPTree, adjusted: Bool)? {
         let shaped = tree.deepClone()
@@ -2893,15 +2908,59 @@ class TilingEngine {
         if !known.isEmpty {
             shaped.adjustForMinSizes(known, in: rect, gap: gapSize, padding: outerPadding)
         }
-        guard LayoutFit.meetsEvidenceFloors(shaped, in: rect, gap: gapSize, padding: outerPadding,
-                                            floor: fitFloor) else {
-            hyprLog(.debug, .tiling, "layout fit: \(fit.scope) source=\(fit.source)"
-                    + " — next's tree leaves an evidence floor short, the ladder decides")
+        let head = "layout fit: \(fit.scope) source=\(fit.source)"
+        if LayoutFit.meetsEvidenceFloors(shaped, in: rect, gap: gapSize, padding: outerPadding,
+                                         floor: fitFloor) {
+            hyprLog(.debug, .tiling, head + " verdict=fits next=\(known.isEmpty ? "plain" : "preShaped")")
+            return (shaped, !known.isEmpty)
+        }
+        guard nextAdjustedPassSettles(shaped, in: rect) else {
+            hyprLog(.debug, .tiling, head + " — next's tree leaves an evidence floor short, the ladder decides")
             return nil
         }
-        hyprLog(.debug, .tiling, "layout fit: \(fit.scope) source=\(fit.source) verdict=fits"
-                + " next=\(known.isEmpty ? "plain" : "preShaped")")
+        hyprLog(.debug, .tiling, head + " verdict=fits next=adjustedPass")
         return (shaped, !known.isEmpty)
+    }
+
+    /// Whether next's adjusted pass, run on `shaped` after the refusal its
+    /// write would get, settles every evidence floor. The same steps as
+    /// `answerRefusal`: each window whose evidence floor overflows its slot
+    /// refuses at that floor, `adjustForMinSizes` gives way on user ratios,
+    /// one more try for the known floors it still breaks, then next's
+    /// `resolves` check. The adjusted tree must also hold every evidence
+    /// floor within the slack, or next would end short or overlapping.
+    private func nextAdjustedPassSettles(_ shaped: BSPTree, in rect: CGRect) -> Bool {
+        let slack = LayoutFit.slack
+        let refusals: [(window: HyprWindow, actual: CGSize)] =
+            writable(shaped.layout(in: rect, gap: gapSize, padding: outerPadding)).compactMap { window, slot in
+                let floor = fitFloor(window)
+                guard floor.isEvidence,
+                      floor.size.width > slot.width + slack || floor.size.height > slot.height + slack
+                else { return nil }
+                return (window, CGSize(width: max(floor.size.width, slot.width),
+                                       height: max(floor.size.height, slot.height)))
+            }
+        guard !refusals.isEmpty else { return false }
+        let adjusted = shaped.deepClone()
+        adjusted.adjustForMinSizes(refusals, in: rect, gap: gapSize, padding: outerPadding,
+                                   givingWayOnUserSet: true)
+        var layouts = writable(adjusted.layout(in: rect, gap: gapSize, padding: outerPadding))
+        var broken = knownMinimumConflicts(in: layouts)
+        if !broken.isEmpty {
+            adjusted.adjustForMinSizes(broken, in: rect, gap: gapSize, padding: outerPadding,
+                                       givingWayOnUserSet: true)
+            layouts = writable(adjusted.layout(in: rect, gap: gapSize, padding: outerPadding))
+            broken = knownMinimumConflicts(in: layouts)
+        }
+        guard broken.isEmpty else { return false }
+        let frames = Dictionary(layouts.map { ($0.0.windowID, $0.1) }, uniquingKeysWith: { first, _ in first })
+        let tolerance = FrameSizingConfiguration().sizeOvershootTolerance
+        let resolves = refusals.allSatisfy { window, actual in
+            guard let frame = frames[window.windowID] else { return false }
+            return actual.width <= frame.width + tolerance && actual.height <= frame.height + tolerance
+        }
+        return resolves && LayoutFit.meetsEvidenceFloors(adjusted, in: rect, gap: gapSize,
+                                                         padding: outerPadding, floor: fitFloor)
     }
 
     /// `tree`, or a copy without its automatic pins when `rect` has the

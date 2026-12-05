@@ -803,6 +803,62 @@ final class NextParityTests: XCTestCase {
         XCTAssertEqual(rig.fingerprint(trees: [(1, laptop), (2, laptop), (3, laptop)]), "setters=0 batches=[] frames=[641:8,-1432,1268x1424 642:1284,-1432,1268x1424 643:5511,-1,744x966 644:5511,-1,744x479 645:5511,-1,744x479 646:5511,-1,1268x1424 647:5511,-1,1268x1424] trees=[ws1:(0.5000 Ha 641 642) last=1512x982 ws2:(0.5500 Ha u 643 (0.5000 Va 644 645)) last=1512x982 ws3:(0.5000 Ha 646 647) last=1512x982] floors=[643:600x0/observed]")
     }
 
+    // MARK: - a user ratio next's adjusted pass settles
+
+    /// a hidden restore of a hand-set 0.3 split under A's 700 floor. the
+    /// pre-shape keeps the user ratio, the reveal is refused, and next's
+    /// adjusted pass gives the ratio way
+    func testAHiddenRestoreWhoseUserRatioTheAdjustedPassMoves() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)])
+        let a = rig.window(901), b = rig.window(902)
+        rig.refuse(a, CGSize(width: 700, height: 0))
+        let saved = LayoutNode.split(override: .horizontal, ratio: 0.3, userSet: true,
+                                     left: rig.leaf(901), right: rig.leaf(902))
+        rig.park([a, b])
+        let outcome = rig.engine.rebuildTree(forWorkspace: 1, screen: rig.screen, from: saved,
+                                             windows: [a, b], applyFrames: false, resolve: rig.resolve)
+        let published = rig.tree(1, rig.screen)
+        rig.app.reset()
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
+        XCTAssertEqual("outcome=\(outcome) published=\(published) " + rig.fingerprint(), "outcome=rebuilt(inserted: 0, refusedNewcomers: []) published=(0.3000 H u 901 902) last=nil setters=12 batches=[ | 901:567x1064 | 902:1329x1064 | 901:700x1064,902:1196x1064] frames=[901:8,-1072,700x1064 902:716,-1072,1196x1064] tree=(0.3697 H u 901 902) last=1920x1080 floors=[901:700x0/observed]")
+    }
+
+    /// the same user ratio on a visible restore of three windows
+    func testAVisibleRestoreWhoseUserRatioTheAdjustedPassMoves() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)])
+        let a = rig.window(921), b = rig.window(922), c = rig.window(923)
+        rig.refuse(a, CGSize(width: 700, height: 0))
+        let saved = LayoutNode.split(override: .horizontal, ratio: 0.3, userSet: true,
+                                     left: rig.leaf(921),
+                                     right: .split(override: nil, ratio: 0.5, userSet: false,
+                                                   left: rig.leaf(922), right: rig.leaf(923)))
+        let outcome = rig.engine.rebuildTree(forWorkspace: 1, screen: rig.screen, from: saved,
+                                             windows: [a, b, c], applyFrames: true, resolve: rig.resolve)
+        XCTAssertEqual("outcome=\(outcome) " + rig.fingerprint(), "outcome=rebuilt(inserted: 0, refusedNewcomers: []) setters=18 batches=[921:567x1064,922:660x1064,923:660x1064 | 921:700x1064,922:594x1064,923:594x1064] frames=[921:8,-1072,700x1064 922:716,-1072,594x1064 923:1318,-1072,594x1064] tree=(0.3697 H u 921 (0.5000 922 923)) last=nil floors=[921:700x0/observed]")
+    }
+
+    /// a split resized by keyboard on a 2560 desk, then unplugged to the
+    /// laptop with A's 800 floor known. the reveal writes next's pre-shape,
+    /// is refused, and the adjusted pass moves the user ratio
+    func testAnUnplugWhoseUserRatioTheAdjustedPassMoves() {
+        let big = ParityScreen(x: 0, width: 2560, height: 1440)
+        let laptop = ParityScreen(x: 3000, width: 1512, height: 982)
+        let rig = ParityRig(screens: [big, laptop], listed: true)
+        let a = rig.window(931), b = rig.window(932)
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: big)
+        for _ in 0..<3 { _ = rig.engine.resizeInDirection(b, direction: .left, onWorkspace: 1, screen: big) }
+        rig.refuse(a, CGSize(width: 800, height: 0))
+        let before = rig.tree(1, big)
+        rig.screens = [laptop]
+        rig.engine.displayManager.refresh()
+        rig.engine.handleDisplayChange(currentScreens: [laptop], homeScreenForWorkspace: { _ in laptop })
+        let published = rig.tree(1, laptop)
+        rig.park([a, b])
+        rig.app.reset()
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: laptop)
+        XCTAssertEqual("before=\(before) published=\(published) " + rig.fingerprint(screen: laptop), "before=(0.3500 Ha u 931 932) last=2560x1440 published=(0.3500 Ha u 931 932) last=1512x982 setters=14 batches=[ | 931:520x966 | 931:520x966 | 932:968x966 | 932:968x966 | 931:800x966,932:688x966] frames=[931:3008,8,800x966 932:3816,8,688x966] tree=(0.5374 Ha u 931 932) last=1512x982 floors=[931:800x0/observed]")
+    }
+
     // MARK: - helpers
 
     /// two, then three, then four windows, one arriving at a time

@@ -591,14 +591,17 @@ pre-shape and log no `layout fit:` line. The gate logs under `category:
 tiling`:
 
 ```
-layout fit: ws=<n> key=sid<screenID> source=<source> verdict=fits next=<plain|preShaped>
+layout fit: ws=<n> key=sid<screenID> source=<source> verdict=fits next=<plain|preShaped|adjustedPass>
 layout fit: ws=<n> key=sid<screenID> source=<source> — next's tree leaves an evidence floor short, the ladder decides
 layout fit: ws=<n> key=sid<screenID> source=<source> verdict=fits ratios=<kept|moved> took=<µs>µs
 layout fit: ws=<n> key=sid<screenID> source=<source> verdict=reshaped(<flippedAxes|droppedUserPins|rebuilt>) floors=[<id>:<w>x<h>/<observed|appHint>, …]
 ```
 
-The first is next's own tree, written unchanged. Only after the second
-does `LayoutFit` judge the tree. `source` is `tile` for most background
+The first is next's own tree, written unchanged. `next=adjustedPass`
+means the pre-shape leaves a floor short but next's adjusted pass would
+settle it after the refusal, so the pass writes it and that refusal and
+adjusted pass follow, as in next. Only after the second does `LayoutFit`
+judge the tree. `source` is `tile` for most background
 passes (reveal, switch, Retile All, admission and its retry, a move,
 drift, gap and rect changes), `retest` for a move's or a reveal's retest
 pass, `restore`, `scratchpad`, `maximizeEnd`, `removal` or `reask`. A tree
@@ -860,9 +863,11 @@ One stranded window gets one of the first two lines, never both.
 about 250 ms out. `admission refusal judged:` names the windows that get no
 retry at all: the pass already judged them with the bounds it was told to
 ignore, so a second attempt would decide the same way. Their next turn floats
-them where they stand. A newcomer the fit check turned away from a pass that
-was otherwise accepted, such as a move settled at the reveal, logs
-`cause=noFittingSlot(<id>)` here and `first=noFittingSlot(<id>)` on its float.
+them where they stand. A newcomer the fit check turned away (not smart
+insert) from a pass that was otherwise accepted, such as a move settled at
+the reveal, logs `cause=noFittingSlot(<id>)` here and
+`first=noFittingSlot(<id>)` on its float. One smart insert refused logs no
+cause, as in next.
 
 A window that closes or moves away leaves a gap its neighbours grow into. When
 that pass fails on an AX error (a setter, read or cleanup error, or a
@@ -2764,13 +2769,16 @@ and may write one later pass:
 ```
 layout fit parked follow-up accepted: ws=<n> key=sid<screenID>
 layout fit: ws=<n> key=sid<screenID> source=parkedFollowUp verdict=cannotFit drop=[<id>] kept=[<id>, …] floors=[…] — the originals are parked and these tiles overlap
+layout fit: ws=<n> key=sid<screenID> source=parkedFollowUp — the floors fit, nothing dropped for an overlap
 ```
 
 The first means its re-ask was accepted. The second means the follow-up
-could not write a fitting layout and the tiles on screen overlapped, so
-it left the fewest out. They float in place with `cause=fitDrop`. It acts
-only when the attempt learned a size conflict and did not end on a
-timeout.
+could not write a fitting layout, no shape holds the evidence floors, and
+the tiles on screen overlapped, so it left the fewest out. They float in
+place with `cause=fitDrop`. The third is `.debug`: the floors fit, so an
+overlap came from a tile that landed in the wrong spot, and the pass
+ends degraded as in next. It acts only when the attempt learned a size
+conflict and did not end on a timeout.
 
 Each layout attempt logs one `.debug` line:
 

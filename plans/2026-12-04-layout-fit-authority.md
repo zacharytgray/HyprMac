@@ -1375,7 +1375,7 @@ more than 5 pt, or tiles overlap or can't be placed.
   in next. The change lives on the local branch
   `fix/unnamed-display-snapshot-key`.
 - **Tests.** `NextParityTests` passes on 67cf0c6 and on this branch
-  with the same expected strings (47 scenarios after step I-3).
+  with the same expected strings (50 scenarios after step I-4).
 
 ### Step I-2: user actions as next
 
@@ -1445,3 +1445,26 @@ that fix lives only in the automatic passes (892cde4).
   next's outcome. Centering it again would need a decision.
 - **Tests.** `NextParityTests` has 47 scenarios and passes on 67cf0c6
   and on this branch with the same expected strings.
+
+### Step I-4: next's adjusted pass decides first
+
+- **Adjusted pass counts as next's tree.** Next's pre-shape never moves a
+  hand-set ratio. Next writes it, is refused, and its adjusted pass gives
+  the ratio way (`givingWayOnUserSet`) and fits. The branch sent that
+  case to the ladder, so it wrote fewer setters in fewer rounds. Now
+  `nextShape` also asks `nextAdjustedPassSettles`: next's adjusted pass
+  run on the pre-shape at the known evidence floors, with next's
+  `resolves` check and every evidence floor held. When it settles, the
+  pass writes the pre-shape and next's refusal and adjusted pass follow
+  unchanged. `judgeForPublish` publishes such a tree unchanged. The
+  ladder runs only when next's flow would still end short or
+  overlapping, so a side-by-side that truly can't fit still stacks:
+  Messages and Todoist (639 + 1064 on 1496), or 1100 + 850 on 1904.
+- **Parked drops need the floors.** The parked follow-up drops only when
+  `LayoutFit` finds no shape that holds the evidence floors. An overlap
+  from a tile that landed in the wrong spot ends degraded, as next.
+- **Log cause.** `noFittingSlot(<id>)` is recorded and logged only for a
+  newcomer the fit check turned away (`fitRefusedIDs`). One smart insert
+  refused logs no cause, as next.
+- **Tests.** `NextParityTests` has 50 scenarios (three user-ratio cases
+  the adjusted pass settles) and passes on 67cf0c6 and on this branch.

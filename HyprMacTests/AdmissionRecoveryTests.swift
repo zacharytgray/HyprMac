@@ -79,6 +79,21 @@ final class AdmissionRecoveryTests: XCTestCase {
         XCTAssertEqual(harness.attempts.map(\.newcomers), [[26]])
     }
 
+    /// an accepted pass turned away 26 by smart insert and 27 by the fit
+    /// check. only 27 names a cause; 26 floats with none, as next
+    func testOnlyANewcomerTheFitCheckTurnedAwayFloatsWithNoFittingSlot() throws {
+        harness.add(27)
+        var result = failedAdmission([], published: [11], failure: nil, restored: [], refused: [26, 27])
+        result.fitRefusedIDs = [27]
+        recovery.note(result)
+        harness.fire()
+
+        let reasons = Dictionary(uniqueKeysWithValues: harness.floated.map { ($0.id, $0.reason) })
+        let smartInsert = try XCTUnwrap(reasons[26]), fit = try XCTUnwrap(reasons[27])
+        XCTAssertTrue(smartInsert.contains("first=none"), smartInsert)
+        XCTAssertTrue(fit.contains("first=noFittingSlot(27)"), fit)
+    }
+
     func testPreflightRefusalFloatsWithoutAnotherSizingAttempt() throws {
         recovery.note(failedAdmission([], published: [11], failure: nil, restored: [], refused: [26]))
         harness.fire()

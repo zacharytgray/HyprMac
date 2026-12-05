@@ -836,6 +836,44 @@ final class TilingEngineVerifiedLayoutTests: XCTestCase {
                        "the follow-up did not act: \(lines.filter { $0.hasPrefix("layout fit:") })")
     }
 
+    /// the timeout above leaves the key unverified with both tiles. the
+    /// next pass, with a budget to spend, writes a layout where no two
+    /// tiles overlap and verifies it
+    func testThePassAfterATimedOutFollowUpLeavesNoOverlap() {
+        let rig = ParkedRevealRig([1: CGSize(width: 600, height: 400), 2: CGSize(width: 600, height: 200)])
+        rig.spendBudgetAfterSizeWrites = 8
+        _ = rig.reveal()
+        XCTAssertFalse(rig.engine.unverifiedLayouts.isEmpty, "precondition: the timeout left it unverified")
+        XCTAssertEqual(rig.treeIDs, [1, 2])
+
+        rig.spendBudgetAfterSizeWrites = nil
+        rig.sizesWritten = []
+        _ = rig.reveal()
+
+        XCTAssertFalse(rig.sizesWritten.isEmpty, "the next pass wrote the tiles")
+        XCTAssertEqual(rig.treeIDs, [1, 2], "nothing left out")
+        XCTAssertTrue(rig.tileOverlaps().isEmpty, "no two tiles overlap: \(rig.tileFrames)")
+        XCTAssertTrue(rig.engine.unverifiedLayouts.isEmpty, "the next pass verified it")
+    }
+
+    /// side by side is refused and teaches the widths. the stacked re-ask
+    /// fits every floor, but 1 lands 60 pt low wherever it is put, so the
+    /// stack overlaps. the floors are not why, so the follow-up drops
+    /// nothing and ends degraded, as next
+    func testAParkedFollowUpDropsNothingForATileThatLandedInTheWrongSpot() {
+        let rig = ParkedRevealRig([1: CGSize(width: 600, height: 400), 2: CGSize(width: 600, height: 200)])
+        rig.landPosition = { id, p in id == 1 ? CGPoint(x: p.x, y: p.y + 60) : p }
+
+        var lines: [String] = []
+        lines = loggedLines { _ = rig.reveal() }
+
+        XCTAssertFalse(rig.tileOverlaps().isEmpty, "precondition: the mis-land overlaps: \(rig.tileFrames)")
+        XCTAssertEqual(rig.treeIDs, [1, 2], "nothing left out")
+        XCTAssertFalse(lines.contains { $0.contains("source=parkedFollowUp verdict=cannotFit") },
+                       "no drop: \(lines.filter { $0.hasPrefix("layout fit") })")
+        XCTAssertFalse(rig.engine.unverifiedLayouts.isEmpty, "degraded, as next")
+    }
+
     /// the recovery floats a dropped window 250 ms after its pass. a retile
     /// in between leaves it out and writes it nothing
     func testRetileWithin250msDoesNotWriteTheDroppedWindow() {
@@ -868,9 +906,13 @@ final class TilingEngineVerifiedLayoutTests: XCTestCase {
         XCTAssertEqual(rig.engine.maximize(three, onWorkspace: 1, screen: rig.screen), .maximized)
         rig.frames = parked
         rig.caps[3] = CGSize(width: 300, height: 300)
-        // 1 lands 5 pt off wherever it is put, so the follow-up's re-ask is
-        // not accepted either: its drop stays in the tree the pass holds
-        rig.landPosition = { id, p in id == 1 ? CGPoint(x: p.x + 5, y: p.y) : p }
+        // 1's floor is known, so once 2 teaches its own the floors are why
+        // nothing fits and the follow-up may drop
+        rig.knowFloor(1, width: 600, height: 500)
+        // 1 lands 30 pt right wherever it is put, over 2, so the follow-up's
+        // re-ask is not accepted either: its drop stays in the tree the
+        // pass holds
+        rig.landPosition = { id, p in id == 1 ? CGPoint(x: p.x + 30, y: p.y) : p }
         rig.sizesWritten = []
 
         var lines: [String] = []

@@ -1039,8 +1039,10 @@ restores, scratchpad, maximize end, removal, moves and their retests)
 goes through the write gate in `applyVerifiedLayoutAttempt`, next first:
 the gate builds the tree 67cf0c6 would write (`nextShape`, pre-shaped by
 `adjustForMinSizes` for known floors) and writes it unchanged when it
-meets every evidence floor. Only when it truly can't fit does `LayoutFit`
-run its ladder. After a refusal, `answerRefusal` runs next's adjusted
+meets every evidence floor. A pre-shape that next's own adjusted pass
+would settle after its refusal counts as next's tree too
+(`nextAdjustedPassSettles`), so next's refusal and adjusted pass run
+unchanged. Only when it truly can't fit does `LayoutFit` run its ladder. After a refusal, `answerRefusal` runs next's adjusted
 pass, topology recovery and rollback. It asks `LayoutFit` once more (the
 re-ask) only when an original is parked, so no rollback exists.
 `TilingEngine.retesting(_:)` only marks a retest's passes, so the gate
@@ -1076,8 +1078,10 @@ the recovery. A newcomer smart insert found no slot for is not handed
 off then, as in next. A refused pass whose originals are parked
 has no rollback, so `parkedFollowUp` asks once more and, when tiles still
 overlap, picks the drops with `LayoutFit.chooseDrops`. It does so only
-when the attempt learned a size conflict and did not time out; after a
-timeout it stays degraded, as next does. A pass that keeps the
+when the attempt learned a size conflict, did not time out, and
+`LayoutFit` finds no shape that holds the evidence floors. After a
+timeout, or an overlap from a tile that landed in the wrong spot, it
+stays degraded, as next does. A pass that keeps the
 pre-shape skips it and ends degraded, as in next.
 
 Drops belong to the attempt that chose them. `applyVerifiedLayout` checks

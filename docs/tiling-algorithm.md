@@ -762,9 +762,19 @@ and saved ratios as they fall, pre-shaped by `adjustForMinSizes` for every
 known floor that overflows its slot. When that tree meets every evidence
 floor within the 5 pt slack, the pass writes it unchanged. It adds no
 pin, nudges no ratio and forgets no saved boundary. The `.debug` line is
-`verdict=fits next=plain` or `next=preShaped`. Only when it leaves an
-evidence floor short (`— next's tree leaves an evidence floor short, the
-ladder decides`) does the rest of the gate run. The in-place check comes
+`verdict=fits next=plain` or `next=preShaped`. A pre-shape that leaves an
+evidence floor short still counts as next's tree when next's own adjusted
+pass would settle it (`nextAdjustedPassSettles`). That pass is the one
+`answerRefusal` runs after a refusal: each window whose evidence floor
+overflows its slot refuses at that floor, `adjustForMinSizes` gives way
+on a user ratio, it tries once more for the known floors it still breaks,
+and the result must pass next's `resolves` check and hold every evidence
+floor. When it does, the pass writes the pre-shape unchanged (`.debug`
+`verdict=fits next=adjustedPass`). Next's refusal and adjusted pass then
+run as in 67cf0c6, with the same writes and rounds. A hand-set ratio that
+blocks the pre-shape is the usual case. Only when next's flow would still
+end short or overlapping (`— next's tree leaves an evidence floor short,
+the ladder decides`) does the rest of the gate run. The in-place check comes
 first: when every window already stands on the plain layout within a
 point, the pass is accepted in place and the judge is skipped. That
 acceptance is one of the two ways a false floor comes down. Otherwise
@@ -818,8 +828,9 @@ Pause, which runs the same migration), the tree kept when two trees of
 one workspace meet on a screen, and a layout restore on a hidden
 workspace. Each judges the tree first, with the automatic policy, in the
 rect the tree will be laid out in (`judgeForPublish`). Next first, as at
-the gate: when `nextShape` holds every evidence floor, the tree is
-published unchanged. So is a tree `LayoutFit` finds fitting; the
+the gate: when `nextShape` holds every evidence floor, or next's
+adjusted pass would settle it at the reveal, the tree is published
+unchanged. So is a tree `LayoutFit` finds fitting; the
 reveal's own pass settles its ratios. Only a reshape or a `cannotFit`
 changes the tree. A reshape goes into the tree in place: its root, and the rect it was judged for as
 `lastLayoutRect`. So the tree keeps its identity, held and
@@ -1016,7 +1027,12 @@ the one routing point for this case. It judges with no bypass:
    every layout the attempt wrote and the `PassBudget` has room, one later
    pass writes it. Accepted, the tree takes it (`layout fit parked
    follow-up accepted`).
-2. Otherwise, for a pass that may drop, when tiles on screen overlap,
+2. Otherwise, for a pass that may drop, `LayoutFit` judges the pass's
+   tree on the evidence floors. Only a `cannotFit` goes on: the floors
+   are why the tiles overlap. A tile that landed in the wrong spot
+   overlaps too, but every floor fits, so the outcome stays degraded with
+   nothing dropped, as in 67cf0c6 (`.debug` `— the floors fit, nothing
+   dropped for an overlap`). When tiles on screen overlap,
    `LayoutFit.chooseDrops` picks the fewest to leave out among them. Up
    to 8 tiles (`exactDropLimit`) it tries every set: the smallest wins,
    then the one with the fewest protected windows, then the fewest

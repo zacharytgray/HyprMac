@@ -320,9 +320,10 @@ final class AdmissionRecovery {
             return
         }
         // a newcomer the fit check turned away from a pass that was then
-        // accepted has no failure of its own: it found no slot
+        // accepted has no failure of its own: it found no slot. one smart
+        // insert refused keeps next's nil
         func cause(_ id: CGWindowID) -> FrameSizingFailure? {
-            result.failure ?? (result.refusedIDs.contains(id) ? .noFittingSlot(id) : nil)
+            result.failure ?? (result.fitRefusedIDs.contains(id) ? .noFittingSlot(id) : nil)
         }
         for id in stranded {
             records[id] = Record(workspace: result.workspace, screen: result.screen,
@@ -339,10 +340,11 @@ final class AdmissionRecovery {
                     Self.strandedLog(ids: retrying, workspace: result.workspace,
                                      retryIn: Int(retryDelay * 1000), cause: result.failure))
         }
-        if let first = judged.min() {
+        if !judged.isEmpty {
+            let named = judged.filter { result.fitRefusedIDs.contains($0) }.min()
             hyprLog(.notice, .tiling,
                     Self.strandedLog(ids: judged, workspace: result.workspace,
-                                     retryIn: nil, cause: cause(first)))
+                                     retryIn: nil, cause: result.failure ?? named.flatMap(cause)))
         }
         arm()
     }
