@@ -235,6 +235,13 @@ class TilingEngine {
         maxSplitsPerMonitor[screen.localizedName] ?? TilingConfig.defaultMaxDepth
     }
 
+    /// `maxDepth(for:)` of the live screen `key` sits on, else the default:
+    /// the one limit smart insert and the fit judge share
+    private func maxDepth(for key: TilingKey) -> Int {
+        displayManager.screens.first { TilingKey(workspace: key.workspace, screen: $0) == key }
+            .map { maxDepth(for: $0) } ?? TilingConfig.defaultMaxDepth
+    }
+
     /// Extra room at the bottom of one workspace's tiles, in points. Only
     /// the tutorial sets it, for its practice workspace, so the lesson card
     /// covers no tile; it lives in memory and is cleared when practice ends.
@@ -709,10 +716,13 @@ class TilingEngine {
     /// `.rebuilt(refusedNewcomers:)`.
     ///
     /// With `applyFrames` the layout runs the same verified sizing as
-    /// `tileWindows` and publishes only on acceptance. Pass `false` for a
-    /// hidden workspace: its windows are parked, so the shape is
-    /// published with the key marked unverified, and the next accepted
-    /// tile (the show) clears the mark.
+    /// `tileWindows`, whose gate judges the saved shape after its in-place
+    /// check, and publishes only on acceptance. Pass `false` for a hidden
+    /// workspace: its windows are parked, so the shape is judged here
+    /// (`judgeForPublish`) and published with the key marked unverified,
+    /// and the next accepted tile (the show) clears the mark. Either way a
+    /// shape that no longer fits is reshaped, and a saved pin that blocks
+    /// the fit gives way.
     func rebuildTree(forWorkspace workspace: Int, screen: NSScreen, from root: LayoutNode,
                      windows: [HyprWindow], applyFrames: Bool,
                      resolve: (SavedWindowRef) -> HyprWindow?) -> LayoutRebuildOutcome {
@@ -770,6 +780,14 @@ class TilingEngine {
         guard refusedIncumbents.isEmpty else {
             hyprLog(.notice, .lifecycle, "layout rebuild ws\(workspace): no slot for admitted \(refusedIncumbents) — kept live tree")
             return .refusedIncumbents(refusedIncumbents.sorted())
+        }
+
+        // the saved shape was never judged against this rect. a visible
+        // rebuild's gate judges it, after its in-place check; a hidden one
+        // has no pass, so it is judged here
+        if !applyFrames {
+            judgeForPublish(candidate, key: key, rect: rect, source: "hiddenRestore",
+                            newcomers: Set(insertedIDs).subtracting(incumbents))
         }
 
         if applyFrames {
@@ -1298,13 +1316,20 @@ class TilingEngine {
     ///     responsible for running `WorkspaceManager.initializeMonitors()`
     ///     **before** calling this — otherwise the home-screen map is stale and
     ///     migrations target vanished destinations.
+    ///   - source: the `layout fit:` log's name for the call: `displayChange`,
+    ///     or `resume` after Pause.
+    ///
+    /// Each migrated tree, and the tree a collision keeps, is judged on its
+    /// new screen before it is published (`judgeForPublish`). Nothing is
+    /// written here.
     ///
     /// - Note: TilingKey currently keys on screen-origin coordinates. If two
     ///   monitors swap positions during a reconnect, trees follow the position,
     ///   not the physical display. Migrating to `displayID` keying is a future
     ///   change, deferred for risk.
     func handleDisplayChange(currentScreens: [NSScreen],
-                             homeScreenForWorkspace: (Int) -> NSScreen?) {
+                             homeScreenForWorkspace: (Int) -> NSScreen?,
+                             source: String = "displayChange") {
         // resolution and usable bounds can change without changing a tree key.
         beginLayoutGeneration()
         // the reconcile retiles every visible key; a hold from before it is moot
@@ -1342,8 +1367,9 @@ class TilingEngine {
         for (oldKey, newScreen) in migrations {
             guard let tree = trees.removeValue(forKey: oldKey) else { continue }
             let newKey = TilingKey(workspace: oldKey.workspace, screen: newScreen)
+            let rect = layoutRect(for: newKey, screen: newScreen)
             // axes pinned for a landscape screen would stack a portrait one
-            tree.dropAutomaticSplitOverrides(ifTurnedTo: layoutRect(for: newKey, screen: newScreen))
+            tree.dropAutomaticSplitOverrides(ifTurnedTo: rect)
             // the mark belongs to the tree, not to the coordinates. dropping
             // it on migration would let the same unverified windows start
             // advertising intended rects under the new key without a single
@@ -1357,7 +1383,11 @@ class TilingEngine {
                 let (keep, donor) = existing.allWindows.count >= tree.allWindows.count
                     ? (existing, tree) : (tree, existing)
                 let keepIDs = Set(keep.allWindows.map { $0.windowID })
-                let rect = layoutRect(for: newKey, screen: newScreen)
+                // the tree already here may have been laid out the other way up too
+                keep.dropAutomaticSplitOverrides(ifTurnedTo: rect)
+                let collisionSource = source == "displayChange" ? "collision" : source
+                // placement reads the kept tree's leaves, so they must fit this rect first
+                judgeForPublish(keep, key: newKey, rect: rect, source: collisionSource)
                 var merged = 0
                 for w in donor.allWindows where !keepIDs.contains(w.windowID) {
                     if smartInsertFitting(w, into: keep,
@@ -1371,10 +1401,13 @@ class TilingEngine {
                         hyprLog(.notice, .lifecycle, "display change: no room to merge '\(w.title ?? "?")' (\(w.windowID)) into ws\(oldKey.workspace) tree — deferring to next tile pass")
                     }
                 }
+                // placement judged each merged window at its leaf only
+                if merged > 0 { judgeForPublish(keep, key: newKey, rect: rect, source: collisionSource) }
                 trees[newKey] = keep
                 hyprLog(.notice, .lifecycle, "display change: ws\(oldKey.workspace) tree collision at sid=\(newKey.screenID) — kept \(keep.allWindows.count - merged)-window tree, merged \(merged) from the other")
                 continue
             }
+            judgeForPublish(tree, key: newKey, rect: rect, source: source)
             trees[newKey] = tree
             hyprLog(.notice, .lifecycle, "display change: migrated ws\(oldKey.workspace) tree from sid=\(oldKey.screenID) to home (\(tree.allWindows.count) windows)")
         }
@@ -1466,6 +1499,7 @@ class TilingEngine {
                                           newcomerIDs: newcomers,
                                           fitPolicy: fitPolicy, fitSource: fitSource,
                                           fitScope: Self.fitScope(key),
+                                          fitMaxDepth: maxDepth(for: key),
                                           keepsPreShape: keepsPreShape)
         passMaximizedID = nil
         noteGeometry(outcome, for: key, generation: generation, inserted: inserted)
@@ -1480,6 +1514,7 @@ class TilingEngine {
             let restored = applyVerifiedLayout(tree, in: rect, generation: generation,
                                                newcomerIDs: newcomers, fitSource: "maximizeEnd",
                                                fitScope: Self.fitScope(key),
+                                               fitMaxDepth: maxDepth(for: key),
                                                keepsPreShape: keepsPreShape)
             noteGeometry(restored, for: key, generation: generation, inserted: inserted)
             return restored
@@ -1511,6 +1546,7 @@ class TilingEngine {
                                       fitPolicy: LayoutFit.Policy = .automatic,
                                       fitSource: String = "tile",
                                       fitScope: String = "ws=? key=?",
+                                      fitMaxDepth: Int = TilingConfig.defaultMaxDepth,
                                       keepsPreShape: Bool = false) -> LayoutApplicationOutcome {
         // a member in native full screen stands at the display's frame, and
         // a size write ends full screen (#104). it keeps its leaf and gets no
@@ -1537,7 +1573,7 @@ class TilingEngine {
                                                   restorationUsableFrame: suppliedRestorationFrame,
                                                   newcomerIDs: newcomerIDs,
                                                   fit: FitGate(policy: fitPolicy, source: fitSource,
-                                                               scope: fitScope,
+                                                               scope: fitScope, maxDepth: fitMaxDepth,
                                                                keepsPreShape: keepsPreShape || passKeepsPreShape))
         switch outcome {
         case .accepted: break
@@ -2274,10 +2310,14 @@ class TilingEngine {
         var policy: LayoutFit.Policy = .automatic
         /// `toggleSplit` or `resize` for a user action; `tile`, `restore`,
         /// `scratchpad`, `maximizeEnd`, `removal` or `reask` for a
-        /// background pass
+        /// background pass; `displayChange`, `collision`, `resume` or
+        /// `hiddenRestore` at a publish point
         var source: String = "tile"
         /// `ws=<n> key=sid<id>`
         var scope: String = "ws=? key=?"
+        /// the key's screen's limit, as smart insert uses it, for the
+        /// judge's rebuild step
+        var maxDepth: Int = TilingConfig.defaultMaxDepth
         /// swap, float→tile, the sole-window move and the maximize's own
         /// write keep the old pre-shape until P3b: no judge, no re-ask
         var keepsPreShape = false
@@ -2321,7 +2361,8 @@ class TilingEngine {
                           newcomers: Set<CGWindowID> = [], droppable: Set<CGWindowID> = [],
                           refusalsOnly: Bool = false) -> LayoutFit.Verdict {
         let started = DispatchTime.now().uptimeNanoseconds
-        let verdict = LayoutFit.judge(fitRequest(for: tree, in: rect, policy: fit.policy, newcomers: newcomers))
+        let verdict = LayoutFit.judge(fitRequest(for: tree, in: rect, policy: fit.policy, newcomers: newcomers,
+                                                 maxDepth: fit.maxDepth))
         let head = "layout fit: \(fit.scope) source=\(fit.source)"
         switch verdict {
         case let .fits(fitted):
@@ -2438,6 +2479,33 @@ class TilingEngine {
         let copy = tree.deepClone()
         copy.dropAutomaticSplitOverrides(ifTurnedTo: rect)
         return copy
+    }
+
+    /// The judge at a publish point: `handleDisplayChange` and a hidden
+    /// `rebuildTree` publish a tree without writing it. Automatic policy, so a user pin
+    /// that blocks the fit gives way. A verdict that fits or reshapes goes
+    /// into `tree` in place, root and rect, so the tree keeps its identity
+    /// and the reveal keeps the pins chosen for `rect`. The boundaries the
+    /// leaves remember are forgotten only when the shape changed.
+    ///
+    /// Until P6 a `.cannotFit` leaves `tree` as it is: a drop has nowhere
+    /// to go yet.
+    private func judgeForPublish(_ tree: BSPTree, key: TilingKey, rect: CGRect,
+                                 source: String, newcomers: Set<CGWindowID> = []) {
+        guard !tree.allWindows.isEmpty else { return }
+        let fit = FitGate(policy: .automatic, source: source, scope: Self.fitScope(key),
+                          maxDepth: maxDepth(for: key))
+        switch judgeFit(tree, in: rect, fit: fit, newcomers: newcomers) {
+        case let .fits(fitted):
+            if fitted !== tree { adoptFitTree(fitted, into: tree, rect: rect) }
+        case let .reshaped(fitted, _):
+            fitted.root.forgetSavedBoundaries()
+            adoptFitTree(fitted, into: tree, rect: rect)
+        case .cannotFit, .refused:
+            // published unchanged, as before. the automatic policy never refuses
+            // P6 routes these drops, a hidden restore's newcomer-only ones included
+            break
+        }
     }
 
     /// The re-ask after a refused background pass: `LayoutFit` on the
@@ -4317,7 +4385,7 @@ class TilingEngine {
         primeMinimumSizes(tree.allWindows)
         let probe = tree.deepClone()
         probe.root.resetSplitRatios()
-        let fit = FitGate(policy: .user, source: source, scope: Self.fitScope(key))
+        let fit = FitGate(policy: .user, source: source, scope: Self.fitScope(key), maxDepth: maxDepth(for: key))
         switch judgeFit(probe, in: rect, fit: fit, refusalsOnly: true) {
         case let .fits(solved), let .reshaped(solved, _):
             return .fits(solved, probe: probe)

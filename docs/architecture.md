@@ -742,10 +742,16 @@ refreshes the position cache, logs, and shows the HUD.
    newcomers, so it floats in place instead of sitting untracked.
    Publishing removes the restored windows from any other screen's
    tree for the same workspace, so no window ends up in two trees.
+   The saved shape is then judged against this screen with
+   `LayoutFit`'s automatic policy: a hidden workspace's before it is
+   published, a visible one's by its pass's gate, after the check for
+   windows already standing on it. A shape whose known floors no longer
+   fit is reshaped, and a saved pin (restored as a user pin, fallback
+   pins included) gives way when it blocks the fit.
    Visible workspaces go through the same verified sizing as any tile
    and publish only on acceptance. A hidden workspace's windows are
-   parked, so its shape is published with the key marked unverified,
-   and the accepted tile on its next show clears the mark.
+   parked, so its judged shape is published with the key marked
+   unverified, and the accepted tile on its next show clears the mark.
 
 The outcome is one of: no snapshot for this display setup, already in
 place, complete, partial, or failed. Complete means every matched
@@ -959,7 +965,9 @@ without deleting workspace reservations as a presentation side effect.
 Monitor connect/disconnect runs `WindowManager.reconcileAfterDisplayChange`:
 visible-workspace mapping refreshes (`initializeMonitors`), BSP trees
 migrate to each workspace's current home
-(`TilingEngine.handleDisplayChange`), hidden-workspace windows
+(`TilingEngine.handleDisplayChange`, which judges each migrated tree on
+its new screen before publishing it, so a pair whose floors only fit
+stacked there is published stacked), hidden-workspace windows
 re-park at the (possibly moved) global corner, and visible workspaces
 retile. Each display remembers the workspace it last showed, by name, and
 also by name and frame for two displays of one model. A display that
@@ -992,7 +1000,8 @@ Resuming from pause keeps the desk too. `stop()` puts every window of a
 hidden workspace on screen (a floater at its saved frame) and leaves
 assignments, floating and hand choices, the scratchpad and the trees in
 place. `reconcileAfterResume` re-parks those windows on their workspaces
-and migrates trees if the displays changed while paused. Then one ordinary
+and migrates trees if the displays changed while paused, judged as on a
+display change (`source=resume`). Then one ordinary
 reconcile poll diffs the walk against the desk as it was at the pause: a
 window opened meanwhile is admitted on its screen's active workspace, a
 closed one is dropped, and one behind a native full-screen Space is held on

@@ -595,10 +595,18 @@ layout fit: ws=<n> key=sid<screenID> source=<source> verdict=refused conflict=<i
 `source` is `toggleSplit` or `resize` for a key. For a background pass it
 is `tile` (reveal, switch, Retile All, admission and its retry, drift,
 gap and rect changes), `restore`, `scratchpad`, `maximizeEnd`, `removal`
-or `reask`. A background pass can also log
+or `reask`. A tree published without a write logs `displayChange` (a
+tree migrated to its workspace's new home), `collision` (the tree kept
+when two trees of one workspace meet there, judged before the other's
+windows are placed into it and again after), `resume` (the same migration
+after Pause, a kept collision tree included) or `hiddenRestore` (a layout restore on a hidden workspace).
+A visible restore logs `restore` from its pass's gate. A
+background pass can also log
 `verdict=cannotFit drop=[<id>, …] kept=[<id>, …]`. When it would drop an incumbent, the line ends
 `— no drop channel yet, kept as before`: the pass writes the old
-pre-shaped layout instead. A drop of newcomers only has no suffix on the
+pre-shaped layout instead. At a publish point the same suffix means the
+tree was published unchanged, as before the judge; the reveal's pass
+judges it again. A drop of newcomers only has no suffix on the
 first pass. On the re-ask it ends `— re-ask only, rolled back`: the
 refused pass already wrote them, so nothing is dropped and the rollback
 runs.
@@ -1909,6 +1917,27 @@ Every notification listed above, and `didWake`, goes through
 hold, resets the hotkey state, clears a stuck Dock flag, ends menu tracking
 and hides the scratchpad. So display
 sleep on its own does all of that as well.
+
+A wake or an unplug that moved a workspace's home also migrates its tree,
+and a resume from Pause does the same when the displays changed while
+paused. Each migrated tree is judged on its new screen before it is
+published, with nothing written. A tree whose known floors no longer fit
+(a side-by-side pair on a narrower screen) is published stacked, and a
+split direction you chose gives way when only the other one fits. One
+`[notice] [tiling]` line per reshaped tree:
+
+```
+layout fit: ws=1 key=sid0 source=displayChange verdict=reshaped(flippedAxes) floors=[812:639x480/observed, 4127:1064x520/observed]
+layout fit: ws=1 key=sid0 source=collision verdict=reshaped(flippedAxes) floors=[812:639x480/observed, 4127:1064x520/observed]
+layout fit: ws=1 key=sid0 source=resume verdict=reshaped(droppedUserPins) floors=[812:639x480/observed, 4127:1064x520/observed]
+```
+
+A tree kept when two trees of one workspace meet logs `collision` on a
+display change and `resume` on a resume. `droppedUserPins` is the split
+you chose giving way. A tree that still
+fits logs `verdict=fits` at `.debug` only. The layout restore that often
+follows a display change judges a hidden workspace's saved shape the same
+way, with `source=hiddenRestore`.
 
 ### No displays at all
 

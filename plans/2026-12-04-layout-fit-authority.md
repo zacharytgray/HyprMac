@@ -962,6 +962,13 @@ commit body. L1b's result decides P8: cause confirmed, or "no repro", which mean
 
 - **Goal:** drops float in place through `AdmissionRecovery`. The parked dead end gets its
   follow-up. Remove the interim suffixes.
+- **Carried from P5.** The hidden restore publishes a newcomer-only `.cannotFit` unchanged (the
+  incumbents keep an unfit shape until the reveal gate fixes it). Route it like the visible gate:
+  publish `rest` and refuse the newcomers through the existing hand-off. Every publish point's
+  `.cannotFit` with an incumbent drop goes to the new channel.
+- **P5 as built.** A visible restore is not pre-judged; it goes to the gate so the in-place
+  shortcut stays first and can lower a false floor. Every judge uses the screen's own max depth.
+  A collision judges the kept tree before and after the donor merge.
 - **Files:** `TE` (`AdmissionResult.droppedIDs`, drop bookkeeping, `finishRefusedAttempt` branch,
   `tileWindows`), `AR` (`noteDropped`, `fitDropCause`), `WM` (drain `takeFitDrops`, skip the prompt),
   tests.

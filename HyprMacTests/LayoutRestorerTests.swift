@@ -37,6 +37,10 @@ private final class RestorerRig {
     let recovery = AdmissionRecovery()
     var frames: [CGWindowID: CGRect] = [:]
     var ignoresWrites: Set<CGWindowID> = []
+    /// a size under a window's floor reads back at the floor, as a real app
+    /// keeps it. unlike `ignoresWrites`, the position still lands
+    var floors: [CGWindowID: CGSize] = [:]
+    var sizesWritten: [(CGWindowID, CGSize)] = []
     var windows: [CGWindowID: HyprWindow] = [:]
     private var clock: TimeInterval = 0
 
@@ -94,7 +98,12 @@ private final class RestorerRig {
         FrameSizingIO(
             setMessagingTimeout: { _, _ in .success },
             writeSize: { [unowned self] id, size, _ in
-                if !ignoresWrites.contains(id) { frames[id]?.size = size }
+                sizesWritten.append((id, size))
+                let floor = floors[id] ?? .zero
+                if !ignoresWrites.contains(id) {
+                    frames[id]?.size = CGSize(width: max(size.width, floor.width),
+                                              height: max(size.height, floor.height))
+                }
                 return .success
             },
             writePosition: { [unowned self] id, point, _ in
@@ -137,6 +146,25 @@ private final class RestorerRig {
     }
 
     func workspace(of raw: Int) -> Int? { workspaceManager.workspaceFor(CGWindowID(raw)) }
+
+    /// observed floors the engine already knows and, unless `enforced` is
+    /// false, the fake app enforces. a zero side is no floor on that axis
+    func observe(_ floors: [CGWindowID: CGSize], enforced: Bool = true) {
+        for (id, floor) in floors {
+            guard let window = windows[id] else { continue }
+            window.observedMinSize = floor
+            window.minSizeProvenance = .observed
+            if enforced { self.floors[id] = floor }
+        }
+        engine.primeMinimumSizes(floors.keys.compactMap { windows[$0] })
+    }
+
+    func tree(_ workspace: Int, on index: Int = 0) -> BSPTree? {
+        engine.existingTree(forWorkspace: workspace, screen: screens[index])
+    }
+
+    /// the usable rect of screen `index`, which is the layout rect here
+    func rect(on index: Int = 0) -> CGRect { displayManager.cgRect(for: screens[index]) }
 
     func treeIDs(_ workspace: Int) -> Set<CGWindowID> {
         screens.reduce(into: Set<CGWindowID>()) { ids, screen in
@@ -408,6 +436,135 @@ final class LayoutRestorerTests: XCTestCase {
         XCTAssertEqual(outcome.verdict, .complete)
         XCTAssertEqual(rig.engine.windowIDs(inTreeForWorkspace: visible, screen: rig.screens[0]), [2, 1])
         rig.assertEachWindowInOneTree()
+    }
+
+    // MARK: - the judge at the publish point
+
+    /// a hidden workspace's saved side-by-side pair whose observed floors
+    /// only fit stacked is published stacked, still marked unverified
+    func testHiddenRebuildOfAnInfeasibleSnapshotPublishesStacked() throws {
+        let rig = RestorerRig()
+        let hidden = rig.hidden(on: 0)
+        rig.fill(hidden, [1, 2])
+        rig.observe([1: CGSize(width: 1400, height: 0), 2: CGSize(width: 1400, height: 0)])
+        rig.sizesWritten = []
+
+        let outcome = rig.restore([hidden: split(leaf(1), leaf(2))])
+
+        XCTAssertEqual(outcome.rebuilt, [hidden])
+        let tree = try XCTUnwrap(rig.tree(hidden))
+        XCTAssertEqual(tree.root.direction(for: rig.rect()), .vertical, "published stacked")
+        XCTAssertEqual(tree.lastLayoutRect, rig.rect(), "judged for this rect")
+        XCTAssertTrue(rig.sizesWritten.isEmpty, "a hidden rebuild writes nothing")
+        XCTAssertEqual(rig.engine.unverifiedGeometryWindowIDs, [1, 2], "the show still verifies it")
+    }
+
+    /// a saved shape that fits keeps its pin and ratios
+    func testHiddenRebuildOfAFittingSnapshotKeepsItsShape() {
+        let rig = RestorerRig()
+        let hidden = rig.hidden(on: 0)
+        rig.fill(hidden, [1, 2])
+        rig.observe([1: CGSize(width: 400, height: 0), 2: CGSize(width: 400, height: 0)])
+        let saved = split(leaf(2), leaf(1), .vertical)
+
+        _ = rig.restore([hidden: saved])
+
+        XCTAssertEqual(rig.shape(hidden), saved)
+        XCTAssertEqual(rig.tree(hidden)?.root.splitOverrideIsAutomatic, false, "still the saved pin")
+    }
+
+    /// a visible restore of a shape that cannot fit writes the stacked one
+    /// first: no side-by-side size ever goes out
+    func testVisibleRestoreReshapesBeforeWriting() throws {
+        let rig = RestorerRig()
+        let visible = rig.visible(on: 0)
+        rig.fill(visible, [1, 2])
+        rig.observe([1: CGSize(width: 1400, height: 0), 2: CGSize(width: 1400, height: 0)])
+        rig.sizesWritten = []
+        let inner = rig.rect().insetBy(dx: rig.engine.outerPadding, dy: rig.engine.outerPadding)
+
+        let outcome = rig.restore([visible: split(leaf(2), leaf(1))])
+
+        XCTAssertEqual(outcome.rebuilt, [visible])
+        XCTAssertFalse(rig.sizesWritten.isEmpty)
+        XCTAssertTrue(rig.sizesWritten.allSatisfy { abs($0.1.width - inner.width) < 0.5 },
+                      "every size written is stacked: \(rig.sizesWritten)")
+        XCTAssertEqual(rig.tree(visible)?.root.direction(for: rig.rect()), .vertical)
+    }
+
+    /// windows already standing on the restored shape are accepted in
+    /// place, even when a learned floor says that shape cannot fit: the
+    /// floor was false, and the in-place acceptance brings it down
+    func testVisibleRestoreAlreadyStandingIsAcceptedInPlaceAndLowersAFalseFloor() throws {
+        let rig = RestorerRig()
+        let visible = rig.visible(on: 0)
+        rig.fill(visible, [1, 2])
+        let saved = try XCTUnwrap(rig.shape(visible))
+        let standing = try XCTUnwrap(rig.frames[1]).width
+        // learned, but the app takes less
+        rig.observe([1: CGSize(width: 1400, height: 0)], enforced: false)
+        XCTAssertLessThan(standing, 1400 - 10, "precondition: the floor is above what 1 stands at")
+        rig.sizesWritten = []
+
+        let outcome = rig.restore([visible: saved])
+
+        XCTAssertEqual(outcome.rebuilt, [visible])
+        XCTAssertTrue(rig.sizesWritten.isEmpty, "accepted in place: \(rig.sizesWritten)")
+        XCTAssertEqual(rig.shape(visible), saved, "no reshape")
+        XCTAssertEqual(rig.tree(visible)?.root.direction(for: rig.rect()), .horizontal)
+        XCTAssertEqual(rig.engine.knownMinimumSizes[1]?.size.width ?? 0, standing, accuracy: 1,
+                       "the floor came down to what 1 took")
+    }
+
+    /// a fallback pin comes back from a snapshot as a user pin. when it
+    /// blocks the fit, it gives way like any user pin after a display change
+    func testARestoredFallbackPinGivesWayWhenItBlocksFit() throws {
+        let rig = RestorerRig()
+        let hidden = rig.hidden(on: 0)
+        rig.fill(hidden, [1, 2])
+        // too tall to stack in 1600, narrow enough side by side
+        rig.observe([1: CGSize(width: 0, height: 900), 2: CGSize(width: 0, height: 900)])
+
+        _ = rig.restore([hidden: split(leaf(1), leaf(2), .vertical)])
+
+        let root = try XCTUnwrap(rig.tree(hidden)?.root)
+        XCTAssertEqual(root.direction(for: rig.rect()), .horizontal)
+        XCTAssertTrue(root.splitOverride == nil || root.splitOverrideIsAutomatic, "no user pin left")
+    }
+
+    /// the bug end to end: a hidden restore of a side-by-side pair that
+    /// only fits stacked, then the reveal. the restore publishes it stacked,
+    /// and the show writes it stacked: no overlap, no size under a floor
+    func testHiddenSideBySideRestoreRevealsStackedWithNoOverlap() throws {
+        let rig = RestorerRig()
+        let visible = rig.visible(on: 0)
+        let hidden = rig.hidden(on: 0)
+        rig.fill(visible, [5])
+        rig.fill(hidden, [1, 2])
+        let floors: [CGWindowID: CGSize] = [1: CGSize(width: 1400, height: 0), 2: CGSize(width: 1400, height: 0)]
+        rig.observe(floors)
+
+        _ = rig.restore([hidden: split(leaf(1), leaf(2))])
+        XCTAssertEqual(rig.tree(hidden)?.root.direction(for: rig.rect()), .vertical,
+                       "published stacked while hidden")
+
+        // parked in the corner while hidden, as a switch away leaves them
+        for id: CGWindowID in [1, 2] { rig.frames[id] = CGRect(x: 2399, y: 1599, width: 1400, height: 700) }
+        rig.sizesWritten = []
+        _ = rig.workspaceManager.switchWorkspace(hidden, cursorScreen: rig.screens[0])
+        rig.retileVisible()
+
+        let first = try XCTUnwrap(rig.frames[1]), second = try XCTUnwrap(rig.frames[2])
+        XCTAssertFalse(rig.sizesWritten.isEmpty, "the show wrote the tiles")
+        XCTAssertTrue(first.intersection(second).isNull || first.intersection(second).width * first.intersection(second).height == 0,
+                      "no overlap: \(first) \(second)")
+        for (id, size) in rig.sizesWritten {
+            XCTAssertGreaterThanOrEqual(size.width + TilingConfig.minSizeConflictSlackPx,
+                                        floors[id]?.width ?? 0, "no write under \(id)'s floor")
+        }
+        XCTAssertEqual(first.minX, second.minX, "stacked")
+        XCTAssertNotEqual(first.minY, second.minY)
+        XCTAssertTrue(rig.engine.unverifiedGeometryWindowIDs.isEmpty, "the show verified it")
     }
 
     func testHUDTextNamesEachVerdict() {

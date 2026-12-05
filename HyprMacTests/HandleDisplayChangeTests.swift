@@ -105,6 +105,194 @@ final class FitAwareDisplayMigrationTests: XCTestCase {
         XCTAssertEqual(migrated.allWindows.count, 1,
                        "migration must use the same geometric fit decision as admission")
     }
+
+    // MARK: - the judge at the publish point
+
+    /// windows with observed floors, primed into the engine's memory as a
+    /// tile pass would. a zero side means no floor on that axis
+    private func floored(_ floors: [CGWindowID: CGSize]) -> [HyprWindow] {
+        floors.keys.sorted().map { id in
+            let window = makeWindow(id: id)
+            window.observedMinSize = floors[id]
+            window.minSizeProvenance = .observed
+            return window
+        }
+    }
+
+    private func layout(_ tree: BSPTree, on screen: NSScreen, engine: TilingEngine) -> [CGWindowID: CGRect] {
+        Dictionary(uniqueKeysWithValues: tree.layout(in: engine.displayManager.cgRect(for: screen),
+                                                     gap: engine.gapSize, padding: engine.outerPadding)
+            .map { ($0.0.windowID, $0.1) })
+    }
+
+    /// the bug's unplug: a pair stacked on a portrait home moves to a
+    /// landscape built-in where its known floors only fit stacked. the
+    /// migration publishes it stacked, and writes nothing
+    func testPortraitToLandscapeMigrationStacksAKnownInfeasibleSplit() throws {
+        let portrait = CollisionScreen(x: 0, width: 1080, height: 1920)
+        let landscape = CollisionScreen(x: 2000, width: 1512, height: 982)
+        let trace = FloorTrace()
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [portrait, landscape] }),
+                                  frameSizingIOFactory: { _, generation in trace.io(generation) })
+        let windows = floored([981: CGSize(width: 639, height: 300), 982: CGSize(width: 1064, height: 300)])
+        engine.seedTree(windows, onWorkspace: 1, screen: portrait)
+
+        engine.handleDisplayChange(currentScreens: [landscape], homeScreenForWorkspace: { _ in landscape })
+
+        let migrated = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: landscape))
+        XCTAssertEqual(migrated.root.splitOverride, .vertical, "published stacked")
+        XCTAssertTrue(migrated.root.splitOverrideIsAutomatic)
+        XCTAssertEqual(migrated.lastLayoutRect, engine.displayManager.cgRect(for: landscape),
+                       "the pin was chosen for this rect, so the reveal keeps it")
+        XCTAssertEqual(trace.sizeWrites, 0, "a publish point writes nothing")
+    }
+
+    /// a tree whose floors still fit after the move is published as it was
+    func testMigrationLeavesAFittingTreeAlone() throws {
+        let portrait = CollisionScreen(x: 0, width: 1080, height: 1920)
+        let landscape = CollisionScreen(x: 2000, width: 1512, height: 982)
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [portrait, landscape] }))
+        let windows = floored([983: CGSize(width: 300, height: 300), 984: CGSize(width: 300, height: 300)])
+        engine.seedTree(windows, onWorkspace: 1, screen: portrait)
+        let tree = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: portrait))
+        // the turn drops smart insert's automatic pin, as it always has
+        let expected = tree.deepClone()
+        expected.dropAutomaticSplitOverrides(ifTurnedTo: engine.displayManager.cgRect(for: landscape))
+
+        engine.handleDisplayChange(currentScreens: [landscape], homeScreenForWorkspace: { _ in landscape })
+
+        let migrated = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: landscape))
+        XCTAssertTrue(migrated === tree)
+        XCTAssertEqual(migrated.structuralFingerprint(), expected.structuralFingerprint())
+        XCTAssertNil(migrated.root.splitOverride, "dwindle reads the new rect: side by side")
+    }
+
+    /// a migrated pair lands on a screen that already holds the workspace's
+    /// tree. the larger tree is kept, the other's window merged by placement,
+    /// and the kept tree is judged before it is published
+    func testCollisionJudgesTheKeptTree() throws {
+        let wide = CollisionScreen(x: 0, width: 2400)
+        let destination = CollisionScreen(x: 3000, width: 1400)
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [wide, destination] }))
+        let pair = floored([985: CGSize(width: 1000, height: 200), 986: CGSize(width: 1000, height: 200)])
+        let guest = makeWindow(id: 987)
+        engine.seedTree(pair, onWorkspace: 1, screen: wide)
+        // the destination is ws1's home and holds a smaller tree already
+        engine.seedTree([guest], onWorkspace: 1, screen: destination)
+
+        engine.handleDisplayChange(currentScreens: [destination], homeScreenForWorkspace: { _ in destination })
+
+        let kept = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: destination))
+        XCTAssertNil(engine.existingTree(forWorkspace: 1, screen: wide))
+        let slots = layout(kept, on: destination, engine: engine)
+        for id: CGWindowID in [985, 986] {
+            let slot = try XCTUnwrap(slots[id], "\(id) is kept")
+            XCTAssertGreaterThanOrEqual(slot.width + TilingConfig.minSizeConflictSlackPx, 1000,
+                                        "\(id) gets its observed floor: \(slots)")
+        }
+    }
+
+    /// the kept tree is judged before the other tree's windows are placed
+    /// into it, so a guest that fits beside the stacked pair is merged
+    /// instead of refused against side-by-side leaves that never fit
+    func testCollisionJudgesTheKeptTreeBeforeMerging() throws {
+        let wide = CollisionScreen(x: 0, width: 2400)
+        let destination = CollisionScreen(x: 3000, width: 1400)
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [wide, destination] }))
+        let pair = floored([985: CGSize(width: 1000, height: 200), 986: CGSize(width: 1000, height: 200)])
+        let guest = floored([987: CGSize(width: 600, height: 200)])
+        engine.seedTree(pair, onWorkspace: 1, screen: wide)
+        engine.seedTree(guest, onWorkspace: 1, screen: destination)
+
+        engine.handleDisplayChange(currentScreens: [destination], homeScreenForWorkspace: { _ in destination })
+
+        let kept = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: destination))
+        XCTAssertEqual(Set(kept.allWindows.map(\.windowID)), [985, 986, 987], "the guest was merged")
+        let slots = layout(kept, on: destination, engine: engine)
+        let floors: [CGWindowID: CGSize] = [985: CGSize(width: 1000, height: 200),
+                                            986: CGSize(width: 1000, height: 200),
+                                            987: CGSize(width: 600, height: 200)]
+        for (id, floor) in floors {
+            let slot = try XCTUnwrap(slots[id])
+            XCTAssertGreaterThanOrEqual(slot.width + TilingConfig.minSizeConflictSlackPx, floor.width, "\(id): \(slots)")
+            XCTAssertGreaterThanOrEqual(slot.height + TilingConfig.minSizeConflictSlackPx, floor.height, "\(id): \(slots)")
+        }
+    }
+
+    /// a split the user stacked on a tall screen no longer fits stacked on a
+    /// shorter one. the pin gives way to the axis that fits
+    func testAUserPinGivesWayAfterADisplayChange() throws {
+        let tall = CollisionScreen(x: 0, width: 2400, height: 1600)
+        let short = CollisionScreen(x: 3000, width: 1512, height: 982)
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [tall, short] }))
+        let windows = floored([988: CGSize(width: 300, height: 600), 989: CGSize(width: 300, height: 600)])
+        engine.seedTree(windows, onWorkspace: 1, screen: tall)
+        let tree = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: tall))
+        tree.root.splitOverride = .vertical
+        XCTAssertFalse(tree.root.splitOverrideIsAutomatic, "precondition: a user pin")
+
+        engine.handleDisplayChange(currentScreens: [short], homeScreenForWorkspace: { _ in short })
+
+        let migrated = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: short))
+        let rect = engine.displayManager.cgRect(for: short)
+        XCTAssertEqual(migrated.root.direction(for: rect), .horizontal, "side by side now")
+        XCTAssertTrue(migrated.root.splitOverride == nil || migrated.root.splitOverrideIsAutomatic,
+                      "the user pin gave way to an automatic one")
+    }
+
+    /// the same stacked pin on a screen still tall enough stays the user's
+    func testAUserPinThatStillFitsSurvivesADisplayChange() throws {
+        let tall = CollisionScreen(x: 0, width: 2400, height: 1600)
+        let other = CollisionScreen(x: 3000, width: 1512, height: 1300)
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [tall, other] }))
+        let windows = floored([990: CGSize(width: 300, height: 600), 991: CGSize(width: 300, height: 600)])
+        engine.seedTree(windows, onWorkspace: 1, screen: tall)
+        let tree = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: tall))
+        tree.root.splitOverride = .vertical
+
+        engine.handleDisplayChange(currentScreens: [other], homeScreenForWorkspace: { _ in other })
+
+        let migrated = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: other))
+        XCTAssertEqual(migrated.root.splitOverride, .vertical)
+        XCTAssertFalse(migrated.root.splitOverrideIsAutomatic, "still the user's pin")
+    }
+
+    /// a resume from Pause migrates through the same call, judged the same way.
+    /// no test seam reaches `reconcileAfterResume` or the log, so the wiring
+    /// is read from the source: the resume passes `source: "resume"`, and the
+    /// settled reconcile does not
+    func testResumeJudgesTreesLikeADisplayChange() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("HyprMac/Core/WindowManager.swift")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        func body(of name: String) throws -> Substring {
+            let start = try XCTUnwrap(text.range(of: "private func \(name)("), "\(name) not found")
+            let rest = text[start.upperBound...]
+            let end = rest.range(of: "\n    }\n")?.lowerBound ?? rest.endIndex
+            return rest[..<end]
+        }
+        let resume = try body(of: "reconcileAfterResume")
+        XCTAssertTrue(resume.contains("tilingEngine.handleDisplayChange("))
+        XCTAssertTrue(resume.contains("source: \"resume\""), "the resume names itself in the layout fit lines")
+        XCTAssertFalse(try body(of: "reconcileAfterDisplayChange").contains("source: \"resume\""))
+
+        let portrait = CollisionScreen(x: 0, width: 1080, height: 1920)
+        let landscape = CollisionScreen(x: 2000, width: 1512, height: 982)
+        let trace = FloorTrace()
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [portrait, landscape] }),
+                                  frameSizingIOFactory: { _, generation in trace.io(generation) })
+        let windows = floored([992: CGSize(width: 639, height: 300), 993: CGSize(width: 1064, height: 300)])
+        engine.seedTree(windows, onWorkspace: 1, screen: portrait)
+
+        engine.handleDisplayChange(currentScreens: [landscape], homeScreenForWorkspace: { _ in landscape },
+                                   source: "resume")
+
+        let migrated = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: landscape))
+        let slots = layout(migrated, on: landscape, engine: engine)
+        XCTAssertEqual(slots[992]?.minX, slots[993]?.minX, "stacked: \(slots)")
+        XCTAssertGreaterThanOrEqual((slots[993]?.width ?? 0) + TilingConfig.minSizeConflictSlackPx, 1064)
+        XCTAssertEqual(trace.sizeWrites, 0)
+    }
 }
 
 private final class MigrationScreen: SyntheticScreen {
@@ -115,8 +303,8 @@ private final class MigrationScreen: SyntheticScreen {
 private final class CollisionScreen: SyntheticScreen {
     let bounds: NSRect
 
-    init(x: CGFloat, width: CGFloat) {
-        bounds = NSRect(x: x, y: 0, width: width, height: 900)
+    init(x: CGFloat, width: CGFloat, height: CGFloat = 900) {
+        bounds = NSRect(x: x, y: 0, width: width, height: height)
         super.init()
     }
 
@@ -139,6 +327,31 @@ private final class MigrationTrace {
                           if wrote && rejectNextRead { rejectNextRead = false; return (.cannotComplete, nil) }
                           return (.success, frames[id]?.origin)
                       },
+                      readSize: { [self] id, _ in (.success, frames[id]?.size) },
+                      now: { [self] in now }, sleep: { [self] in now += $0 },
+                      currentGeneration: generation)
+    }
+}
+
+/// `MigrationTrace` with floors: every write lands, but a size under a
+/// window's floor reads back at the floor, as a real app keeps it
+private final class FloorTrace {
+    var frames: [CGWindowID: CGRect] = [:]
+    var floors: [CGWindowID: CGSize] = [:]
+    private(set) var sizeWrites = 0
+    private var now: TimeInterval = 0
+
+    func io(_ generation: @escaping () -> UInt64) -> FrameSizingIO {
+        FrameSizingIO(setMessagingTimeout: { _, _ in .success },
+                      writeSize: { [self] id, size, _ in
+                          sizeWrites += 1
+                          let floor = floors[id] ?? .zero
+                          frames[id, default: .zero].size = CGSize(width: max(size.width, floor.width),
+                                                                    height: max(size.height, floor.height))
+                          return .success
+                      },
+                      writePosition: { [self] id, position, _ in frames[id, default: .zero].origin = position; return .success },
+                      readPosition: { [self] id, _ in (.success, frames[id]?.origin) },
                       readSize: { [self] id, _ in (.success, frames[id]?.size) },
                       now: { [self] in now }, sleep: { [self] in now += $0 },
                       currentGeneration: generation)

@@ -2671,7 +2671,8 @@ class WindowManager {
             currentScreens: displayManager.screens,
             homeScreenForWorkspace: { [weak self] ws in
                 self?.workspaceManager.homeScreenForWorkspace(ws)
-            }
+            },
+            source: "resume"
         )
         let allWindows = accessibility.getAllWindows()
         placement.prepareResume(allWindows)

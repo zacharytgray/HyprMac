@@ -77,7 +77,9 @@ Smart insert pins the axis it chose at the split, so a later ratio change
 cannot flip a stack into columns; the pin is automatic, not saved unless it is a fallback axis the rect would not
 give back (that one is restored as a user pin), and
 dropped when the tree's screen turns to the other orientation, by
-migration or in place.
+migration or in place. A user pin, a restored fallback pin included,
+gives way after a display change or a restore only when it blocks the
+fit (below, "Trees published without a write").
 
 ## Tree shape
 
@@ -782,6 +784,32 @@ comes first, as above, and adds no work when it applies. Otherwise
   yet. The pass keeps the old pre-shape below and logs `— no drop channel
   yet, kept as before`. A `refused` verdict keeps the pre-shape too.
 
+**Trees published without a write.** Three places publish a tree with
+no pass of their own: a display-change migration (and a resume from
+Pause, which runs the same migration), the tree kept when two trees of
+one workspace meet on a screen, and a layout restore on a hidden
+workspace. Each judges the tree first, with the automatic policy, in the
+rect the tree will be laid out in (`judgeForPublish`). A tree that
+already holds in full is left as it is. Any other fit, and any reshape,
+goes into the tree in place: its root, and the rect it was judged for as
+`lastLayoutRect`. So the tree keeps its identity, held and
+parked members keep their leaves, and the reveal's own pass finds the
+tree already fits and keeps the pins chosen for that rect. A reshape
+forgets the saved boundaries, as at the write gate. A user pin that
+blocks the fit gives way: a split direction chosen on one screen must not
+force an overlap on another. So does a pin a restore brought back. A pin that still fits stays the
+user's. A `cannotFit` has nowhere to send a window yet, so the tree is
+published unchanged and logs `— no drop channel yet, kept as before`.
+In a collision the kept tree is judged first, so its leaves fit the
+rect before the other tree's windows are placed into it by smart
+insert's `pairFit`. When any window was merged, the merged tree is
+judged again. A visible restore is not one
+of these: its own pass's gate judges the restored shape, after the
+in-place check, so windows already standing on it are accepted in place
+and a false floor comes down. Every judge, at the gate and at these
+publish points, rebuilds (step 4) within the key's screen's max splits,
+the same limit smart insert uses.
+
 Before the judge runs, automatic pins chosen for a rect of the other
 orientation are dropped on a copy (`dropAutomaticSplitOverrides(ifTurnedTo:)`),
 so the judge sees the tree that will be laid out.
@@ -939,6 +967,9 @@ A key's mark is dropped when the key is, on display-change pruning or when
 an empty tree is removed. A tree that *migrates* to another screen carries
 its mark to the new key: the claim belongs to the tree, not to the
 coordinates, and a migrated tree has still never had a layout accepted.
+The judge that runs on a migrated tree, or on a hidden restore's tree,
+changes its shape only. It writes nothing, so it neither sets nor clears
+a mark. A hidden restore marks its key as before.
 
 `intendedTileRects` omits every window under a marked key. Directional focus
 and directional swap then fall back to the window's own frame for all of
@@ -1930,7 +1961,8 @@ channel yet to float or move an incumbent from a background pass. Until
 there is, such a pass keeps the old pre-shape and logs `— no drop channel
 yet, kept as before` on its `cannotFit` line, so the readback refuses and
 rolls back as it did before the judge. A re-ask with the same verdict does
-not run.
+not run. A display-change migration or a hidden restore with such a
+verdict publishes its tree unchanged, with the same suffix.
 
 ### Seeded floors at startup
 
