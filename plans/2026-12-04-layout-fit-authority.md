@@ -969,6 +969,16 @@ commit body. L1b's result decides P8: cause confirmed, or "no repro", which mean
 - **P5 as built.** A visible restore is not pre-judged; it goes to the gate so the in-place
   shortcut stays first and can lower a false floor. Every judge uses the screen's own max depth.
   A collision judges the kept tree before and after the donor merge.
+- **P6 as built.** The gate commits its drops before the first write (`commitGateDrops`), and
+  `leaveOutFitDrops` removes them from the attempt's tree, judged tree, windows and rollback
+  frames, so no later re-ask, retry or follow-up sees them. A belt (`withoutFitDrops`) refuses any
+  write that names a dropped window, with a `.fault` line. `chooseDrops` is exact up to 8 tiles and
+  greedy above. The last window of a tree is never dropped; a lone window too wide for the screen
+  stays tiled and overflowing, as before. A recovery float whose window is not substantially
+  visible on its workspace's screen is centered there first. `layout unplaced:` is a detection-only
+  notice. Known limit (open for Zach): fewest holds per judgment, not per pass. A gate drop made on
+  a stale low floor is final, so when the write then teaches the real floor, the re-ask can drop a
+  second window where dropping only that one would have been enough.
 - **Files:** `TE` (`AdmissionResult.droppedIDs`, drop bookkeeping, `finishRefusedAttempt` branch,
   `tileWindows`), `AR` (`noteDropped`, `fitDropCause`), `WM` (drain `takeFitDrops`, skip the prompt),
   tests.

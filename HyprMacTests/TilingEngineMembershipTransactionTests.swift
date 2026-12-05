@@ -1225,7 +1225,10 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
                                                      width: 120, height: 120)
         }
 
-        f.engine.tileWindows(f.windows, onWorkspace: 1, screen: f.screen)
+        // the pre-shape, so the parked follow-up does not drop 901, the
+        // window wider than the screen. that drop is tested beside the
+        // follow-up in TilingEngineVerifiedLayoutTests
+        _ = f.engine.keepingPreShape { f.engine.tileWindows(f.windows, onWorkspace: 1, screen: f.screen) }
 
         // a recorded minimum proves pass 1 rejected with a conflict, which is
         // what sends the transaction into the adjusted second pass
@@ -1327,6 +1330,28 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
         }
     }
 
+    /// a lone incumbent wider than the screen stays tiled, overflowing and
+    /// unverified, pass after pass: dropping it would float the last tile
+    func testALoneOverWideIncumbentStaysTiled() throws {
+        let screen = MembershipHomeScreen()
+        let window = HyprWindow(element: AXUIElementCreateApplication(99999), windowID: 901, ownerPID: 99999)
+        let trace = MembershipTrace()
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [screen] }),
+                                  frameSizingIOFactory: { _, generation in trace.io(generation) })
+        _ = engine.seedTree([window], onWorkspace: 1, screen: screen)
+        let usable = engine.displayManager.cgRect(for: screen)
+        trace.frames[901] = CGRect(x: usable.minX + 20, y: usable.minY + 20, width: 300, height: 300)
+        trace.minSize[901] = CGSize(width: usable.width * 1.2, height: 0)
+
+        for pass in 1...3 {
+            let result = engine.tileWindows([window], onWorkspace: 1, screen: screen)
+            XCTAssertEqual(engine.windowIDs(inTreeForWorkspace: 1, screen: screen), [901], "pass \(pass)")
+            XCTAssertFalse(result.published, "pass \(pass)")
+            XCTAssertTrue(result.droppedIDs.isEmpty, "pass \(pass)")
+        }
+        XCTAssertEqual(unverifiedIDs(engine, workspace: 1), [901])
+    }
+
     // MARK: - who the failed admission stranded
 
     func testFailedAdmissionNamesTheInsertedNewcomerNotTheWindowThatRefused() throws {
@@ -1336,7 +1361,11 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
         let usable = f.engine.displayManager.cgRect(for: f.screen)
         f.trace.minSize[f.windows[0].windowID] = CGSize(width: usable.width * 1.2, height: 0)
 
-        let result = f.engine.tileWindows(f.windows, onWorkspace: 1, screen: f.screen)
+        // the pre-shape: a retile's re-ask would drop 901, which fits nowhere,
+        // and tile the newcomer
+        let result = f.engine.keepingPreShape {
+            f.engine.tileWindows(f.windows, onWorkspace: 1, screen: f.screen)
+        }
 
         XCTAssertEqual(result.insertedIDs, [f.windows[2].windowID])
         XCTAssertEqual(result.failedInsertedIDs, [f.windows[2].windowID])
@@ -1988,7 +2017,9 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
         for window in f.windows.prefix(2) {
             f.trace.minSize[window.windowID] = CGSize(width: usable.width * 1.2, height: 0)
         }
-        f.engine.tileWindows(f.windows, onWorkspace: 1, screen: f.screen)
+        // the pre-shape: a retile's re-ask would drop both incumbents, which
+        // fit nowhere, and the newcomer would have nothing to argue with
+        _ = f.engine.keepingPreShape { f.engine.tileWindows(f.windows, onWorkspace: 1, screen: f.screen) }
         XCTAssertEqual(f.engine.knownMinimumSizes[incumbent.windowID]?.provenance, .observed)
         XCTAssertNil(f.engine.knownMinimumSizes[newcomer.windowID],
                      "the newcomer's own memory is empty; only the incumbents refused")

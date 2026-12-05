@@ -600,16 +600,26 @@ tree migrated to its workspace's new home), `collision` (the tree kept
 when two trees of one workspace meet there, judged before the other's
 windows are placed into it and again after), `resume` (the same migration
 after Pause, a kept collision tree included) or `hiddenRestore` (a layout restore on a hidden workspace).
-A visible restore logs `restore` from its pass's gate. A
-background pass can also log
-`verdict=cannotFit drop=[<id>, …] kept=[<id>, …]`. When it would drop an incumbent, the line ends
-`— no drop channel yet, kept as before`: the pass writes the old
-pre-shaped layout instead. At a publish point the same suffix means the
-tree was published unchanged, as before the judge; the reveal's pass
-judges it again. A drop of newcomers only has no suffix on the
-first pass. On the re-ask it ends `— re-ask only, rolled back`: the
-refused pass already wrote them, so nothing is dropped and the rollback
-runs.
+A visible restore logs `restore` from its pass's gate. The parked
+follow-up logs `parkedFollowUp` (see the re-ask below). A background
+pass or a publish point can also log
+`verdict=cannotFit drop=[<id>, …] kept=[<id>, …] floors=[…]`. With no
+suffix, the windows in `drop` leave the tree: newcomers are refused, and
+incumbents float in place at the next turn with `cause=fitDrop` (see the
+admission recovery lines below). Two suffixes say the drop did not
+happen:
+
+- `— kept as before: only a retile, a reveal, a restore, a display change or a resume drops a window`:
+  a scratchpad tile, the end of a maximize or the retile after a removal.
+  The pass writes the old pre-shaped layout instead, and a scratchpad
+  tree is published unchanged.
+- `— newcomers only: the rollback strands them`: the re-ask. The refused
+  pass already wrote them, so the rollback runs and the admission
+  recovery takes them.
+
+`drop=[]` with `— the last window stays, overflowing` is a lone window
+that fits nowhere alone. The last window of a tree is never dropped, so it
+stays tiled and its key stays unverified.
 
 The `fits` line is `.debug`, so it shows only in the file log or a live
 stream. The other two are `.notice`. `ratios=moved` means the judge kept
@@ -640,6 +650,26 @@ Swap, a forced insert (float→tile), the sole-window transfer, moves,
 batch moves and revalidation retests keep their own lines and do not go
 through the judge yet. A maximized member
 is judged at its tile slot, not the full frame.
+
+After every verified-layout attempt, except one refused before writing,
+one a newer pass superseded or one that wrote nothing (its originals could
+not be read), one check looks for a tree member no layout of the attempt
+placed. It logs at `.notice`:
+
+```
+layout unplaced: ws=<n> key=sid<screenID> source=<source> gen=<generation> ids=[<id>, …] — in the tree, but no layout of this attempt placed them
+```
+
+Held, full-screen and maximized members and the windows the pass dropped
+for fit are not counted. The check is detection only: it changes nothing.
+Such a window stands wherever it was, often still parked in the hide
+corner, while the tree claims it. It should never appear. When it does,
+the lines just before it from the same `source` show how the attempt ended.
+
+A `.fault` line `layout write of a fit drop refused: ids=[…] — dropped for
+fit this pass, yet a layout still held them` means a layout reached a write
+still holding a window the pass dropped for fit. The write skips that
+window. Debug builds stop on an assertion there. It should never appear.
 
 ### Declared size limits from WindowServer
 
@@ -807,7 +837,25 @@ admission recovery held: ids=[26018] ws2 — in no tree, not floated
 admission recovery resolved: 26016 (retry tiled it)
 admission recovery policy routeToFittingWorkspace is not wired — floating 26016 in place instead
 admission recovery fallback: policy=floatInPlace floated 26016 in place on ws2 first=geometryMismatch(21611) retry=geometryMismatch(21611)
+admission fit drop: ids=[26019] ws2 — no layout holds them with the rest, floating in place at the next turn cause=fitDrop
+admission recovery: 26019 stands off screen at (2399.0, 1599.0, 1400.0, 900.0) — centered on its screen before it floats
+admission recovery fallback: policy=floatInPlace floated 26019 in place on ws2 cause=fitDrop
 ```
+
+The `stands off screen` line comes before any recovery float whose window
+is mostly off its workspace's screen, such as one still parked in the hide
+corner. A `floating frame write: wid=… reason=recovery float, off screen` line from
+`[floating]` follows with the frame it got.
+
+`cause=fitDrop` is an incumbent an automatic change dropped because no
+layout could hold it with the rest: a retile, a reveal, a restore, a
+display change or a resume. The `layout fit: … verdict=cannotFit` line
+just before it names the floors that ruled it out. It gets no retry and no
+rule prompt, and it never shakes. It floats where it stands, and the key
+gets one ordinary retile. On a hidden workspace it waits for the reveal
+(`admission recovery pending:`). Until it floats, a retile logs
+`retile: ws<n> leaves out … — dropped for fit, floating at the next turn`
+at `.debug` and writes it nothing.
 
 One stranded window gets one of the first two lines, never both.
 `admission retry scheduled:` names the windows with a bounded retry armed
@@ -2721,8 +2769,23 @@ adjusted layout:
 layout fit re-ask: ws=<n> key=sid<screenID> — a layout already written, nothing new to write
 ```
 
-A `cannotFit` or `refused` re-ask writes nothing, and the rollback runs as
-before. The re-ask runs for any background tree, not only an admission
+A `refused` re-ask, and a `cannotFit` that drops only newcomers, writes
+nothing, and the rollback runs as before. A `cannotFit` that drops an
+incumbent writes the rest in a retile, a reveal or a visible restore.
+
+When the refused pass's originals are parked there is no rollback, so the
+parked follow-up runs instead. It logs a `layout fit:` line with
+`source=parkedFollowUp`, and may write one later pass:
+
+```
+layout fit parked follow-up accepted: ws=<n> key=sid<screenID>
+layout fit: ws=<n> key=sid<screenID> source=parkedFollowUp verdict=cannotFit drop=[<id>] kept=[<id>, …] floors=[…] — the originals are parked and these tiles overlap
+```
+
+The second line means the follow-up could not write a fitting layout and
+the tiles on screen overlapped, so it left the fewest out. They float in
+place with `cause=fitDrop`. With neither line, nothing overlapped and the
+outcome stays degraded. The re-ask runs for any background tree, not only an admission
 into an empty key. It never runs for toggle split, resize, swap, a forced
 insert, the sole-window transfer, a move, a batch move, or a revalidation
 retest (`minima revalidation attempt:`).

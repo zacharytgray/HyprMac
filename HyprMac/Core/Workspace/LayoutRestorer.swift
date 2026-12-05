@@ -227,9 +227,13 @@ struct LayoutRestorer {
                 outcome.shapeFailures[ws] = .exceedsMaxDepth(depth)
             case .refusedIncumbents(let ids):
                 outcome.shapeFailures[ws] = .refusedIncumbents(ids)
-            case .rejected(let reason):
+            case let .rejected(reason, refused):
                 outcome.shapeFailures[ws] = .rejected(reason)
+                // the live tree stays, and these are in no tree of it
+                if !refused.isEmpty { handOff(refused, workspace: ws, screen: screen) }
             }
+            // incumbents no layout could hold float in place at the next turn
+            recovery.noteDropped(engine.takeFitDrops())
         }
         return outcome
     }

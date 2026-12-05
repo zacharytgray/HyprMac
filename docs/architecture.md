@@ -1057,8 +1057,19 @@ and revalidation retests keep the old pre-shape and
 `layoutCanAccommodateKnownMinimums` for now. A caller opts a pass out with
 `TilingEngine.keepingPreShape`. The plan in
 `plans/2026-12-04-layout-fit-authority.md` moves them over in later
-phases, along with the places that publish a tree without writing and a
-drop channel for incumbents.
+phases. The places that publish a tree without writing (a display
+change, a resume, a hidden restore) judge it too (`judgeForPublish`).
+
+When a retile, a reveal, a restore, a display change or a resume finds no
+layout for every incumbent, the fewest leave the tree. A pass that writes
+takes them out before its first write, so every exit of the attempt has
+them out, and reports them in `AdmissionResult.droppedIDs`. A publish point queues them for
+`TilingEngine.takeFitDrops()`, which `WindowManager` and `LayoutRestorer`
+drain into `AdmissionRecovery.noteDropped(_:)` right after the call. The
+recovery floats them in place at its next turn (`cause=fitDrop`), with no
+retry, rule prompt or shake. A refused pass whose originals are parked
+has no rollback, so `parkedFollowUp` asks once more and, when tiles still
+overlap, picks the drops with `LayoutFit.chooseDrops`.
 
 - **Floors.** Only evidence floors (`observed`, `appHint`) decide whether a
   tree fits, and only they choose axes, pins, the rebuild order and the
@@ -1069,7 +1080,10 @@ drop channel for incumbents.
   full comes back unchanged. Any other goes through three stages.
 - **Stage A, `dropUnplaceable`.** Under `.automatic`, every window that fits
   nowhere alone goes first, newcomer, incumbent or focused alike. Every
-  window left fits alone.
+  window left fits alone. The last window never goes: when all of them fit
+  nowhere alone, the one dropped last (incumbents after newcomers,
+  protected last) stays, overflowing. A lone window comes back as
+  `cannotFit` with nothing dropped.
 - **Stage B, `shape`.** The ladder, on evidence floors only. It stops at the
   first step that fits: ratios only, then flip automatic axes, then let
   user pins give way, then a dwindle rebuild by smart insert, then drops. A

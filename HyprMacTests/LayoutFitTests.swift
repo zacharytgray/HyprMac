@@ -1409,6 +1409,12 @@ final class LayoutFitTests: XCTestCase {
             for policy in [LayoutFit.Policy.user, .automatic] {
                 let verdict = judged(small, policy)
                 guard let result = verdict.tree else { continue }
+                // the last window stays even when it fits nowhere alone: the
+                // one rest that may overflow, and only when no window fit alone
+                if case .cannotFit = verdict, result.allWindows.count == 1,
+                   small.tree.allWindows.allSatisfy({ !fitsAlone($0.windowID, small) }),
+                   !LayoutFit.meetsEvidenceFloors(result, in: small.rect, gap: small.gap, padding: small.padding,
+                                                  floor: { small.floors[$0.windowID] ?? .none }) { continue }
                 assertFloorsHold(result, small.floors, rect: small.rect, gap: small.gap, padding: small.padding)
                 XCTAssertFalse(hasPending(result.root), "case \(index)")
                 if case .fits = verdict {
@@ -1712,6 +1718,79 @@ final class LayoutFitTests: XCTestCase {
             XCTAssertTrue(rest.allWindows.allSatisfy { protected.contains($0.windowID) }, "case \(index): \(drop)")
         }
         XCTAssertGreaterThan(checked, 10)
+    }
+
+    // MARK: - drops among overlapping tiles
+
+    /// three tiles on screen where 1 overlaps both others: leaving 1 out
+    /// ends every overlap, so it is the one drop
+    func testChooseDropsLeavesOutTheTileThatOverlapsMost() {
+        let t = tree(split(leaf(1), split(leaf(2), leaf(3))))
+        let frames: [CGWindowID: CGRect] = [
+            1: CGRect(x: 0, y: 0, width: 700, height: 1000),
+            2: CGRect(x: 500, y: 0, width: 500, height: 400),
+            3: CGRect(x: 500, y: 600, width: 500, height: 400),
+        ]
+        XCTAssertEqual(LayoutFit.chooseDrops(request(t, [:]), frames: frames), [1])
+    }
+
+    /// a newcomer goes before an incumbent, and a protected window last
+    func testChooseDropsPrefersANewcomerAndKeepsTheProtected() {
+        let t = tree(split(leaf(1), leaf(2)))
+        let frames: [CGWindowID: CGRect] = [
+            1: CGRect(x: 0, y: 0, width: 600, height: 1000),
+            2: CGRect(x: 400, y: 0, width: 600, height: 1000),
+        ]
+        XCTAssertEqual(LayoutFit.chooseDrops(request(t, [:], newcomers: [1]), frames: frames), [1])
+        XCTAssertEqual(LayoutFit.chooseDrops(request(t, [:], protected: [2]), frames: frames), [1])
+        XCTAssertEqual(LayoutFit.chooseDrops(request(t, [:], protected: [1]), frames: frames), [2])
+    }
+
+    /// five tiles in a row, each over its neighbors: a chain. the greedy
+    /// pick would take the middle one first, as the judge ranks it first,
+    /// and still need two more. the exact search leaves out two
+    func testChooseDropsFindsTheFewestForAFewTiles() {
+        let t = tree(split(leaf(1), split(leaf(2), split(leaf(5), split(leaf(3), leaf(4))))))
+        let row: [CGWindowID] = [1, 2, 5, 3, 4]
+        var frames: [CGWindowID: CGRect] = [:]
+        for (i, id) in row.enumerated() {
+            frames[id] = CGRect(x: CGFloat(i) * 150, y: 0, width: 200, height: 400)
+        }
+        XCTAssertEqual(Set(LayoutFit.chooseDrops(request(t, [:]), frames: frames)), [2, 3])
+    }
+
+    /// a lone window that fits nowhere is never dropped: it stays, overflowing
+    func testALoneUnplaceableWindowIsNeverDropped() throws {
+        let t = tree(leaf(1))
+        let verdict = LayoutFit.judge(request(t, [1: observed(1200, 100)]))
+        let result = try XCTUnwrap(dropped(verdict))
+        XCTAssertTrue(result.drop.isEmpty)
+        XCTAssertEqual(ids(result.rest), [1])
+    }
+
+    /// two windows that each fit nowhere: the one protected last stays
+    func testTheLastUnplaceableWindowStays() throws {
+        let t = tree(split(leaf(1), leaf(2)))
+        let floors = [CGWindowID(1): observed(1200, 100), 2: observed(1200, 100)]
+        let plain = try XCTUnwrap(dropped(LayoutFit.judge(request(t, floors))))
+        XCTAssertEqual(plain.drop.count, 1)
+        XCTAssertEqual(ids(plain.rest).count, 1)
+        let guarded = try XCTUnwrap(dropped(LayoutFit.judge(request(t, floors, protected: [1]))))
+        XCTAssertEqual(guarded.drop, [2])
+        XCTAssertEqual(ids(guarded.rest), [1])
+        let arriving = try XCTUnwrap(dropped(LayoutFit.judge(request(t, floors, newcomers: [2]))))
+        XCTAssertEqual(arriving.drop, [2], "an incumbent stays before a newcomer")
+    }
+
+    /// tiles that only touch, or a frame parked off the rect, drop nothing
+    func testChooseDropsIsEmptyWithoutAnOverlap() {
+        let t = tree(split(leaf(1), split(leaf(2), leaf(3))))
+        let frames: [CGWindowID: CGRect] = [
+            1: CGRect(x: 0, y: 0, width: 500, height: 1000),
+            2: CGRect(x: 499.5, y: 0, width: 500, height: 1000),
+            3: CGRect(x: 999, y: 999, width: 480, height: 400),
+        ]
+        XCTAssertTrue(LayoutFit.chooseDrops(request(t, [:]), frames: frames).isEmpty)
     }
 
     // MARK: - the source

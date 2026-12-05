@@ -80,6 +80,25 @@ enum LogConfig {
     #endif
 }
 
+#if DEBUG
+/// Every line `hyprLog` builds, at every level, before any gating. Tests
+/// set it to read what a call logged; nil in the app, and gone from
+/// Release. One lock covers the setter and each call, so a line logged off
+/// the main thread never races the test reading them.
+var hyprLogTap: ((LogLevel, LogCategory, String) -> Void)? {
+    get { hyprLogTapLock.lock(); defer { hyprLogTapLock.unlock() }; return hyprLogTapStorage }
+    set { hyprLogTapLock.lock(); defer { hyprLogTapLock.unlock() }; hyprLogTapStorage = newValue }
+}
+private let hyprLogTapLock = NSLock()
+private var hyprLogTapStorage: ((LogLevel, LogCategory, String) -> Void)?
+
+private func tapLogLine(_ level: LogLevel, _ category: LogCategory, _ line: () -> String) {
+    hyprLogTapLock.lock()
+    defer { hyprLogTapLock.unlock() }
+    hyprLogTapStorage?(level, category, line())
+}
+#endif
+
 /// Emit a log line.
 ///
 /// `.notice` and above always emit through `os.Logger` and are
@@ -105,6 +124,13 @@ func hyprLog(_ level: LogLevel = .debug,
         rendered = m
         DebugLogFile.shared.append(level: level, category: category, message: m)
     }
+    #if DEBUG
+    if hyprLogTap != nil {
+        let m = rendered ?? message()
+        rendered = m
+        tapLogLine(level, category) { m }
+    }
+    #endif
 
     // diagnostic tier — always emits, visible in Console.app for support.
     if level >= .notice {

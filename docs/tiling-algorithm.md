@@ -22,6 +22,23 @@ writes nothing and keeps the whole key unverified. Adjustment uses guarded
 refusal evidence and skips an adjusted write when the proposed frames cannot
 accommodate the refused axes within the existing candidate allowance.
 
+When an automatic change leaves no layout that holds every incumbent, the
+fewest windows leave the tree. Automatic changes are a retile, a reveal, a
+restore, a display change and a resume. The judge reshapes first. Only when
+no shape fits does it drop, and the dropped windows float in place through
+the admission recovery at the next turn (`cause=fitDrop`). There is no shake
+and no rule prompt, and one notice line names them. A dropped window keeps
+its workspace. Tiles are never left overlapping without a drop. The last
+window of a tree is never dropped: a lone tile overlaps nothing, so a
+window wider than the screen stays tiled, overflowing, with its key marked
+unverified. When every window fits nowhere alone, the one `LayoutFit`
+drops last stays and the rest float. A dropped window that stands mostly
+off its screen, such as one still parked in the hide corner, is centered
+on that screen at its own size, clamped to the usable frame, before it
+floats. One already on screen floats where it stands. A user
+action that cannot fit (toggle split, resize) is refused before any write,
+with the shake, and drops nothing.
+
 Display fingerprints refresh their input and are the sorted list of each
 display's name and frame, plus the usable bounds. The physical display id
 is not part of them, since it changes on some wakes without the desk
@@ -780,9 +797,25 @@ comes first, as above, and adds no work when it applies. Otherwise
   pass tiled it meanwhile. When the incumbents keep their shape, their
   saved boundaries for a reopen stay. They are forgotten only when the
   incumbents were rebuilt or flipped.
-- A verdict that would drop an incumbent has no channel to send it to
-  yet. The pass keeps the old pre-shape below and logs `— no drop channel
-  yet, kept as before`. A `refused` verdict keeps the pre-shape too.
+- A verdict that drops an incumbent writes the rest when the pass may
+  drop one: a retile, a reveal or a visible restore (`dropsIncumbents`).
+  The dropped incumbents leave the key's trees before the first write
+  (`commitGateDrops`), so every exit of the attempt has them out:
+  accepted, rolled back, degraded, parked, timed out or superseded. They
+  are never written, and the rollback leaves them out too, so a parked
+  one cannot refuse the others' rollback. From that point the attempt is
+  the verdict's rest: the tree it publishes and the tree every re-ask,
+  adjusted pass, retry and follow-up judges. None of them can bring a
+  dropped window back. As a belt, a layout about to be written that still
+  holds a window dropped for fit this pass is not written for that window. They lose their admission and
+  slot memory, the caller reports them in `droppedIDs` whatever the
+  outcome, and they float in place through the admission recovery (see
+  [Admission recovery](#admission-recovery)).
+  A scratchpad tile, the end of a maximize and the retile after a removal
+  may not drop. They keep the old pre-shape and log `— kept as before:
+  only a retile, a reveal, a restore, a display change or a resume drops
+  a window`. A
+  `refused` verdict keeps the pre-shape too.
 
 **Trees published without a write.** Three places publish a tree with
 no pass of their own: a display-change migration (and a resume from
@@ -798,8 +831,13 @@ tree already fits and keeps the pins chosen for that rect. A reshape
 forgets the saved boundaries, as at the write gate. A user pin that
 blocks the fit gives way: a split direction chosen on one screen must not
 force an overlap on another. So does a pin a restore brought back. A pin that still fits stays the
-user's. A `cannotFit` has nowhere to send a window yet, so the tree is
-published unchanged and logs `— no drop channel yet, kept as before`.
+user's. A `cannotFit` publishes the rest. A newcomer it leaves out
+(a hidden restore's) is refused through the restore's hand-off. An
+incumbent it leaves out leaves the tree at once and waits in
+`takeFitDrops()`. `WindowManager` hands those to the admission recovery
+right after `handleDisplayChange` (both the display change and the
+resume), and `LayoutRestorer.restore` right after each rebuild. A
+scratchpad tree is never dropped from; it is published unchanged.
 In a collision the kept tree is judged first, so its leaves fit the
 rect before the other tree's windows are placed into it by smart
 insert's `pairFit`. When any window was merged, the merged tree is
@@ -871,9 +909,12 @@ it within the same `PassBudget` (`layout fit re-ask accepted`). There is
 no re-ask under a revalidation bypass: it hides every floor, so the judge
 would only repeat the refused candidate. An accepted re-ask takes its tree whole.
 A refused one goes to the rollback, and so does a pass the re-ask cannot
-help: the same layout again, a `cannotFit`, or a `refused`. The refused
-pass has already written its newcomers, so the rollback strands them for
-the admission recovery as before. This replaces the old admission
+help: the same layout again, a `refused`, or a `cannotFit` that drops only
+newcomers (logged `— newcomers only: the rollback strands them`). The
+refused pass has already written those newcomers, so the rollback strands
+them for the admission recovery as before. A `cannotFit` that drops an
+incumbent writes the rest when the pass may drop one. Accepted, the
+dropped incumbents float in place as at the gate. This replaces the old admission
 topology recovery, which ran only for an admission into an empty key. The
 re-ask runs for incumbent trees too, so a reveal whose floors nobody knew
 until its first write still ends stacked.
@@ -887,7 +928,9 @@ Failed first tiles do not create a live tree; failed scratchpad migrations keep
 the source tree. The engine checks captured
 original frames against the usable screen before writing them back. Parked
 workspace frames are not valid restoration targets for a visible workspace;
-the result remains degraded without moving windows back offscreen. An
+the result remains degraded without moving windows back offscreen. For an
+automatic pass that may drop, the parked follow-up runs first (see
+[Restoration correspondence is not tiled validity](#restoration-correspondence-is-not-tiled-validity)). An
 original is a restoration target when it lies within the restoration rect
 by the same one-point slack the rollback's own validation grants its
 readback, so a half-point rounding or a window a point past the Dock
@@ -955,6 +998,32 @@ the result and in the `verified layout ...` log line as `originalOverlap=`.
 Restored originals are never published as a tiled layout — the publication
 gate only accepts a candidate — so a verified rollback onto overlapping
 frames says the windows are back where they were, and nothing more.
+
+**Parked originals.** A refused pass whose originals are parked has no
+rollback: the frames it wrote stay on screen. For the automatic policy
+the pass then runs the parked follow-up (`parkedFollowUp`), the one
+routing point for this case:
+
+1. It asks `LayoutFit` once more with the floors the refusals taught
+   (`source=parkedFollowUp`). When the layout differs from every layout
+   the attempt wrote and the `PassBudget` has room, one later pass writes
+   it. Accepted, the tree takes it (`layout fit parked follow-up
+   accepted`).
+2. Otherwise, when tiles on screen overlap, `LayoutFit.chooseDrops`
+   picks the fewest to leave out among them. Up to 8 tiles
+   (`exactDropLimit`) it tries every set: the smallest wins, then the
+   one with the fewest protected windows, then the fewest unprotected
+   incumbents. Past 8 it is greedy, and may leave out one more than it
+   needs: newcomers first, then unprotected incumbents, then the window
+   with the most overlaps. One
+   notice line names them (`source=parkedFollowUp verdict=cannotFit … —
+   the originals are parked and these tiles overlap`). They leave the
+   live tree and float in place through the admission recovery.
+3. The outcome stays degraded, so nothing is published as verified.
+
+A pass that keeps the pre-shape (a move, a batch move, a retest, swap,
+float→tile) and the user policy skip the follow-up and stay degraded as
+before.
 
 ### Unverified geometry
 
@@ -1129,6 +1198,31 @@ switched out: the window list is partial then, and an attempt from it would
 lay the key out without the windows it is missing. It gets its attempt from
 the first poll or retile after the span ends. Scratchpad tiling never enters
 this path.
+
+**Incumbents dropped for fit.** An automatic change that leaves no layout
+for every incumbent drops the fewest (see
+[Refusals, incumbents and slot memory](#refusals-incumbents-and-slot-memory)).
+They reach the recovery two ways. A pass that writes reports them in
+`AdmissionResult.droppedIDs`, which counts as stranded. A publish point,
+which writes nothing, queues them for `takeFitDrops()` (see "Trees
+published without a write"). The recovery records each one with its one
+attempt already spent, so it gets no retry: the judge already said no.
+At its turn, about 250 ms later, it floats in place with the reason
+`fitDrop`. That reason gets no rule prompt and no shake. Every float the
+recovery makes first checks the window's frame: one that stands mostly off
+its workspace's screen (`isSubstantiallyVisible`) is moved to the center
+of that screen's usable frame, at its own size clamped to it
+(`placeFloating`), so it never floats in the hide corner. The check uses
+the workspace's own screen, the one in the record, not the screen the
+window stands on. So a refused newcomer that its app moved to another
+display is brought back to its workspace's screen before it floats. Then the key gets
+the same ordinary retile as after any float. A window on a hidden
+workspace waits for the reveal, like a parked newcomer. A dropped window
+keeps its workspace, so occupancy still counts it. Until it floats,
+`tileWindows` leaves it out of the tree (`fitDroppedIDs`), so a retile
+inside the 250 ms writes it nothing. That skip ends when the window
+floats, closes, moves to another workspace, is tiled by the user, or the
+recovery lets it go, so a cancelled record never strands a window.
 
 Every visible nonfloating assignment is therefore a verified tile, a window
 under a marked key, or a tracked recovery member. The state dump's
@@ -1953,16 +2047,18 @@ Smart insert judges whether a leaf has room by splitting its rect
 side of a slot that the fit check passed. This is the same exposure a
 manual resize already has, so it is left alone.
 
-### Incumbents the judge would drop
+### Incumbents the judge drops
 
 The automatic judge can find that an incumbent fits nowhere: its floor
-and its neighbours' floors cannot share the rect in any shape. There is no
-channel yet to float or move an incumbent from a background pass. Until
-there is, such a pass keeps the old pre-shape and logs `— no drop channel
-yet, kept as before` on its `cannotFit` line, so the readback refuses and
-rolls back as it did before the judge. A re-ask with the same verdict does
-not run. A display-change migration or a hidden restore with such a
-verdict publishes its tree unchanged, with the same suffix.
+and its neighbours' floors cannot share the rect in any shape. A retile,
+a reveal, a restore, a display change and a resume then drop the fewest
+windows, and those float in place (see [Admission recovery](#admission-recovery)).
+Two gaps remain:
+
+- A scratchpad tile, the end of a maximize and the retile after a removal
+  keep the old pre-shape and do not drop. The next retile of the key does.
+- Moves, batch moves and retests keep the pre-shape and skip the parked
+  follow-up until they get their own routing.
 
 ### Seeded floors at startup
 

@@ -147,6 +147,165 @@ final class FitAwareDisplayMigrationTests: XCTestCase {
         XCTAssertEqual(trace.sizeWrites, 0, "a publish point writes nothing")
     }
 
+    /// a pair stacked on a portrait home that fits neither side by side nor
+    /// stacked on the landscape one: the migration publishes the one that
+    /// fits, queues the other to float in place, and writes nothing
+    func testMigrationWhereNothingFitsQueuesADrop() throws {
+        let portrait = CollisionScreen(x: 0, width: 1080, height: 1920)
+        let landscape = CollisionScreen(x: 2000, width: 1512, height: 982)
+        let trace = FloorTrace()
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [portrait, landscape] }),
+                                  frameSizingIOFactory: { _, generation in trace.io(generation) })
+        let windows = floored([981: CGSize(width: 1000, height: 900), 982: CGSize(width: 1000, height: 900)])
+        engine.seedTree(windows, onWorkspace: 1, screen: portrait)
+        XCTAssertEqual(engine.existingTree(forWorkspace: 1, screen: portrait)?.allWindows.count, 2,
+                       "precondition: both fit the portrait home")
+
+        engine.handleDisplayChange(currentScreens: [landscape], homeScreenForWorkspace: { _ in landscape })
+
+        let migrated = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: landscape))
+        let kept = Set(migrated.allWindows.map(\.windowID))
+        XCTAssertEqual(kept.count, 1, "one window kept: \(kept)")
+        let drops = engine.takeFitDrops()
+        XCTAssertEqual(drops.count, 1)
+        XCTAssertEqual(drops.first?.workspace, 1)
+        XCTAssertEqual(drops.first?.ids, Set<CGWindowID>([981, 982]).subtracting(kept))
+        XCTAssertTrue(engine.takeFitDrops().isEmpty, "taken once")
+        XCTAssertEqual(trace.sizeWrites, 0, "a publish point writes nothing")
+    }
+
+    /// a recovery wired to the engine and the trace, as WindowManager wires
+    /// it. `visible` says which workspaces are shown
+    private func recovery(_ engine: TilingEngine, _ trace: FloorTrace, _ windows: [HyprWindow],
+                          screen: NSScreen, visible: @escaping () -> Bool,
+                          floated: @escaping (CGWindowID) -> Void) -> (AdmissionRecovery, () -> Void) {
+        let recovery = AdmissionRecovery()
+        var timers: [() -> Void] = []
+        var floating: Set<CGWindowID> = []
+        let byID = Dictionary(uniqueKeysWithValues: windows.map { ($0.windowID, $0) })
+        recovery.schedule = { _, body in timers.append(body) }
+        recovery.workspaceFor = { byID[$0] == nil ? nil : 1 }
+        recovery.homeScreenForWorkspace = { _ in screen }
+        recovery.isWorkspaceVisible = { _ in visible() }
+        recovery.isFloating = { floating.contains($0) }
+        recovery.liveWindow = { byID[$0] }
+        recovery.isReadable = { _ in true }
+        recovery.isTiled = { id in engine.windowIDs(inTreeForWorkspace: 1, screen: screen).contains(id) }
+        recovery.frameOf = { trace.frames[$0.windowID] }
+        recovery.usableFrame = { engine.displayManager.cgRect(for: $0) }
+        recovery.placeOnScreen = { window, frame, _ in trace.frames[window.windowID] = frame }
+        recovery.floatInPlace = { window, _ in floating.insert(window.windowID); floated(window.windowID) }
+        engine.pendingRecoverySource = { recovery.pendingWindowIDs }
+        let fire = {
+            let due = timers
+            timers = []
+            for timer in due { timer() }
+        }
+        return (recovery, fire)
+    }
+
+    /// a hidden workspace migrates to a smaller screen where its pair does
+    /// not fit. the dropped window stays parked in the corner until the
+    /// reveal, and floats on the screen, not in the corner
+    func testAWindowDroppedWhileHiddenFloatsOnScreenAtTheReveal() throws {
+        let big = CollisionScreen(x: 0, width: 2560, height: 1440)
+        let landscape = CollisionScreen(x: 3000, width: 1512, height: 982)
+        let trace = FloorTrace()
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [big, landscape] }),
+                                  frameSizingIOFactory: { _, generation in trace.io(generation) })
+        let windows = floored([981: CGSize(width: 1000, height: 600), 982: CGSize(width: 1000, height: 600)])
+        engine.seedTree(windows, onWorkspace: 1, screen: big)
+        let usable = engine.displayManager.cgRect(for: landscape)
+        let corner = CGRect(x: usable.maxX - 1, y: usable.maxY - 1, width: 1000, height: 600)
+        for window in windows {
+            trace.frames[window.windowID] = corner
+            trace.floors[window.windowID] = window.observedMinSize
+        }
+        var shown = false
+        var floated: [CGWindowID] = []
+        let (recovery, fire) = self.recovery(engine, trace, windows, screen: landscape,
+                                             visible: { shown }, floated: { floated.append($0) })
+
+        engine.handleDisplayChange(currentScreens: [landscape], homeScreenForWorkspace: { _ in landscape })
+        recovery.noteDropped(engine.takeFitDrops())
+        let dropped = try XCTUnwrap(recovery.pendingWindowIDs.first)
+        fire()
+        XCTAssertEqual(recovery.phase(of: dropped), .awaitingEvidence, "hidden: it waits for the reveal")
+        XCTAssertEqual(trace.frames[dropped], corner)
+
+        shown = true
+        recovery.note(engine.tileWindows(windows, onWorkspace: 1, screen: landscape))
+        XCTAssertEqual(trace.frames[dropped], corner, "the reveal's pass wrote it nothing")
+        recovery.noteEvidence(for: dropped)
+
+        XCTAssertEqual(floated, [dropped])
+        let frame = try XCTUnwrap(trace.frames[dropped])
+        XCTAssertTrue(usable.contains(frame), "floated on the screen, not in the corner: \(frame)")
+    }
+
+    /// a reveal whose pass leaves one parked window out writes it nothing.
+    /// it floats on the screen, not in the corner
+    func testAWindowLeftOutOfARevealFloatsOnScreen() throws {
+        let landscape = CollisionScreen(x: 0, width: 1512, height: 982)
+        let trace = FloorTrace()
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [landscape] }),
+                                  frameSizingIOFactory: { _, generation in trace.io(generation) })
+        let windows = floored([981: CGSize(width: 1000, height: 600), 982: CGSize(width: 1000, height: 600)])
+        engine.seedTree(windows, onWorkspace: 1, screen: landscape)
+        let usable = engine.displayManager.cgRect(for: landscape)
+        let corner = CGRect(x: usable.maxX - 1, y: usable.maxY - 1, width: 1000, height: 600)
+        for window in windows {
+            trace.frames[window.windowID] = corner
+            trace.floors[window.windowID] = window.observedMinSize
+        }
+        var floated: [CGWindowID] = []
+        let (recovery, fire) = self.recovery(engine, trace, windows, screen: landscape,
+                                             visible: { true }, floated: { floated.append($0) })
+
+        recovery.note(engine.tileWindows(windows, onWorkspace: 1, screen: landscape))
+        let kept = engine.windowIDs(inTreeForWorkspace: 1, screen: landscape)
+        XCTAssertEqual(kept.count, 1)
+        let out = try XCTUnwrap(Set<CGWindowID>([981, 982]).subtracting(kept).first)
+        XCTAssertEqual(trace.frames[out], corner, "precondition: never written")
+        fire()
+
+        XCTAssertEqual(floated, [out])
+        let frame = try XCTUnwrap(trace.frames[out])
+        XCTAssertTrue(usable.contains(frame), "floated on the screen, not in the corner: \(frame)")
+    }
+
+    /// a lone window wider than the new screen stays tiled, as before the
+    /// drop channel: a lone tile overlaps nothing
+    func testALoneTooWideWindowIsNeverDroppedAtAPublishPoint() throws {
+        let big = CollisionScreen(x: 0, width: 2560, height: 1440)
+        let landscape = CollisionScreen(x: 3000, width: 1512, height: 982)
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [big, landscape] }))
+        let windows = floored([981: CGSize(width: 1600, height: 300)])
+        engine.seedTree(windows, onWorkspace: 1, screen: big)
+
+        engine.handleDisplayChange(currentScreens: [landscape], homeScreenForWorkspace: { _ in landscape })
+
+        XCTAssertTrue(engine.takeFitDrops().isEmpty)
+        XCTAssertEqual(engine.windowIDs(inTreeForWorkspace: 1, screen: landscape), [981])
+    }
+
+    /// two windows each too wide alone: one stays tiled, the other floats
+    func testTwoTooWideWindowsKeepOneTiled() throws {
+        let big = CollisionScreen(x: 0, width: 3840, height: 1440)
+        let landscape = CollisionScreen(x: 4000, width: 1512, height: 982)
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [big, landscape] }))
+        let windows = floored([981: CGSize(width: 1600, height: 300), 982: CGSize(width: 1600, height: 300)])
+        engine.seedTree(windows, onWorkspace: 1, screen: big)
+        XCTAssertEqual(engine.existingTree(forWorkspace: 1, screen: big)?.allWindows.count, 2,
+                       "precondition: both fit the wide home")
+
+        engine.handleDisplayChange(currentScreens: [landscape], homeScreenForWorkspace: { _ in landscape })
+
+        let kept = engine.windowIDs(inTreeForWorkspace: 1, screen: landscape)
+        XCTAssertEqual(kept.count, 1)
+        XCTAssertEqual(Set(engine.takeFitDrops().flatMap(\.ids)), Set<CGWindowID>([981, 982]).subtracting(kept))
+    }
+
     /// a tree whose floors still fit after the move is published as it was
     func testMigrationLeavesAFittingTreeAlone() throws {
         let portrait = CollisionScreen(x: 0, width: 1080, height: 1920)

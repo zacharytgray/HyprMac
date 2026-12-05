@@ -1,6 +1,6 @@
 // The one judge of whether a tiling tree fits the rect it will be laid out
 // in. Pure: no AX, no engine state. Its one log line is the `.fault` from
-// `checked` when a tree it would return breaks a floor. Nothing calls it yet.
+// `checked` when a tree it would return breaks a floor.
 
 import Foundation
 
@@ -19,6 +19,11 @@ import Foundation
 ///   4. a dwindle rebuild by smart insert in floor order
 ///   5. drop windows one at a time, biggest evidence floor area first,
 ///      protected last, judging the rest with steps 1-3 after each
+///
+///   Stage A never empties the tree: when every window fits nowhere alone,
+///   the one dropped last (incumbents after newcomers, protected last)
+///   stays, overflowing, and `cannotFit` drops only the others. A lone
+///   window comes back as `cannotFit` with nothing dropped.
 ///
 ///   When steps 1-2 fail with both newcomers and incumbents, every newcomer
 ///   goes (placement already judged them) and only the incumbents take
@@ -124,7 +129,8 @@ enum LayoutFit {
         case fits(BSPTree)
         case reshaped(BSPTree, how: Reshape)
         /// nothing fits all of them. drop these, in the order dropped; `rest`
-        /// fits without them
+        /// fits without them, unless it is one window that fits nowhere
+        /// alone: the last window is never dropped
         case cannotFit(drop: [CGWindowID], rest: BSPTree)
         /// user policy only: no fitting shape within steps 1-2. names the
         /// window furthest over its slot
@@ -152,6 +158,83 @@ enum LayoutFit {
                                              uniquingKeysWith: { first, _ in first }))
         return fit.judge(request.tree, policy: request.policy,
                          newcomers: request.newcomerIDs, protected: request.protectedIDs)
+    }
+
+    /// Up to this many tiles on screen, `chooseDrops` tries every set.
+    /// Past it, the greedy pick.
+    static let exactDropLimit = 8
+
+    /// The fewest windows to leave out so no two of `frames` overlap, for
+    /// tiles a pass wrote and could not put back. Frames are clipped to the
+    /// rect. Empty when nothing overlaps.
+    ///
+    /// Up to `exactDropLimit` tiles the search is exact: the smallest set
+    /// wins, then the one with the fewest protected windows, then the fewest
+    /// unprotected incumbents, then the judge's own drop order. Past the
+    /// limit it is greedy and may leave out one more than it needs:
+    /// newcomers first, then unprotected incumbents, then protected ones,
+    /// and within a tier the window with the most overlaps.
+    static func chooseDrops(_ request: Request, frames: [CGWindowID: CGRect]) -> [CGWindowID] {
+        let fit = Context(rect: request.rect, gap: request.gap, padding: request.padding,
+                          maxDepth: request.maxDepth, minSlotDimension: request.minSlotDimension,
+                          floors: Dictionary(request.tree.allWindows.map { ($0.windowID, request.floor($0)) },
+                                             uniquingKeysWith: { first, _ in first }))
+        let rank = Dictionary(fit.ordered(request.tree.allWindows).enumerated().map { ($1, $0) },
+                              uniquingKeysWith: { first, _ in first })
+        var left = frames.compactMapValues { frame -> CGRect? in
+            let clipped = frame.intersection(request.rect)
+            return clipped.isNull || clipped.isEmpty ? nil : clipped
+        }
+        func tier(_ id: CGWindowID) -> Int {
+            request.newcomerIDs.contains(id) ? 0 : request.protectedIDs.contains(id) ? 2 : 1
+        }
+        if left.count <= exactDropLimit {
+            return exactDrops(left, tier: tier, rank: { rank[$0] ?? Int.max })
+        }
+        var drop: [CGWindowID] = []
+        while true {
+            let counts = left.mapValues { frame in left.values.filter { overlaps(frame, $0) }.count - 1 }
+            let candidates = counts.filter { $0.value > 0 }.map(\.key)
+            guard let next = candidates.min(by: { a, b in
+                if tier(a) != tier(b) { return tier(a) < tier(b) }
+                if counts[a]! != counts[b]! { return counts[a]! > counts[b]! }
+                return (rank[a] ?? Int.max, a) < (rank[b] ?? Int.max, b)
+            }) else { return drop }
+            drop.append(next)
+            left.removeValue(forKey: next)
+        }
+    }
+
+    /// every set of tiles, smallest first: at most 2^8 of them
+    private static func exactDrops(_ frames: [CGWindowID: CGRect], tier: (CGWindowID) -> Int,
+                                   rank: (CGWindowID) -> Int) -> [CGWindowID] {
+        let ids = frames.keys.sorted()
+        var pairs: [(Int, Int)] = []
+        for i in ids.indices {
+            for j in ids.indices where j > i && overlaps(frames[ids[i]]!, frames[ids[j]]!) { pairs.append((i, j)) }
+        }
+        guard !pairs.isEmpty else { return [] }
+        func cost(_ set: [CGWindowID]) -> [Int] {
+            let protected = set.filter { tier($0) == 2 }.count
+            let incumbents = set.filter { tier($0) == 1 }.count
+            let ranks: [Int] = set.map(rank).sorted()
+            let order: [Int] = set.map { Int($0) }
+            return [set.count, protected, incumbents] + ranks + order
+        }
+        var best: (cost: [Int], set: [CGWindowID])?
+        for mask in 1..<(1 << ids.count) {
+            guard pairs.allSatisfy({ mask & (1 << $0.0) != 0 || mask & (1 << $0.1) != 0 }) else { continue }
+            let set = ids.indices.filter { mask & (1 << $0) != 0 }.map { ids[$0] }
+            let c = cost(set)
+            if best == nil || c.lexicographicallyPrecedes(best!.cost) { best = (c, set) }
+        }
+        return (best?.set ?? []).sorted { (tier($0), rank($0), $0) < (tier($1), rank($1), $1) }
+    }
+
+    /// shared area wider and taller than a point
+    private static func overlaps(_ a: CGRect, _ b: CGRect) -> Bool {
+        let shared = a.intersection(b)
+        return !shared.isNull && shared.width > 1 && shared.height > 1
     }
 
     /// The least size `node`'s subtree needs with each split on the axis
@@ -439,7 +522,17 @@ enum LayoutFit {
             // the common case returns here with no clone
             if holdsInFull(tree) { return .fits(tree) }
             let (unplaceable, rest) = policy == .automatic ? dropUnplaceable(tree) : ([], tree)
-            if rest.allWindows.isEmpty { return .cannotFit(drop: unplaceable, rest: rest) }
+            if rest.allWindows.isEmpty {
+                // never the last window: a lone tile overlaps nothing, so
+                // floating it serves nothing. the one protected last stays,
+                // overflowing, and the rest go
+                let windows = tree.allWindows
+                let order = ordered(windows.filter { newcomers.contains($0.windowID) })
+                    + ordered(windows.filter { !newcomers.contains($0.windowID) && !protected.contains($0.windowID) })
+                    + ordered(windows.filter { !newcomers.contains($0.windowID) && protected.contains($0.windowID) })
+                let leaving = Array(order.dropLast())
+                return .cannotFit(drop: leaving, rest: LayoutFit.without(leaving, from: tree))
+            }
             let settle = { (tree: BSPTree, axes: [ObjectIdentifier: SplitDirection]) in
                 checked(settleRatios(tree, axes: axes))
             }

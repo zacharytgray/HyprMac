@@ -2,8 +2,10 @@
 // explicit float in place. A refusal that names some of the newcomers floats
 // those and gives the rest the pass again, a bounded number of times. A
 // retry that times out gets a few more with backoff and then stays tiled,
-// unverified, instead of floating. Nothing here routes a window to another
-// workspace. Initial count-based assignment is a separate policy.
+// unverified, instead of floating. An incumbent a layout dropped because
+// nothing fit floats in place at the next turn, with no retry and no rule
+// prompt. Nothing here routes a window to another workspace. Initial
+// count-based assignment is a separate policy.
 
 import Cocoa
 
@@ -67,6 +69,12 @@ struct AdmissionPass {
 /// retile, so incumbents the refused pass left out of the tree are admitted
 /// on their own. Anything that retile still leaves visible, nonfloating and
 /// in no tree is held: an explicit record with no timer and no float.
+///
+/// An incumbent the engine dropped after an automatic change (a retile, a
+/// restore, a display change, a resume) because no layout could hold every
+/// window gets no retry: the judge already said no. It floats in place at
+/// the next turn, or after the reveal when its workspace is hidden, and the
+/// key gets the same ordinary retile. See `noteDropped`.
 ///
 /// The retry never re-arms itself except after a timeout, and that is
 /// bounded by `timeoutRetryDelays`. A window that is unreadable or on a
@@ -158,6 +166,8 @@ final class AdmissionRecovery {
         /// retries that timed out so far. each one bought another retry,
         /// up to `timeoutRetryDelays.count`.
         var timeouts = 0
+        /// an incumbent a layout dropped for fit: floats with no retry
+        var fitDrop = false
     }
 
     // MARK: - seams
@@ -203,12 +213,22 @@ final class AdmissionRecovery {
     /// whether that budget has room for another round
     var budgetLeft: () -> Bool = { true }
     var floatInPlace: (HyprWindow, String) -> Void = { _, _ in }
+    /// the usable rect of a workspace's screen. nil: no move before a float
+    var usableFrame: (NSScreen) -> CGRect? = { _ in nil }
+    /// where the window stands now
+    var frameOf: (HyprWindow) -> CGRect? = { $0.frame }
+    /// move a window to `frame` on `screen` before it floats. production
+    /// hands it `placeFloating`
+    var placeOnScreen: (HyprWindow, CGRect, NSScreen) -> Void = { _, _, _ in }
     /// whether HyprMac can size the window now (`HyprWindow.isResizable`).
     /// A declared fixed size often reaches WindowServer after the first
     /// pass, so the retry asks again. nil: no answer, retry as usual
     var isResizable: (HyprWindow) -> Bool? = { _ in nil }
     /// the float reason for a window that turned out to have one fixed size
     static let fixedSizeCause = "declares one fixed size"
+    /// the float reason for an incumbent no layout could hold after an
+    /// automatic change. no rule prompt: nothing about the app needs a rule
+    static let fitDropCause = "fitDrop"
     /// whether the window is in a published tree right now. The fallback
     /// retile, or a newer layout, may have tiled a pending window since the
     /// round gave up on it; floating it then would tear it out of the slot
@@ -288,8 +308,13 @@ final class AdmissionRecovery {
             resolve(id, reason: "tiled")
         }
 
-        let stranded = result.strandedIDs.filter { records[$0] == nil }
-        guard !stranded.isEmpty else { return }
+        let dropped = recordDrops(result.droppedIDs, workspace: result.workspace, screen: result.screen,
+                                  generation: result.generation, failure: result.failure)
+        let stranded = result.strandedIDs.subtracting(result.droppedIDs).filter { records[$0] == nil }
+        guard !stranded.isEmpty else {
+            if dropped { armDrops() }
+            return
+        }
         for id in stranded {
             records[id] = Record(workspace: result.workspace, screen: result.screen,
                                  sinceGeneration: result.generation,
@@ -310,6 +335,35 @@ final class AdmissionRecovery {
                                      retryIn: nil, cause: result.failure))
         }
         arm()
+    }
+
+    /// Incumbents dropped where nothing was written: a display change, a
+    /// resume or a layout restore. Called right after the call that made
+    /// them, before anything retiles.
+    func noteDropped(_ drops: [TilingEngine.FitDrop]) {
+        var any = false
+        for drop in drops {
+            any = recordDrops(drop.ids, workspace: drop.workspace, screen: drop.screen,
+                              generation: drop.generation, failure: nil) || any
+        }
+        if any { armDrops() }
+    }
+
+    /// Record windows a layout dropped for fit. Their one attempt counts as
+    /// spent, so their turn floats them in place. A record already there
+    /// gives way: the drop is the newer verdict.
+    /// - Returns: whether anything was recorded.
+    private func recordDrops(_ ids: Set<CGWindowID>, workspace: Int, screen: NSScreen,
+                             generation: UInt64, failure: FrameSizingFailure?) -> Bool {
+        guard !ids.isEmpty, !ScratchpadID.isScratchpad(workspace) else { return false }
+        for id in ids {
+            records[id] = Record(workspace: workspace, screen: screen, sinceGeneration: generation,
+                                 firstFailure: failure, phase: .awaitingRetry, attempted: true,
+                                 fitDrop: true)
+        }
+        hyprLog(.notice, .tiling, Self.strandedLog(ids: ids, workspace: workspace, retryIn: nil,
+                                                   cause: failure, fitDrop: true))
+        return true
     }
 
     // MARK: - cancellation
@@ -461,6 +515,17 @@ final class AdmissionRecovery {
         }
     }
 
+    /// The turn for windows dropped for fit. Unlike `arm`, it leaves a
+    /// timer already armed alone, so a timeout's backoff still runs when
+    /// it is due. A later `arm` covers these records too.
+    private func armDrops() {
+        let armed = token
+        schedule(retryDelay) { [weak self] in
+            guard let self, self.token == armed else { return }
+            self.run(ids: self.records.filter { $0.value.fitDrop && $0.value.phase == .awaitingRetry }.map(\.key))
+        }
+    }
+
     /// A discovery or activation event said something new about `windowID`.
     /// The only thing that moves a window out of `awaitingEvidence`.
     func noteEvidence(for windowID: CGWindowID) {
@@ -482,9 +547,10 @@ final class AdmissionRecovery {
                 hold(id)
             case .ready:
                 // no slot fits a window with one fixed size: no retry
-                if !isTiled(id), let window = liveWindow(id), isResizable(window) == false {
+                if !record.fitDrop, !isTiled(id), let window = liveWindow(id), isResizable(window) == false {
                     hyprLog(.notice, .tiling, "admission recovery: \(id) \(Self.fixedSizeCause)"
                             + " — floated in place on ws\(record.workspace) without a retry")
+                    bringOnScreen(window, screen: record.screen)
                     floatInPlace(window, Self.fixedSizeCause)
                     records.removeValue(forKey: id)
                     clearUnverified(record.workspace, record.screen)
@@ -510,6 +576,7 @@ final class AdmissionRecovery {
         }
 
         var backoff: TimeInterval?
+        var dropped = false
         for (workspace, entry) in byKey.sorted(by: { $0.key < $1.key }) {
             for id in entry.bypass.keys { records[id]?.attempted = true }
             var bypass = entry.bypass
@@ -526,6 +593,11 @@ final class AdmissionRecovery {
                             + (narrowings > 0 ? " narrowed=\(narrowings)" : ""))
                     let result = attempt(workspace, entry.screen, bypass, entry.keepOnTimeout)
                     lastAdmission = result.admission
+                    if let admission = result.admission {
+                        dropped = recordDrops(admission.droppedIDs, workspace: workspace, screen: entry.screen,
+                                              generation: admission.generation, failure: admission.failure)
+                            || dropped
+                    }
                     // a newcomer the fit check turned away was refused, whatever the
                     // rest of the pass then ran into
                     let refused = result.admission?.refusedIDs ?? []
@@ -598,7 +670,7 @@ final class AdmissionRecovery {
                 terminalOutcome(workspace, entry.screen, lastAdmission)
             }
         }
-        if let backoff { arm(after: backoff) }
+        if let backoff { arm(after: backoff) } else if dropped { armDrops() }
 
         for (workspace, screen) in floated.sorted(by: { $0.key < $1.key }) {
             retileWhatIsLeft(workspace, screen)
@@ -786,7 +858,8 @@ final class AdmissionRecovery {
             return false
         }
         guard let window = liveWindow(id) else { forget(id); return false }
-        let cause = "first=\(Self.text(record.firstFailure)) retry=\(Self.text(retryFailure))"
+        let cause = record.fitDrop ? "cause=\(Self.fitDropCause)"
+            : "first=\(Self.text(record.firstFailure)) retry=\(Self.text(retryFailure))"
         if outcome == .routeToFittingWorkspace {
             // not wired. nothing here can pick a workspace, and inventing a
             // router inside the fallback is how a refusal turns into a move
@@ -796,7 +869,8 @@ final class AdmissionRecovery {
         }
         hyprLog(.notice, .tiling, "admission recovery fallback: policy=\(outcome.rawValue)"
                 + " floated \(id) in place on ws\(record.workspace) \(cause)")
-        floatInPlace(window, cause)
+        bringOnScreen(window, screen: record.screen)
+        floatInPlace(window, record.fitDrop ? Self.fitDropCause : cause)
         records.removeValue(forKey: id)
         // the key may be able to speak for itself again now that nothing is
         // waiting on it. the engine decides: it saw every attempt that marked
@@ -805,13 +879,39 @@ final class AdmissionRecovery {
         return true
     }
 
+    /// A window about to float that stands mostly off its workspace's
+    /// screen, such as one a hidden workspace parked in the corner and no
+    /// pass wrote since, is moved onto it first. One already on screen
+    /// floats exactly where it stands.
+    private func bringOnScreen(_ window: HyprWindow, screen: NSScreen) {
+        guard let usable = usableFrame(screen), let frame = frameOf(window),
+              let target = Self.visibleFrame(for: frame, on: usable) else { return }
+        hyprLog(.notice, .tiling, "admission recovery: \(window.windowID) stands off screen at \(frame)"
+                + " — centered on its screen before it floats")
+        placeOnScreen(window, target, screen)
+    }
+
+    /// Where a floating window off `usable` goes: centered on it at its own
+    /// size, clamped to it. nil when more than a quarter of it is on it.
+    static func visibleFrame(for frame: CGRect, on usable: CGRect) -> CGRect? {
+        guard !frame.isSubstantiallyVisible(on: usable) else { return nil }
+        let size = CGSize(width: min(frame.width, usable.width), height: min(frame.height, usable.height))
+        return CGRect(x: usable.midX - size.width / 2, y: usable.midY - size.height / 2,
+                      width: size.width, height: size.height)
+    }
+
     /// How `note` describes one group of stranded windows. A window a pass
     /// already judged with the bounds it was told to ignore gets no retry,
     /// so its line must not claim one is scheduled.
     static func strandedLog(ids: Set<CGWindowID>, workspace: Int,
-                            retryIn delayMS: Int?, cause: FrameSizingFailure?) -> String {
+                            retryIn delayMS: Int?, cause: FrameSizingFailure?,
+                            fitDrop: Bool = false) -> String {
         let head: String
-        if let delayMS {
+        if fitDrop {
+            return "admission fit drop: ids=\(list(ids)) ws\(workspace)"
+                + " — no layout holds them with the rest, floating in place at the next turn"
+                + " cause=\(fitDropCause)"
+        } else if let delayMS {
             head = "admission retry scheduled: ids=\(list(ids)) ws\(workspace) in \(delayMS)ms"
         } else {
             head = "admission refusal judged: ids=\(list(ids)) ws\(workspace)"
