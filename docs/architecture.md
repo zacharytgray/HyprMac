@@ -25,7 +25,7 @@ HyprMac/
 │   ├── State/                window state cache, suppressions
 │   ├── Workspace/            workspaces, displays, scratchpad, placement, layout restore
 │   └── WindowManager.swift   wires everything together
-├── Tiling/                   BSP trees, layout, frame readback
+├── Tiling/                   BSP trees, layout, the fit judge (LayoutFit), frame readback
 ├── Models/                   windows, keybinds, actions, persisted config
 ├── Persistence/              config I/O, schema migration, layout snapshots
 ├── Settings/                 SwiftUI settings panes
@@ -188,6 +188,7 @@ live for the entire app lifetime. The process-wide singletons are
 | `RollbackPlan` | Which windows a refused layout's rollback puts back. |
 | `CrossScreenWriteOrder` | Whether a window crossing screens is sized before it moves, or moved first. |
 | `NewcomerRefusal` | Which newcomers an admission retry leaves out. |
+| `LayoutFit` | Whether a tree fits its rect on the windows' known floors, and a change that makes it fit. Pure. Nothing calls it yet (see "Tiling"). |
 | `GeometryLedger` | The unverified and vacated marks on each tree's key. |
 | `ParkAttempt` | Parks windows by position and checks they stay hidden. |
 | `TiledDragTransaction` | Builds isolated insertion, swap, or resize candidates, within one tree or across two monitors' trees, and verifies frames before commit. |
@@ -1020,6 +1021,70 @@ Layout runs in verified passes (`TilingEngine.applyVerifiedLayout`, through
    `[TilingConfig.minRatio, TilingConfig.maxRatio]`), and an adjusted pass
    re-applies and verifies again.
 3. Only an accepted pass publishes. Anything else restores the original frames.
+
+`LayoutFit` (`Tiling/LayoutFit.swift`) is meant to be the one judge of fit.
+It is pure: no AX, no engine state, and it never changes the tree it is
+given. Its one log line is a `.fault` when a tree it would return breaks a
+floor (see "Tolerance"). Its rebuild step calls smart insert with `logging: false`,
+so that stays silent too. Nothing calls it yet. The plan in
+`plans/2026-12-04-layout-fit-authority.md` wires it into the write gate and
+the places that publish a tree without writing, where it replaces the
+pre-shape, `layoutCanAccommodateKnownMinimums` and topology recovery.
+
+- **Floors.** Only evidence floors (`observed`, `appHint`) decide whether a
+  tree fits, and only they choose axes, pins, the rebuild order and the
+  drops. A seeded floor, or a window with no `MinSizeMemory` entry, is a
+  guess. A zero floor (a bypass) never counts. The slack is
+  `minSizeConflictSlackPx` (5 pt). "In full" means with no slack.
+- **As it is.** A tree whose layout already meets every evidence floor in
+  full comes back unchanged. Any other goes through three stages.
+- **Stage A, `dropUnplaceable`.** Under `.automatic`, every window that fits
+  nowhere alone goes first, newcomer, incumbent or focused alike. Every
+  window left fits alone.
+- **Stage B, `shape`.** The ladder, on evidence floors only. It stops at the
+  first step that fits: ratios only, then flip automatic axes, then let
+  user pins give way, then a dwindle rebuild by smart insert, then drops. A
+  user action (`.user`) gets the first two steps and is refused after that.
+  Background passes (`.automatic`) get all five. The first three steps are
+  exact: if some choice of free axes and ratios fits, they find it.
+- **Arrivals.** When the first two steps fail for a pass with both new and
+  existing windows, every newcomer goes: placement already judged them.
+  Only the existing windows take steps 3 to 5. A newcomer never makes a
+  user pin give way or the other windows rebuild. A tree of only newcomers,
+  such as an empty key's, takes steps 3 to 5 whole.
+- **Drops.** Windows go one at a time, biggest floor area first and the
+  focused window last, and the rest is judged after each with the first
+  three steps, until it fits. Since every window left fits alone, at least
+  one stays. The order is not a search: it can drop more windows than
+  needed.
+- **Stage C, `settleRatios`.** One ratio pass on the shape stage B judged,
+  and the only place a guess is read. A ratio that holds its children's full
+  floors stays, a user's included. One that holds them only within the
+  slack moves to the nearest ratio that holds them in full. Any other moves
+  to the nearest ratio that fits, in full where it can, else within the
+  slack, aimed at the guesses where they leave a choice. Aimed ratios are
+  kept only when they leave every pin as the evidence alone does. A
+  property test checks that guesses never change an axis, a pin or a drop;
+  a source scan is a tripwire on top.
+- **Axes.** The layout is the shape that was judged. A split whose own
+  aspect would turn it in its final frame gets an automatic pin to the axis
+  it was judged on. A split keeping its direction when a neighbor resizes
+  is the stable result the user expects, and the pin keeps it.
+- **Tolerance.** `LayoutFit.tolerance` (0.001 pt) is the one float
+  allowance. Stage A, stage B and the holds check allow it once. Stage C's
+  ratio ranges and the final check allow it twice, so stage C is always
+  looser than stage B, which compares in points where C compares in ratios.
+  A ratio stays only inside its raw bounds plus the tolerance. Every tree
+  returned as fitting passes `meetsEvidenceFloors` on its real layout. A
+  tree that fails is a bug: an assertion in Debug, one `.fault` line, and in
+  Release that candidate counts as not fitting and the ladder goes on.
+- **Verdicts.** `.fits`, `.reshaped`, `.cannotFit(drop:rest:)` and
+  `.refused(conflict:)`. `.fits` carries the input itself only when it
+  already held in full.
+- **Cost.** In a Debug build, trees of 2 to 8 windows take a median of
+  0.24 ms, 1 ms at the 99th percentile and 1.6 ms at most. 128 windows
+  where nothing fits take up to 0.53 s, and random trees of 113 to 128
+  windows up to 0.66 s, because the rest is judged again after each drop.
 
 `MinSizeMemory` records observed minimums so subsequent layout
 decisions know which apps cannot shrink. Min sizes lower only when

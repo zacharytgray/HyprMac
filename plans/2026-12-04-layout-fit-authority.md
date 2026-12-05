@@ -379,6 +379,46 @@ it unused.
 Complexity of step 5: at most n drops, each trying at most n candidates, each a fit of
 O(n · 64 log 64). Fine for n ≤ 16. For larger trees it is still polynomial.
 
+### 3.5a Decisions made during P2 review
+
+Four fresh reviews of P2 found defects where rules met in separate code paths. These decisions
+replace the parts of 3.3-3.5 they touch.
+
+- **No curve cap.** Steps 1-3 are exact. Real trees hold 2 to 8 windows.
+- **Three stages, each its own function with its own invariant.**
+  - A, unplaceable windows: a window whose evidence floor is larger than the padded rect is
+    dropped first, newcomer or not. Every remaining window then fits alone.
+  - B, shape: axes, user pins giving way, the dwindle rebuild and drops. Evidence floors only.
+    Step 5 drops one window at a time and judges the rest again with steps 1-3, so it always
+    keeps at least one window when stage A left any. It never rebuilds after a drop
+    (provisional, pending Zach).
+  - C, ratios: the only stage that reads seeded floors. A ratio whose range already holds it in
+    full stays. One that holds only within the 5 pt slack moves to the nearest value that meets
+    the full floors. A ratio that must move is clamped into the seed range when one exists,
+    else to the nearest value that meets the full floors, else into the slack range. Seeds are
+    kept only when they leave every pin as the evidence alone does. A property test guards
+    this; a source scan is a tripwire.
+- **One tolerance.** 0.001 pt. Stages A and B and the holds check allow it once. Stage C's
+  ratio ranges and the final check allow it twice, so C is always looser than B. Every tree
+  returned as fitting is checked on its real layout. A breach asserts in Debug, logs one
+  `.fault` line, and in Release counts that candidate as not fitting.
+- **Arrivals.** Steps 1-2 run on the whole tree. If they fail, the newcomers are dropped, since
+  placement already judged them, and only the incumbents get steps 3-5. Newcomers are not
+  added back. A focused newcomer is dropped with the other newcomers, as admission does
+  today (provisional, pending Zach). A key with only newcomers treats them as incumbents and gets the full ladder,
+  as today's empty-key topology recovery does.
+- **Never move what fits, and the layout equals the judged shape.** These two rules can
+  conflict: when a ratio must move, a child split's longer axis can turn. The judged shape wins
+  for axes: the child gets an automatic pin on the axis it had. A split keeping its direction
+  when a neighbor resizes is the stable result the user expects, and the automatic pin is how
+  that is kept. "Never move what fits" stays exact for ratios, and for a whole tree that already
+  holds in full on its current axes, which comes back identical. A tree that holds only within
+  the slack does not count as holding; its slack-only ratios move toward the full floors.
+- **Property tests** over random 2-8 window trees, with newcomers, floors larger than the rect
+  and slack-only fits: identity when the tree holds in full; seeds never change an axis, a pin
+  or a drop; the layout equals the judged shape; at least one window is kept when any fits
+  alone; the user policy never flips a user pin, rebuilds or drops.
+
 ### 3.6 Policies by source
 
 | Source | Policy | Ladder | On no fit |

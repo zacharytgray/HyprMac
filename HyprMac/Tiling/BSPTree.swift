@@ -475,32 +475,37 @@ class BSPTree {
         return rectForNodeHelper(node: root, target: target, rect: padded, gap: gap)
     }
 
-    private func rectForNodeHelper(node: BSPNode, target: BSPNode, rect: CGRect, gap: CGFloat) -> CGRect? {
-        if node === target { return rect }
-        guard let l = node.left, let r = node.right else { return nil }
+    /// `target`'s rect when `node` is laid out in `rect`. nil when `target`
+    /// is not below `node`
+    private func rectForNodeHelper(node top: BSPNode, target: BSPNode, rect: CGRect, gap: CGFloat) -> CGRect? {
+        // walk up to the top, then cut down the path: O(depth), not a search
+        var path: [BSPNode] = [target]
+        while path[path.count - 1] !== top, let parent = path[path.count - 1].parent { path.append(parent) }
+        guard path[path.count - 1] === top else { return nil }
 
-        let dir = node.direction(for: rect)
+        var current = rect
         let halfGap = gap / 2
-
-        switch dir {
-        case .horizontal:
-            let mid = rect.origin.x + rect.width * node.splitRatio
-            let leftRect = CGRect(x: rect.origin.x, y: rect.origin.y,
-                                  width: mid - rect.origin.x - halfGap, height: rect.height)
-            let rightRect = CGRect(x: mid + halfGap, y: rect.origin.y,
-                                   width: rect.maxX - mid - halfGap, height: rect.height)
-            return rectForNodeHelper(node: l, target: target, rect: leftRect, gap: gap)
-                ?? rectForNodeHelper(node: r, target: target, rect: rightRect, gap: gap)
-
-        case .vertical:
-            let mid = rect.origin.y + rect.height * node.splitRatio
-            let topRect = CGRect(x: rect.origin.x, y: rect.origin.y,
-                                 width: rect.width, height: mid - rect.origin.y - halfGap)
-            let bottomRect = CGRect(x: rect.origin.x, y: mid + halfGap,
-                                    width: rect.width, height: rect.maxY - mid - halfGap)
-            return rectForNodeHelper(node: l, target: target, rect: topRect, gap: gap)
-                ?? rectForNodeHelper(node: r, target: target, rect: bottomRect, gap: gap)
+        for index in stride(from: path.count - 1, to: 0, by: -1) {
+            let node = path[index], next = path[index - 1]
+            guard let l = node.left, let r = node.right, l === next || r === next else { return nil }
+            switch node.direction(for: current) {
+            case .horizontal:
+                let mid = current.origin.x + current.width * node.splitRatio
+                current = l === next
+                    ? CGRect(x: current.origin.x, y: current.origin.y,
+                             width: mid - current.origin.x - halfGap, height: current.height)
+                    : CGRect(x: mid + halfGap, y: current.origin.y,
+                             width: current.maxX - mid - halfGap, height: current.height)
+            case .vertical:
+                let mid = current.origin.y + current.height * node.splitRatio
+                current = l === next
+                    ? CGRect(x: current.origin.x, y: current.origin.y,
+                             width: current.width, height: mid - current.origin.y - halfGap)
+                    : CGRect(x: current.origin.x, y: mid + halfGap,
+                             width: current.width, height: current.maxY - mid - halfGap)
+            }
         }
+        return current
     }
 
     /// Pass-2 ratio redistribution after a min-size conflict.
