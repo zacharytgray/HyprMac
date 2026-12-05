@@ -438,7 +438,7 @@ struct FrameSizingAttempt {
                          checkpoint: () -> FrameSizingFailure?) -> FrameSizingFailure? {
         let error = io.setMessagingTimeout(windowID, configuration.perCallTimeout)
         if let failure = checkpoint() { return failure }
-        if error == .invalidUIElement { return .windowUnavailable(windowID) }
+        if AXFault.classify(error, .write) == .stale { return .windowUnavailable(windowID) }
         return error == .success ? nil : .writeFailed(windowID, error)
     }
 
@@ -503,7 +503,7 @@ struct FrameSizingAttempt {
             // like the setters. seen live: Messages refused it at 101 ms
             noteTimeoutShape(error, started: beginStarted, progress: &progress)
             traceSteps(false)
-            let failure: FrameSizingFailure = error == .invalidUIElement
+            let failure: FrameSizingFailure = AXFault.classify(error, .write) == .stale
                 ? .windowUnavailable(target.windowID) : .writeFailed(target.windowID, error)
             return result(for: failure, actualFrames: actualFrames)
         case let .failedAfterCleanup(primary, cleanup):
@@ -568,7 +568,7 @@ struct FrameSizingAttempt {
             // recorded as soon as the answer is back, before the deadline or a
             // newer generation is looked at: whatever ends this pass, the
             // next reader of this window must know
-            if error == .attributeUnsupported, io.serverFrame != nil {
+            if AXFault.classify(error, .write) == .refused, io.serverFrame != nil {
                 io.suspects.mark(key(target.windowID))
             }
             noteTimeoutShape(error, started: startedStep, progress: &progress)
@@ -576,7 +576,7 @@ struct FrameSizingAttempt {
             let primary: Result
             if let failure = checkpoint() {
                 primary = Result(verdict: .unknown(failure), actualFrames: actualFrames)
-            } else if error == .invalidUIElement {
+            } else if AXFault.classify(error, .write) == .stale {
                 // the window closed under the setter, as the read path has it:
                 // missing, not refused. the recovery retries with a fresh walk
                 primary = Result(verdict: .unknown(.windowUnavailable(target.windowID)),
@@ -702,7 +702,7 @@ struct FrameSizingAttempt {
     /// timeout and stays a failure; the recovery retries it as one.
     private func leftToTheServer(_ error: AXError, label: String, target: Target,
                                  progress: inout Progress) -> Bool {
-        guard error == .attributeUnsupported, io.serverFrame != nil else { return false }
+        guard AXFault.classify(error, .write) == .refused, io.serverFrame != nil else { return false }
         progress.serverJudged.insert(target.windowID)
         if label.hasPrefix("size") {
             progress.refusedSizes.insert(target.windowID)
@@ -791,7 +791,7 @@ struct FrameSizingAttempt {
             noteTimeoutShape(sizeError, started: sizeStarted, progress: &progress)
             if let failure = checkpoint() { return .failed(failure) }
             guard sizeError == .success, let size else {
-                return .failed(sizeError == .invalidUIElement
+                return .failed(AXFault.classify(sizeError, .read) == .stale
                     ? .windowUnavailable(windowID) : .readFailed(windowID, sizeError))
             }
             let frame = CGRect(origin: origin, size: size)
@@ -817,7 +817,7 @@ struct FrameSizingAttempt {
             noteTimeoutShape(error, started: started, progress: &progress)
             if let failure = checkpoint() { return .failed(failure) }
             guard error == .success, let position else {
-                return .failed(error == .invalidUIElement
+                return .failed(AXFault.classify(error, .read) == .stale
                     ? .windowUnavailable(windowID) : .readFailed(windowID, error))
             }
             guard position.x.isFinite, position.y.isFinite else { return .failed(.invalidFrame(windowID)) }
@@ -876,7 +876,8 @@ struct FrameSizingAttempt {
 
     private func noteTimeoutShape(_ error: AXError, started: TimeInterval,
                                   progress: inout Progress) {
-        guard error == .cannotComplete,
+        // busy is busy on every kind of call; this one sees reads and writes
+        guard AXFault.classify(error, .write) == .busy,
               io.now() - started >= configuration.perCallTimeout * 0.9 else { return }
         progress.timeoutShapedCannotComplete = true
     }

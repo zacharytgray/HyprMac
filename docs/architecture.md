@@ -829,6 +829,58 @@ line to `~/Library/Logs/HyprMac/` through `DebugLogFile`.
 See `docs/debugging.md` for filter recipes and the verbose-logging
 toggle.
 
+## AX errors
+
+One function decides what an `AXError` means:
+`AXFault.classify(error, kind)` in `Core/Discovery/AXFault.swift`. The kind is
+the call that answered: `read`, `write`, `action` or `subscribe`. Every rule
+that tells stale, busy, denied, unsupported or refused apart goes through it.
+Each caller keeps its own outcome type. A plain check that asks only whether
+the call succeeded may stay raw (`== .success`).
+
+| `AXError` | Code | read | write | action | subscribe |
+|---|---|---|---|---|---|
+| `success` | 0 | none | none | none | none |
+| `failure` | -25200 | other | other | other | other |
+| `illegalArgument` | -25201 | other | other | other | other |
+| `invalidUIElement` | -25202 | stale | stale | stale | stale |
+| `invalidUIElementObserver` | -25203 | other | other | other | other |
+| `cannotComplete` | -25204 | busy | busy | busy | busy |
+| `attributeUnsupported` | -25205 | unsupported | refused | other | other |
+| `actionUnsupported` | -25206 | other | other | unsupported | other |
+| `notificationUnsupported` | -25207 | other | other | other | unsupported |
+| `notImplemented` | -25208 | other | other | other | other |
+| `notificationAlreadyRegistered` | -25209 | other | other | other | none |
+| `notificationNotRegistered` | -25210 | other | other | other | other |
+| `apiDisabled` | -25211 | denied | denied | denied | denied |
+| `noValue` | -25212 | unsupported | other | other | other |
+| `parameterizedAttributeUnsupported` | -25213 | other | other | other | other |
+| `notEnoughPrecision` | -25214 | other | other | other | other |
+| any other code | | other | other | other | other |
+
+The cells are narrow on purpose. `unsupported` on a read is exactly -25205 and
+-25212, and `refused` is exactly -25205 on a write, because those are the only
+codes a rule singles out. Everything else is `other`.
+
+Three rules key on one exact code and stay raw where they are:
+
+- `AXNotificationService` tells -25209 (already registered) from success when
+  it keeps a window's element. Both count as registered. On success the new
+  element is stored. On -25209 the element already stored stays, since it is
+  the one the observer holds.
+- `AXFrameWriteBatch` reads -25208 on the enhanced-UI disable as "nothing to
+  restore". No other code means that.
+- Failure payloads such as `writeFailed(id, error)` and `readFailed(id, error)`
+  keep the raw code for the logs. The classifier decides only the branch.
+
+Some codes are made up by HyprMac, not answered by an app. A pass's IO answers
+-25202 for an id missing from its map (`FrameSizingIO`, `ProbeFrame`). A swap
+names a window that did not answer with -25204. A failed `AXValueCreate` gives
+-25201. A refused write that the window server judges off target fails as
+-25205 (`FrameSizingTransaction`). A drop whose target did not finish its
+writes fails as -25200 (`TiledDragTransaction`), as does a frame value of the
+wrong type (`AXFrameWriteBatch`). These still go through the same rules today.
+
 ## Workspaces
 
 HyprMac maintains ten virtual workspaces in userspace. macOS native

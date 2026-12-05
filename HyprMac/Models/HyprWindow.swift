@@ -146,21 +146,28 @@ class HyprWindow: Equatable, Hashable {
         get {
             if let filePanelAnswer { return filePanelAnswer }
             var value: AnyObject?
-            switch AXUIElementCopyAttributeValue(element, kAXIdentifierAttribute as CFString, &value) {
-            case .success:
-                let answer = (value as? String).map(Self.filePanelIdentifiers.contains) ?? false
-                filePanelAnswer = answer
-                return answer
-            case .noValue, .attributeUnsupported:
-                filePanelAnswer = false
-                return false
-            default:
-                return false
-            }
+            let error = AXUIElementCopyAttributeValue(element, kAXIdentifierAttribute as CFString, &value)
+            let read = Self.filePanelRead(error, value: value)
+            if read.kept { filePanelAnswer = read.answer }
+            return read.answer
         }
         set { filePanelAnswer = newValue }
     }
     private var filePanelAnswer: Bool?
+
+    /// What an identifier read says about a file panel, and whether the
+    /// answer is kept. Any answer but success, -25205 or -25212 (a busy app
+    /// too) reads as no and is not kept.
+    static func filePanelRead(_ error: AXError, value: AnyObject?) -> (answer: Bool, kept: Bool) {
+        switch AXFault.classify(error, .read) {
+        case .none:
+            return ((value as? String).map(filePanelIdentifiers.contains) ?? false, true)
+        case .unsupported:
+            return (false, true)
+        default:
+            return (false, false)
+        }
+    }
 
     init(element: AXUIElement, windowID: CGWindowID, ownerPID: pid_t) {
         self.element = element
@@ -200,9 +207,15 @@ class HyprWindow: Equatable, Hashable {
     /// Whether the window has a close button. nil when the app did not answer.
     var hasCloseButton: Bool? {
         var value: AnyObject?
-        switch AXUIElementCopyAttributeValue(element, kAXCloseButtonAttribute as CFString, &value) {
-        case .success: return value != nil
-        case .noValue, .attributeUnsupported: return false
+        let error = AXUIElementCopyAttributeValue(element, kAXCloseButtonAttribute as CFString, &value)
+        return Self.closeButtonAnswer(error, value: value)
+    }
+
+    /// What a close-button read says. nil when the app did not answer.
+    static func closeButtonAnswer(_ error: AXError, value: AnyObject?) -> Bool? {
+        switch AXFault.classify(error, .read) {
+        case .none: return value != nil
+        case .unsupported: return false
         default: return nil
         }
     }
@@ -228,8 +241,14 @@ class HyprWindow: Equatable, Hashable {
     var fullScreenState: Bool? {
         var value: AnyObject?
         let err = AXUIElementCopyAttributeValue(element, "AXFullScreen" as CFString, &value)
-        if err == .cannotComplete { return nil }
-        guard err == .success, let n = value as? NSNumber else { return false }
+        return Self.fullScreenAnswer(err, value: value)
+    }
+
+    /// What an `AXFullScreen` read says. nil when the app did not answer.
+    static func fullScreenAnswer(_ err: AXError, value: AnyObject?) -> Bool? {
+        let fault = AXFault.classify(err, .read)
+        if fault == .busy { return nil }
+        guard fault == .none, let n = value as? NSNumber else { return false }
         return n.boolValue
     }
 
@@ -358,7 +377,7 @@ class HyprWindow: Equatable, Hashable {
         let error = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
         // recorded when the answer returns, as a size write's is, so a
         // caller that stops on its deadline cannot lose it
-        if error == .attributeUnsupported {
+        if Self.isRefusedWrite(error) {
             FrameSuspects.shared.mark(FrameSuspects.Key(pid: ownerPID, windowID: windowID))
         }
         return error
@@ -369,10 +388,10 @@ class HyprWindow: Equatable, Hashable {
         // the resend below can hide this answer behind a success code. the
         // window gave it all the same, so it is marked by identity, not on
         // this wrapper: a fresh walk builds another wrapper for the window
-        if error == .attributeUnsupported {
+        if Self.isRefusedWrite(error) {
             FrameSuspects.shared.mark(FrameSuspects.Key(pid: ownerPID, windowID: windowID))
         }
-        guard error == .attributeUnsupported else { return error }
+        guard Self.isRefusedWrite(error) else { return error }
         let resent = Self.resendRefusedSize(size, write: setSize)
         // the one extra read here is the window server's, about 0.2 ms and
         // no call into the app. an AX read would wait on the app again,
@@ -381,6 +400,12 @@ class HyprWindow: Equatable, Hashable {
                 + " size=\(Int(size.width))x\(Int(size.height)) — resent after a 1pt nudge: \(resent.rawValue)"
                 + " server=\(Self.traced(WindowStacking.bounds(of: windowID)))")
         return resent
+    }
+
+    /// A frame write the window turned down: -25205. Dia answers it
+    /// whether or not the write landed.
+    static func isRefusedWrite(_ error: AXError) -> Bool {
+        AXFault.classify(error, .write) == .refused
     }
 
     private static func traced(_ rect: CGRect?) -> String {
@@ -402,7 +427,7 @@ class HyprWindow: Equatable, Hashable {
     /// one too.
     static func resendRefusedSize(_ size: CGSize, write: (CGSize) -> AXError) -> AXError {
         let nudge = write(CGSize(width: max(size.width - 1, 1), height: size.height))
-        guard nudge == .success else { return nudge }
+        guard AXFault.classify(nudge, .write) == .none else { return nudge }
         return write(size)
     }
 

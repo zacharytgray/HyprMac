@@ -1967,16 +1967,22 @@ class WindowManager {
             AXUIElementSetMessagingTimeout(appEl, AccessibilityManager.discoveryMessagingTimeout)
             var focusedRaw: AnyObject?
             let err = AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, &focusedRaw)
-            if err == .success, let focusedEl = focusedRaw {
+            if Self.fullScreenCheckAnswered(err), let focusedEl = focusedRaw {
                 AXUIElementSetMessagingTimeout(focusedEl as! AXUIElement, AccessibilityManager.discoveryMessagingTimeout)
                 var fsRaw: AnyObject?
                 let fsErr = AXUIElementCopyAttributeValue(focusedEl as! AXUIElement, "AXFullScreen" as CFString, &fsRaw)
-                if fsErr == .success, let n = fsRaw as? NSNumber, n.boolValue {
+                if Self.fullScreenCheckAnswered(fsErr), let n = fsRaw as? NSNumber, n.boolValue {
                     return true
                 }
             }
         }
         return false
+    }
+
+    /// Whether one read of `isFullscreenSuppressed`'s focused-window check
+    /// counts. Only an answer does.
+    static func fullScreenCheckAnswered(_ error: AXError) -> Bool {
+        AXFault.classify(error, .read) == .none
     }
 
     /// Reposition the focus border around `window`, refresh the floating
@@ -3972,6 +3978,13 @@ class WindowManager {
         }
     }
 
+    /// Whether a cached element still answers its role read, for the
+    /// created look. Anything but an answer reads as dead, a busy app too:
+    /// that costs a walk and starts the watch that re-polls.
+    static func elementLive(roleRead: AXError) -> Bool {
+        AXFault.classify(roleRead, .read) == .none
+    }
+
     private func runCreatedLook(_ id: Int) {
         guard isRunning, let entry = createdWalkGate.entries[id] else { return }
         let known = stateCache.knownWindowIDs
@@ -3989,7 +4002,8 @@ class WindowManager {
                 // a re-created window's old element answers -25202. the walk
                 // set its 0.25 s timeout
                 var role: AnyObject?
-                return AXUIElementCopyAttributeValue(cached.element, kAXRoleAttribute as CFString, &role) == .success
+                return WindowManager.elementLive(
+                    roleRead: AXUIElementCopyAttributeValue(cached.element, kAXRoleAttribute as CFString, &role))
             })
         let afterMS = Int(((CFAbsoluteTimeGetCurrent() - entry.since) * 1000).rounded())
         switch createdWalkGate.decide(entry: id, reason: reason) {
