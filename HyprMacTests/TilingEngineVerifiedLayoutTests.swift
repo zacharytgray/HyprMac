@@ -827,32 +827,23 @@ final class TilingEngineVerifiedLayoutTests: XCTestCase {
 
     // a position that never lands on target no longer holds the size back
     // until the deadline. the settle budget runs out, the sizes go out, and
-    // the readback refuses the frames. the parked originals refuse the
-    // rollback, so the follow-up asks again: no floor was learned, so it
-    // writes nothing new, and the two tiles do not overlap, so nothing drops
+    // the readback refuses the frames
     func testHiddenOriginalsAreNotRestoredAfterKnownPositionRefusal() {
         let fixture = hiddenOriginalFixture(mode: .positionRefusal)
 
-        var outcome: TilingEngine.LayoutApplicationOutcome?
-        let lines = loggedLines {
-            outcome = fixture.engine.applyVerifiedLayout(
-                fixture.tree, in: fixture.usable, generation: fixture.generation
-            )
-        }
-        let reasons = degradedReasons(outcome!)
+        let outcome = fixture.engine.applyVerifiedLayout(
+            fixture.tree, in: fixture.usable, generation: fixture.generation
+        )
+        let reasons = degradedReasons(outcome)
 
         XCTAssertEqual(reasons.candidate, .geometryMismatch(401))
         XCTAssertEqual(reasons.restoration, .outsideUsableFrame(401))
         XCTAssertFalse(reasons.attempted, "the hidden original must not be restored")
-        XCTAssertTrue(lines.contains { $0.hasPrefix("layout fit:") && $0.contains("source=parkedFollowUp") },
-                      "the parked follow-up asked again")
         XCTAssertEqual(fixture.trace.sizeWriteCount, 4,
-                       "each window was sized once its settle budget ran out, and nothing new was written")
-        XCTAssertFalse(lines.contains { $0.contains("verdict=cannotFit") }, "nothing dropped: \(lines)")
+                       "each window was sized once its settle budget ran out")
         XCTAssertTrue(fixture.trace.hiddenPositionWrites.isEmpty)
         XCTAssertTrue(fixture.trace.frames.values.allSatisfy { fixture.usable.contains($0) },
                       "the candidate writes stay visible")
-        XCTAssertTrue(overlappingPairs(fixture.trace.frames).isEmpty, "the tiles do not overlap")
     }
 
     // MARK: - the no-fit outcome
@@ -890,32 +881,31 @@ final class TilingEngineVerifiedLayoutTests: XCTestCase {
     }
 
     /// side by side is refused, and the stacked re-ask spends the budget
-    /// on its last size write, so it times out unread. the originals are
-    /// parked, the follow-up has nothing new to write, and the tiles on
-    /// screen overlap: it leaves one out instead of leaving them
-    func testParkedFollowUpWithoutBudgetDropsTheOverlap() {
+    /// on its last size write, so it times out unread. a timeout teaches
+    /// nothing, so the follow-up does as next: nothing dropped, the key
+    /// stays unverified, and the next pass fixes the frames
+    func testParkedFollowUpAfterATimeoutDropsNothing() {
         let rig = ParkedRevealRig([1: CGSize(width: 600, height: 400), 2: CGSize(width: 600, height: 200)])
         rig.spendBudgetAfterSizeWrites = 8
 
         var lines: [String] = []
         lines = loggedLines { _ = rig.reveal() }
 
-        XCTAssertEqual(rig.treeIDs.count, 1, "one of the overlapping pair left out: \(rig.treeIDs)")
-        XCTAssertTrue(rig.tileOverlaps().isEmpty, "no two tiles overlap: \(rig.tileFrames)")
-        XCTAssertEqual(lines.filter { $0.contains("source=parkedFollowUp verdict=cannotFit") }.count, 1,
-                       "one notice names the drop: \(lines.filter { $0.hasPrefix("layout fit:") })")
+        XCTAssertEqual(rig.treeIDs, [1, 2], "nothing left out")
+        XCTAssertFalse(rig.engine.unverifiedLayouts.isEmpty, "the key stays unverified for the next pass")
+        XCTAssertFalse(lines.contains { $0.contains("source=parkedFollowUp") },
+                       "the follow-up did not act: \(lines.filter { $0.hasPrefix("layout fit:") })")
     }
 
     /// the recovery floats a dropped window 250 ms after its pass. a retile
     /// in between leaves it out and writes it nothing
     func testRetileWithin250msDoesNotWriteTheDroppedWindow() {
-        let rig = ParkedRevealRig([1: CGSize(width: 600, height: 400), 2: CGSize(width: 600, height: 200)])
-        rig.spendBudgetAfterSizeWrites = 8
+        let rig = ParkedRevealRig([1: CGSize(width: 600, height: 500), 2: CGSize(width: 600, height: 500),
+                                   3: CGSize(width: 200, height: 150)])
         _ = rig.reveal()
         let dropped = Set(rig.windows.map(\.windowID)).subtracting(rig.treeIDs)
         XCTAssertEqual(dropped.count, 1, "precondition: the follow-up dropped one")
         rig.engine.pendingRecoverySource = { dropped }
-        rig.spendBudgetAfterSizeWrites = nil
         rig.sizesWritten = []
 
         _ = rig.reveal()

@@ -1050,8 +1050,13 @@ they start a layout generation, and the write gate in
 is refused before any write with `.refusedBeforeWriting(conflict:)`.
 Every background pass (reveal, switch, admission, retiles, drift,
 restores, scratchpad, maximize end, removal) goes through the same gate
-with the automatic policy. After a refusal, `answerRefusal` asks it once
-more (the re-ask, which replaced the admission topology recovery). Swap,
+with the automatic policy, next first: the gate builds the tree 67cf0c6
+would write (`nextShape`, pre-shaped by `adjustForMinSizes` for known
+floors) and writes it unchanged when it meets every evidence floor. Only
+when it truly can't fit does `LayoutFit` run its ladder. After a refusal,
+`answerRefusal` runs next's adjusted pass, topology recovery and rollback.
+It asks `LayoutFit` once more (the re-ask) only when an original is
+parked, so no rollback exists. Swap,
 float→tile and moves go through the gate with the user policy; batch moves
 and a marker's retest on reveal with the automatic policy. A move onto a
 visible workspace runs its destination pass first, through
@@ -1067,7 +1072,9 @@ those floors set aside, scoped by `TilingEngine.retesting(_:)`
 (`Retest.press` or `Retest.automatic`). A restore's batch move keeps the
 leaf-only outlook. Only one-window passes keep the old
 pre-shape; `TilingEngine.keepingPreShape` remains as a test seam. The places that publish a tree without writing (a display
-change, a resume, a hidden restore) judge it too (`judgeForPublish`).
+change, a resume, a collision, a hidden restore) judge it too
+(`judgeForPublish`). A tree that fits is published unchanged; only a
+reshape or a `cannotFit` changes it.
 
 When a retile, a reveal, a restore, a display change or a resume finds no
 layout for every incumbent, the fewest leave the tree. A pass that writes
@@ -1078,7 +1085,9 @@ drain into `AdmissionRecovery.noteDropped(_:)` right after the call. The
 recovery floats them in place at its next turn (`cause=fitDrop`), with no
 retry, rule prompt or shake. A refused pass whose originals are parked
 has no rollback, so `parkedFollowUp` asks once more and, when tiles still
-overlap, picks the drops with `LayoutFit.chooseDrops`. A user action
+overlap, picks the drops with `LayoutFit.chooseDrops`. It does so only
+when the attempt learned a size conflict and did not time out; after a
+timeout it stays degraded, as next does. A user action
 there writes its tree from before the press (`FitGate.preAction`, copied
 by `pressing`) and reports a refusal instead of asking again.
 

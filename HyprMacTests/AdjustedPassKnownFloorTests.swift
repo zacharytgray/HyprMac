@@ -48,13 +48,10 @@ final class AdjustedPassKnownFloorTests: XCTestCase {
         XCTAssertEqual(floated, [fantasticalID], "the fallback is still float in place")
         XCTAssertEqual(Set(engine.windowIDs(inTreeForWorkspace: 2, screen: screen)), [orcaID, teamsID])
         XCTAssertEqual(app.belowKnownFloor, [], "a write went out below a floor already recorded")
-        // the admission: its candidate, the adjusted pass that cleared every
-        // floor known then, the layout fit re-ask with the floors those two
-        // taught, and the rollback. the retry: its candidate under Orca, the
-        // re-ask, and the rollback. the re-asks take the place of the slots
-        // the retry used to walk one by one (9 batches before; 11 before
-        // the known-floor check)
-        XCTAssertEqual(app.batches.count, 7, "\(app.batches)")
+        // four slots, each a candidate and a rollback, plus the one adjusted
+        // pass that cleared every floor known then. the old code also wrote
+        // Fantastical at 744x427 under Orca and 136x835 beside it: 11 batches
+        XCTAssertEqual(app.batches.count, 9, "\(app.batches)")
     }
 
     // a refusal whose adjusted layout clears every floor already known still

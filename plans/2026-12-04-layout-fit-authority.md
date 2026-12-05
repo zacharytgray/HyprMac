@@ -1337,3 +1337,33 @@ A revert that removes or adds a file needs `xcodegen generate` in the same commi
 | Q11 | Snapshot key form: predicate on the key string, or an optional `displayKey`? | Decided: predicate, built in P1 (3.14) |
 | Q12 | The incumbent drop on a hidden workspace waits for the reveal. Acceptable, or float it at once since `floatInPlace` only flips state? | wait, as the design says |
 | Q13 | L1b without Todoist only shows the mechanism. Install Todoist on the hub, or go straight to a MacBook capture? | Decided by the coordinator: a synthetic repro does not confirm the cause. Ship the line, keep the behavior, ask Zach. The MacBook is not touched |
+
+---
+
+## 9. Round 2 (next first), as built
+
+Everyday behavior now matches 67cf0c6 unless windows truly can't fit.
+"Truly can't fit" means next's own tree leaves an evidence floor short by
+more than 5 pt, or tiles overlap or can't be placed.
+
+- **Gate.** An automatic pass builds next's tree (`nextShape`): the tree as
+  it stands, pre-shaped by `adjustForMinSizes` for known floors. When it
+  meets every evidence floor, the pass writes it through next's path. No
+  adopted root, no new automatic pin, no ratio nudge, no forgotten
+  boundaries. Next's in-place order is back (A8 reverted). The ladder,
+  Stage C included, runs only when that tree breaks.
+- **After a refusal.** Next's flow is back: adjusted pass, rollback,
+  stranded newcomers, the 250 ms retry. `topologyRecoveredTree` is back
+  under next's exact condition (`admissionTopologyRecovery`, empty key,
+  every window a newcomer). The re-ask stays only for the parked dead end.
+- **Parked follow-up (A9).** It re-asks and drops only when the attempt
+  learned a size conflict and did not time out. After a timeout it stays
+  degraded, as next does, and the next pass fixes the frames.
+- **Publish points.** A tree that fits is published unchanged. Only a
+  reshape or a `cannotFit` changes it. The collision pre-merge judge and
+  its automatic-pin drop are gone; the merged tree is judged once.
+- **Kept.** The log-only additions, the user-action gates, MinSizeMemory
+  lowering, AdmissionRecovery centering and hand-off, and the
+  unnamed-display commit.
+- **Tests.** `NextParityTests` (20 scenarios) passes on 67cf0c6 and on
+  this branch with the same expected strings.

@@ -331,8 +331,8 @@ class TilingEngine {
     private var minimaBypass: [CGWindowID: UInt64]?
     /// Windows the current attempt left out because `LayoutFit` found no
     /// shape that holds them with the rest: the gate's, before the first
-    /// write (`commitGateDrops`), a re-ask's once its tree is kept, or one
-    /// the parked follow-up chose. Empty between attempts: the attempt's
+    /// write (`commitGateDrops`), the parked follow-up's re-ask once its
+    /// tree is kept, or one the parked follow-up chose. Empty between attempts: the attempt's
     /// end (`endAttemptDrops`) routes them and clears it.
     private var passFitDrops: Set<CGWindowID> = []
     /// what the attempts under `collectingFitDrops` left out, for a caller
@@ -355,6 +355,9 @@ class TilingEngine {
     private var fitDroppedIDs: [CGWindowID: Int] = [:]
     /// set while `retryAdmission` runs: the incumbents every pass in it dropped
     private var retryDrops: Set<CGWindowID>?
+    /// One bounded topology retry for automatic admission recovery. This is
+    /// never enabled for ordinary retiles, explicit insertion, or drag.
+    private var admissionTopologyRecovery = false
     /// The admission recovery's last retry after timeouts. A pass that times
     /// out under it keeps what it wrote and publishes the tree unverified
     /// instead of rolling back. Set for that one retry only.
@@ -1559,11 +1562,7 @@ class TilingEngine {
                 let (keep, donor) = existing.allWindows.count >= tree.allWindows.count
                     ? (existing, tree) : (tree, existing)
                 let keepIDs = Set(keep.allWindows.map { $0.windowID })
-                // the tree already here may have been laid out the other way up too
-                keep.dropAutomaticSplitOverrides(ifTurnedTo: rect)
                 let collisionSource = source == "displayChange" ? "collision" : source
-                // placement reads the kept tree's leaves, so they must fit this rect first
-                var dropped = Set(judgeForPublish(keep, key: newKey, rect: rect, source: collisionSource))
                 var merged = 0
                 for w in donor.allWindows where !keepIDs.contains(w.windowID) {
                     if smartInsertFitting(w, into: keep,
@@ -1577,10 +1576,9 @@ class TilingEngine {
                         hyprLog(.notice, .lifecycle, "display change: no room to merge '\(w.title ?? "?")' (\(w.windowID)) into ws\(oldKey.workspace) tree — deferring to next tile pass")
                     }
                 }
-                // placement judged each merged window at its leaf only
-                if merged > 0 {
-                    dropped.formUnion(judgeForPublish(keep, key: newKey, rect: rect, source: collisionSource))
-                }
+                // placement judged each merged window at its leaf only, so
+                // the kept tree is judged whole once the merge is done
+                let dropped = Set(judgeForPublish(keep, key: newKey, rect: rect, source: collisionSource))
                 trees[newKey] = keep
                 queueFitDrops(dropped, workspace: oldKey.workspace, screen: newScreen)
                 hyprLog(.notice, .lifecycle, "display change: ws\(oldKey.workspace) tree collision at sid=\(newKey.screenID) — kept \(keep.allWindows.count - merged)-window tree, merged \(merged) from the other")
@@ -1654,7 +1652,8 @@ class TilingEngine {
                                     fitPolicy: LayoutFit.Policy = .automatic,
                                     fitSource: String = "tile",
                                     keepsPreShape: Bool = false,
-                                    fitDropsIncumbents: Bool = false) -> LayoutApplicationOutcome {
+                                    fitDropsIncumbents: Bool = false,
+                                    topologyRecoveryMaxDepth: Int? = nil) -> LayoutApplicationOutcome {
         // a key a user action owns (`pressing`) is laid out with the user
         // policy, whatever pass the action runs on it
         let fitPolicy = pressedKeys.contains(key) ? .user : fitPolicy
@@ -1692,7 +1691,8 @@ class TilingEngine {
                                           fitDropsIncumbents: fitDropsIncumbents,
                                           fitWorkspace: key.workspace,
                                           fitScreen: screen(for: key),
-                                          fitPreAction: preAction) }
+                                          fitPreAction: preAction,
+                                          topologyRecoveryMaxDepth: topologyRecoveryMaxDepth) }
         passMaximizedID = nil
         noteGeometry(outcome, for: key, generation: generation, inserted: inserted)
         // nothing was written, so no maximize follow-up either
@@ -1760,7 +1760,8 @@ class TilingEngine {
                                       fitDropsIncumbents: Bool = false,
                                       fitWorkspace: Int? = nil,
                                       fitScreen: NSScreen? = nil,
-                                      fitPreAction: BSPTree? = nil) -> LayoutApplicationOutcome {
+                                      fitPreAction: BSPTree? = nil,
+                                      topologyRecoveryMaxDepth: Int? = nil) -> LayoutApplicationOutcome {
         // drops belong to one attempt. one left over from another was never
         // routed, and leaving it out here would lose the window
         if !passFitDrops.isEmpty {
@@ -1802,7 +1803,8 @@ class TilingEngine {
                           dropsIncumbents: fitDropsIncumbents,
                           workspace: fitWorkspace,
                           retest: passRetest,
-                          preAction: fitPreAction)
+                          preAction: fitPreAction,
+                          topologyRecoveryMaxDepth: topologyRecoveryMaxDepth)
         hyprLog(.debug, .tiling, "layout attempt: \(fitScope) source=\(fit.source) policy=\(fit.policy.rawValue)"
                 + " gen=\(generation)")
         let outcome = applyVerifiedLayoutAttempt(tree, in: rect, generation: generation,
@@ -1999,9 +2001,9 @@ class TilingEngine {
         /// the tree `LayoutFit` gave the gate when its pins differ from the
         /// tree's. every path that keeps the first layouts takes its root
         let fitTree: BSPTree?
-        /// how the gate judged this pass, and the tree it judged: `tree`,
-        /// or a copy without the automatic pins of a turned rect. the
-        /// re-ask after a refusal judges the same tree again
+        /// how the gate judged this pass, and the tree its ladder judges:
+        /// `tree`, or a copy without the automatic pins of a turned rect.
+        /// the parked follow-up's re-ask judges the same tree again
         let fit: FitGate
         let judged: BSPTree
         let scaleChanges: [CGWindowID: (from: CGFloat, to: CGFloat)]
@@ -2019,8 +2021,11 @@ class TilingEngine {
         /// where each window stands after the last pass that read it: its
         /// original until then
         var onScreen: [CGWindowID: CGRect] = [:]
+        /// a pass of this attempt read a window back refusing its size:
+        /// a floor was learned
+        var learnedConflict = false
         // what publishing it unverified would have to carry over to the
-        // tree: its adjusted ratios, or the re-ask's tree
+        // tree: its adjusted ratios, or its rebuilt topology
         var adopt: () -> Void = {}
     }
 
@@ -2049,8 +2054,8 @@ class TilingEngine {
         var fitTree: BSPTree?
         var judged = fit.policy == .automatic && !fit.keepsPreShape ? withoutTurnedPins(tree, in: rect) : tree
         // the attempt is the rest of every fit drop this pass made: the tree
-        // it publishes and the one every re-ask, adjusted pass, retry and
-        // follow-up judges. never written, so nothing to roll back either:
+        // it publishes and the one every adjusted pass, retry and follow-up
+        // judges. never written, so nothing to roll back either:
         // a parked one must not refuse the others' rollback
         func leaveOutFitDrops() {
             let gone = passFitDrops.intersection(tree.allWindows.map(\.windowID))
@@ -2074,28 +2079,38 @@ class TilingEngine {
                     + " conflict=\(first) — a retest never writes a tenant parked or off screen")
             return .refusedBeforeWriting(conflict: first)
         }
-        switch fitCandidate(judged, original: tree, in: rect, originals: originalFrames, fit: fit,
-                            newcomers: newcomerIDs) {
-        case let .refused(conflict):
-            return .refusedBeforeWriting(conflict: conflict)
-        case let .candidate(shaped, adopt, drops):
-            candidate = shaped.deepClone()
-            // decided before any write, so no exit of the attempt can skip it
-            if !drops.isEmpty { commitGateDrops(drops, fit: fit) }
-            leaveOutFitDrops()
-            switch adopt {
-            case .none: break
-            case .ratios: firstRatios = shaped
-            case .root: fitTree = shaped
-            }
-        case .preShape:
-            // the old pre-shape: a minimum the memory already knows is
-            // applied before the first write, on the axes as they are
-            candidate = tree.deepClone()
-            let known = knownMinimumConflicts(in: candidate, rect: rect)
-            if !known.isEmpty {
-                candidate.adjustForMinSizes(known, in: rect, gap: gapSize, padding: outerPadding)
-                firstRatios = candidate.deepClone()
+        // next first: an automatic pass writes next's own tree, pre-shaped
+        // from the known floors, whenever it holds every evidence floor.
+        // the ladder below runs only when it truly can't fit
+        let nextTree = fit.policy == .automatic && !fit.keepsPreShape
+            ? nextShape(tree, in: rect, fit: fit) : nil
+        if let nextTree {
+            candidate = nextTree.tree
+            firstRatios = nextTree.adjusted ? nextTree.tree.deepClone() : nil
+        } else {
+            switch fitCandidate(judged, original: tree, in: rect, originals: originalFrames, fit: fit,
+                                newcomers: newcomerIDs) {
+            case let .refused(conflict):
+                return .refusedBeforeWriting(conflict: conflict)
+            case let .candidate(shaped, adopt, drops):
+                candidate = shaped.deepClone()
+                // decided before any write, so no exit of the attempt can skip it
+                if !drops.isEmpty { commitGateDrops(drops, fit: fit) }
+                leaveOutFitDrops()
+                switch adopt {
+                case .none: break
+                case .ratios: firstRatios = shaped
+                case .root: fitTree = shaped
+                }
+            case .preShape:
+                // the old pre-shape: a minimum the memory already knows is
+                // applied before the first write, on the axes as they are
+                candidate = tree.deepClone()
+                let known = knownMinimumConflicts(in: candidate, rect: rect)
+                if !known.isEmpty {
+                    candidate.adjustForMinSizes(known, in: rect, gap: gapSize, padding: outerPadding)
+                    firstRatios = candidate.deepClone()
+                }
             }
         }
         let firstLayouts = writable(candidate.layout(in: rect, gap: gapSize, padding: outerPadding))
@@ -2221,9 +2236,11 @@ class TilingEngine {
                           poller: attempt.poller, originalFrames: attempt.originalFrames)
     }
 
-    /// A refused first pass gets the adjusted pass, then, for a background
-    /// pass, `LayoutFit` asked again with the floors the refusal taught,
-    /// while the budget lasts. Either can still be accepted.
+    /// A refused first pass gets the adjusted pass, then the topology
+    /// recovery, while the budget lasts. Either can still be accepted. As
+    /// next: what a refusal taught is judged again by the next pass, after
+    /// the rollback. Only a pass whose originals are parked, which no
+    /// rollback can put back, asks `LayoutFit` again here.
     private func answerRefusal(_ first: FrameReadbackPoller.Result,
                                _ attempt: VerifiedAttempt) -> AttemptStep<TerminalPass> {
         let candidate = attempt.candidate, tree = attempt.tree
@@ -2234,6 +2251,7 @@ class TilingEngine {
                                     adopt: { self.adoptFirstRatios(attempt) })
         if case .rejected = first.verdict, !first.conflicts.isEmpty,
            layoutGeneration == generation {
+            terminal.learnedConflict = true
             let conflicts = first.conflicts.map { (window: $0.window, actual: $0.actual) }
             candidate.adjustForMinSizes(conflicts, in: rect, gap: gapSize, padding: outerPadding,
                                         givingWayOnUserSet: true)
@@ -2267,6 +2285,7 @@ class TilingEngine {
                 terminal.written.append(adjusted)
                 notePlaced(adjusted)
                 terminal.onScreen.merge(terminal.result.actualFrames) { $1 }
+                terminal.learnedConflict = terminal.learnedConflict || !terminal.result.conflicts.isEmpty
                 let adoptAdjusted = {
                     if attempt.fitTree != nil {
                         // the candidate carries the fit's pins, not the tree's
@@ -2283,19 +2302,41 @@ class TilingEngine {
                 }
             }
 
-            // the re-ask: the floors this refusal taught are in the memory
-            // now. a shape that differs from what was written gets one
-            // later pass. the user policy's refusal stands
             let adjustedStillRefused = !resolves || !terminal.result.conflicts.isEmpty
+            let recovered = attempt.fit.topologyRecoveryMaxDepth.flatMap { maxDepth in
+                topologyRecoveredTree(attempt.windows, in: rect, maxDepth: maxDepth)
+            }
             if adjustedStillRefused, layoutGeneration == generation,
-               let reask = reaskedFit(attempt, written: terminal.written),
-               let reaskPoller = laterPass(attempt.poller, "layout fit re-ask", budget: attempt.budget) {
+               let recovered, let recoveryPoller = laterPass(attempt.poller, "topology recovery", budget: attempt.budget) {
+                hyprLog(.notice, .tiling, "admission topology recovery: ids="
+                        + "[" + attempt.windows.map { String($0.windowID) }.joined(separator: ", ") + "]")
+                let layouts = recovered.layout(in: rect, gap: gapSize, padding: outerPadding)
+                terminal.layouts = layouts
+                terminal.result = applyLayoutFinal(layouts, usableFrame: rect, generation: generation,
+                                                   poller: recoveryPoller)
+                terminal.written.append(layouts)
+                notePlaced(layouts)
+                terminal.onScreen.merge(terminal.result.actualFrames) { $1 }
+                terminal.learnedConflict = terminal.learnedConflict || !terminal.result.conflicts.isEmpty
+                terminal.adopt = { tree.root = recovered.root }
+                if case .accepted = terminal.result.verdict {
+                    tree.root = recovered.root
+                    hyprLog(.notice, .tiling, "admission topology recovery accepted")
+                    return .finished(.accepted(actualFrames: terminal.result.actualFrames,
+                                               progress: FrameSizingProgressReport(candidate: terminal.result.progress)))
+                }
+            } else if adjustedStillRefused, layoutGeneration == generation, parksOriginals(attempt),
+                      let reask = reaskedFit(attempt, written: terminal.written, source: "reask"),
+                      let reaskPoller = laterPass(attempt.poller, "layout fit re-ask", budget: attempt.budget) {
+                // the parked dead end: no rollback can put these originals
+                // back, so the floors this refusal taught get one later pass
                 terminal.layouts = reask.layouts
                 terminal.result = applyLayoutFinal(reask.layouts, usableFrame: rect, generation: generation,
                                                    poller: reaskPoller)
                 terminal.written.append(reask.layouts)
                 notePlaced(reask.layouts)
                 terminal.onScreen.merge(terminal.result.actualFrames) { $1 }
+                terminal.learnedConflict = terminal.learnedConflict || !terminal.result.conflicts.isEmpty
                 let adoptReask = {
                     self.adoptFitTree(reask.tree.deepClone(), into: tree, rect: rect)
                     self.passFitDrops.formUnion(reask.drops)
@@ -2314,6 +2355,14 @@ class TilingEngine {
         return .proceed(terminal)
     }
 
+    /// Whether a rollback of `attempt` would be refused: an incumbent's
+    /// original is parked or off screen, as `RollbackPlan.make` reads it.
+    private func parksOriginals(_ attempt: VerifiedAttempt) -> Bool {
+        !RollbackPlan.parkedIncumbents(originalFrames: attempt.originalFrames, newcomerIDs: attempt.newcomerIDs,
+                                       restorationFrame: attempt.restorationFrame,
+                                       slack: FrameSizingConfiguration().aggregateSafetySlack).isEmpty
+    }
+
     /// Nothing was accepted: keep a timed-out pass where the recovery asked
     /// for that, otherwise roll back.
     private func finishRefusedAttempt(_ terminal: TerminalPass, _ attempt: VerifiedAttempt) -> LayoutApplicationOutcome {
@@ -2321,6 +2370,7 @@ class TilingEngine {
         var terminalResult = terminal.result
         var candidateProgress = FrameSizingProgressReport(candidate: terminalResult.progress)
         var onScreen = terminal.onScreen
+        var learnedConflict = terminal.learnedConflict
         guard layoutGeneration == generation else {
             return .degraded(candidateReason: .superseded, restorationReason: nil,
                              restorationAttempted: false,
@@ -2362,6 +2412,7 @@ class TilingEngine {
             retriedBeforeRollback = true
             terminalResult = retry
             onScreen.merge(retry.actualFrames) { $1 }
+            learnedConflict = learnedConflict || !retry.conflicts.isEmpty
             candidateProgress = FrameSizingProgressReport(candidate: retry.progress)
             reason = retry.verdict.failure ?? .attemptsExhausted
             hyprLog(.notice, .tiling, "verified layout AX timeout retry refused: reason=\(reason.trace)"
@@ -2382,6 +2433,7 @@ class TilingEngine {
             // target, so the candidate writes stay where they landed
             var written = terminal
             written.onScreen = onScreen
+            written.learnedConflict = learnedConflict
             return parkedFollowUp(written, attempt, reason: reason, invalidOriginalID: invalidOriginalID,
                                   actualFrames: terminalResult.actualFrames, progress: candidateProgress)
         case let .restore(leavingInPlace):
@@ -2437,8 +2489,11 @@ class TilingEngine {
     /// of its own, and with no bypass: a retest's set-aside floors are
     /// back, along with what the refusal just taught.
     ///
-    /// The automatic policy asks `LayoutFit` once more and writes that once
-    /// if it is new and the budget has room. Accepted, the tree takes it.
+    /// The automatic policy acts only when a pass of the attempt learned a
+    /// floor and the attempt did not end on a timeout. Otherwise it ends
+    /// degraded, as next does, and the next pass fixes it. When it acts, it
+    /// asks `LayoutFit` once more and writes that once if it is new and the
+    /// budget has room. Accepted, the tree takes it.
     /// The user policy writes the tree as it was before the press instead,
     /// and reports a refusal either way: the caller puts its tree back and
     /// shakes. A user pin never flips here.
@@ -2488,6 +2543,9 @@ class TilingEngine {
                 guard layoutGeneration == attempt.generation else { return degraded() }
             }
         case .automatic:
+            // as next unless this pass learned a floor: a timeout or a
+            // refused position teaches nothing, and the next pass fixes it
+            guard terminal.learnedConflict, !reason.isTimeout else { return degraded() }
             if let reask = reaskedFit(attempt, written: terminal.written, source: "parkedFollowUp"),
                let poller = laterPass(attempt.poller, "parked follow-up", budget: attempt.budget) {
                 notePlaced(reask.layouts)
@@ -2701,6 +2759,26 @@ class TilingEngine {
         return second
     }
 
+    /// Rebuild a private batch after its first write taught stricter minima.
+    /// The caller gates this to the automatic retry of an empty live key.
+    private func topologyRecoveredTree(_ windows: [HyprWindow], in rect: CGRect,
+                                       maxDepth: Int) -> BSPTree? {
+        let recovered = BSPTree()
+        let ordered = windows.enumerated().sorted { lhs, rhs in
+            let left = minimumSize(for: lhs.element)
+            let right = minimumSize(for: rhs.element)
+            if left.width != right.width { return left.width > right.width }
+            if left.height != right.height { return left.height > right.height }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+        for window in ordered {
+            guard smartInsertFitting(window, into: recovered, maxDepth: maxDepth, rect: rect) else {
+                return nil
+            }
+        }
+        return layoutCanAccommodateKnownMinimums(recovered, rect: rect) ? recovered : nil
+    }
+
     /// The members whose known minimum does not fit the slot the tree
     /// gives them, with that minimum as the size to make room for.
     ///
@@ -2733,8 +2811,8 @@ class TilingEngine {
     struct FitGate {
         var policy: LayoutFit.Policy = .automatic
         /// `toggleSplit` or `resize` for a user action; `tile`, `restore`,
-        /// `scratchpad`, `maximizeEnd`, `removal`, `reask` or
-        /// `parkedFollowUp` for a background pass; `displayChange`, `collision`, `resume` or
+        /// `scratchpad`, `maximizeEnd`, `removal` or `parkedFollowUp` for a
+        /// background pass; `displayChange`, `collision`, `resume` or
         /// `hiddenRestore` at a publish point
         var source: String = "tile"
         /// `ws=<n> key=sid<id>`
@@ -2760,6 +2838,9 @@ class TilingEngine {
         /// pass. its parked follow-up writes this and reports a refusal.
         /// nil for the automatic policy, or when the caller had none
         var preAction: BSPTree?
+        /// the admission retry of an empty key: after a refusal, one
+        /// rebuild of the batch with what it learned, as next does
+        var topologyRecoveryMaxDepth: Int?
     }
 
     private static func fitScope(_ key: TilingKey) -> String {
@@ -2796,7 +2877,7 @@ class TilingEngine {
     ///
     /// A `.cannotFit` names what the caller does with it when that is not
     /// the drop: a pass that may not drop an incumbent keeps the old
-    /// pre-shape, and the re-ask leaves newcomers to the rollback.
+    /// pre-shape.
     private func judgeFit(_ tree: BSPTree, in rect: CGRect, fit: FitGate,
                           newcomers: Set<CGWindowID> = [],
                           refusalsOnly: Bool = false) -> LayoutFit.Verdict {
@@ -2817,7 +2898,7 @@ class TilingEngine {
             let note = drop.isEmpty ? " — the last window stays, overflowing"
                 : incumbents && !fit.dropsIncumbents
                 ? " — kept as before: only a retile, a reveal, a restore, a display change or a resume drops a window"
-                : !incumbents && fit.source == "reask" ? " — newcomers only: the rollback strands them" : ""
+                : ""
             hyprLog(.notice, .tiling, head + " verdict=cannotFit drop=\(drop) kept=\(rest.allWindows.map(\.windowID))"
                     + " floors=\(fitFloorsText(tree))" + note)
         case let .refused(conflict):
@@ -2911,6 +2992,30 @@ class TilingEngine {
         }
     }
 
+    /// The tree next (67cf0c6) writes first for `tree`: a copy with every
+    /// known floor that overflows its slot pre-shaped by
+    /// `adjustForMinSizes`, aspect turns and saved ratios as they fall.
+    /// nil when that tree truly can't fit: an evidence floor more than the
+    /// slack over its slot. Then, and only then, the `LayoutFit` ladder
+    /// decides. `adjusted` says whether the pre-shape moved a ratio.
+    private func nextShape(_ tree: BSPTree, in rect: CGRect,
+                           fit: FitGate) -> (tree: BSPTree, adjusted: Bool)? {
+        let shaped = tree.deepClone()
+        let known = knownMinimumConflicts(in: shaped, rect: rect)
+        if !known.isEmpty {
+            shaped.adjustForMinSizes(known, in: rect, gap: gapSize, padding: outerPadding)
+        }
+        guard LayoutFit.meetsEvidenceFloors(shaped, in: rect, gap: gapSize, padding: outerPadding,
+                                            floor: fitFloor) else {
+            hyprLog(.debug, .tiling, "layout fit: \(fit.scope) source=\(fit.source)"
+                    + " — next's tree leaves an evidence floor short, the ladder decides")
+            return nil
+        }
+        hyprLog(.debug, .tiling, "layout fit: \(fit.scope) source=\(fit.source) verdict=fits"
+                + " next=\(known.isEmpty ? "plain" : "preShaped")")
+        return (shaped, !known.isEmpty)
+    }
+
     /// `tree`, or a copy without its automatic pins when `rect` has the
     /// other orientation from the rect it was last laid out in, as
     /// `tileWindows`' membership pass drops them. A copy, so a pass that
@@ -2924,11 +3029,14 @@ class TilingEngine {
     }
 
     /// The judge at a publish point: `handleDisplayChange` and a hidden
-    /// `rebuildTree` publish a tree without writing it. Automatic policy, so a user pin
-    /// that blocks the fit gives way. A verdict that fits or reshapes goes
-    /// into `tree` in place, root and rect, so the tree keeps its identity
-    /// and the reveal keeps the pins chosen for `rect`. The boundaries the
-    /// leaves remember are forgotten only when the shape changed.
+    /// `rebuildTree` publish a tree without writing it. Next first: when the
+    /// tree next's reveal would write (`nextShape`) holds every evidence
+    /// floor, `tree` is published unchanged, as next does. So is a tree
+    /// `LayoutFit` finds fitting: the reveal's gate settles its ratios.
+    /// Automatic policy, so a user pin that blocks the fit gives way. A
+    /// reshape goes into `tree` in place, root and rect, so the tree keeps
+    /// its identity and the reveal keeps the pins chosen for `rect`, and
+    /// the boundaries the leaves remember are forgotten.
     ///
     /// A `.cannotFit` puts the rest into `tree` the same way and returns
     /// the windows it left out. The caller routes them: an incumbent
@@ -2941,9 +3049,10 @@ class TilingEngine {
         let drops = !ScratchpadID.isScratchpad(key.workspace)
         let fit = FitGate(policy: .automatic, source: source, scope: Self.fitScope(key),
                           maxDepth: maxDepth(for: key), dropsIncumbents: drops)
+        if nextShape(tree, in: rect, fit: fit) != nil { return [] }
         switch judgeFit(tree, in: rect, fit: fit, newcomers: newcomers) {
-        case let .fits(fitted):
-            if fitted !== tree { adoptFitTree(fitted, into: tree, rect: rect) }
+        case .fits:
+            break
         case let .reshaped(fitted, _):
             fitted.root.forgetSavedBoundaries()
             adoptFitTree(fitted, into: tree, rect: rect)
@@ -2961,23 +3070,21 @@ class TilingEngine {
         return []
     }
 
-    /// The re-ask after a refused background pass: `LayoutFit` on the
-    /// same tree with the floors the refusal just recorded. nil for the
+    /// The re-ask of a pass whose originals are parked: `LayoutFit` on the
+    /// same tree with the floors the refusal just recorded. Only the parked
+    /// dead end asks: a rollback cannot put those windows back. nil for the
     /// user policy and the pre-shape, for a verdict that leaves a window
-    /// out, and for one whose layout is what was just written: nothing new
-    /// was learned.
+    /// out of a pass that may not drop one, and for one whose layout is
+    /// what was just written: nothing new was learned.
     ///
     /// A verdict that leaves only newcomers out gets no pass from the
-    /// re-ask. The refused pass already wrote them, and the rest written
-    /// without them would leave them on their candidate frames over the
-    /// tiles. The rollback puts them back instead: a newcomer is stranded,
-    /// and the admission recovery's retry judges it again before writing.
-    /// A verdict that leaves an incumbent out writes the rest when the
-    /// pass may drop one. The windows it leaves out come back in `drops`
-    /// and float in place once the rest is kept. The parked follow-up has
-    /// no rollback to lean on, so it writes the rest for newcomers too.
+    /// re-ask after the refusal (`reask`). The rollback still puts the
+    /// newcomers back and strands them, and the parked follow-up writes the
+    /// rest. A verdict that leaves an incumbent out writes the rest when
+    /// the pass may drop one. The windows it leaves out come back in
+    /// `drops` and float in place once the rest is kept.
     private func reaskedFit(_ attempt: VerifiedAttempt, written: [[(HyprWindow, CGRect)]],
-                            source: String = "reask")
+                            source: String)
         -> (tree: BSPTree, layouts: [(HyprWindow, CGRect)], drops: Set<CGWindowID>)? {
         // the attempt's policy, never one of its own: a user pass gets no
         // re-ask, its refusal stands
@@ -3554,6 +3661,33 @@ class TilingEngine {
                 + " \(DeclaredSizeLimits.read(window.windowID)?.logText ?? "none")")
     }
 
+    private func overflowingWindows(in layouts: [(HyprWindow, CGRect)]) -> [HyprWindow] {
+        layouts.compactMap { window, frame in
+            let minSize = minimumSize(for: window)
+            if minSize.width > frame.width + TilingConfig.frameToleranceXPx || minSize.height > frame.height + TilingConfig.frameToleranceXPx {
+                return window
+            }
+            return nil
+        }
+    }
+
+    private func layoutCanAccommodateKnownMinimums(_ tree: BSPTree, rect: CGRect) -> Bool {
+        let initial = tree.layout(in: rect, gap: gapSize, padding: outerPadding)
+        let conflicts = initial.compactMap { window, frame -> (window: HyprWindow, actual: CGSize)? in
+            let minSize = minimumSize(for: window)
+            if minSize.width > frame.width + TilingConfig.frameToleranceXPx || minSize.height > frame.height + TilingConfig.frameToleranceXPx {
+                return (window: window, actual: minSize)
+            }
+            return nil
+        }
+
+        guard !conflicts.isEmpty else { return true }
+
+        tree.adjustForMinSizes(conflicts, in: rect, gap: gapSize, padding: outerPadding)
+        let adjusted = tree.layout(in: rect, gap: gapSize, padding: outerPadding)
+        return overflowingWindows(in: adjusted).isEmpty
+    }
+
     @discardableResult
     private func smartInsertFitting(_ window: HyprWindow, into tree: BSPTree,
                                     maxDepth: Int, rect: CGRect,
@@ -3811,7 +3945,12 @@ class TilingEngine {
             applyTrackedLayout(t, in: rect, generation: generation, key: key,
                                inserted: m.insertedWindows.map(\.windowID).filter { !incumbents.contains($0) },
                                restorationUsableFrame: reach.map { restorationRect(for: rect).union($0) },
-                               fitDropsIncumbents: !ScratchpadID.isScratchpad(workspace))
+                               fitDropsIncumbents: !ScratchpadID.isScratchpad(workspace),
+                               topologyRecoveryMaxDepth: admissionTopologyRecovery
+                                   && live == nil && incumbents.isEmpty
+                                   && m.insertedWindows.count
+                                      == windows.filter { !$0.isFloating }.count
+                                   ? maxDepth(for: screen) : nil)
         }
         // newcomers the gate found no room for beside the rest: refused, as
         // a newcomer smart insert found no slot for. incumbents it left out
@@ -3962,11 +4101,14 @@ class TilingEngine {
         passHeldIDs = passHold(for: windows)
         defer { passHeldIDs = previousHold }
         let previous = minimaBypass
+        let previousTopologyRecovery = admissionTopologyRecovery
         let previousKeep = keepsTimedOutAdmission
         minimaBypass = bypass
+        admissionTopologyRecovery = refusingImpossibleArrangements
         keepsTimedOutAdmission = keepingUnverifiedOnTimeout
         defer {
             minimaBypass = previous
+            admissionTopologyRecovery = previousTopologyRecovery
             keepsTimedOutAdmission = previousKeep
         }
         // only the newcomers this retry is for, against the live tree's

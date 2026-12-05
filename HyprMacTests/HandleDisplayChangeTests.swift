@@ -351,10 +351,10 @@ final class FitAwareDisplayMigrationTests: XCTestCase {
         }
     }
 
-    /// the kept tree is judged before the other tree's windows are placed
-    /// into it, so a guest that fits beside the stacked pair is merged
-    /// instead of refused against side-by-side leaves that never fit
-    func testCollisionJudgesTheKeptTreeBeforeMerging() throws {
+    /// the guest is placed into the kept tree as next places it, against
+    /// the pair's side-by-side leaves, and is deferred to the next tile pass.
+    /// only then is the kept tree judged: the pair stacks to its floors
+    func testCollisionJudgesTheKeptTreeOnceTheMergeIsDone() throws {
         let wide = CollisionScreen(x: 0, width: 2400)
         let destination = CollisionScreen(x: 3000, width: 1400)
         let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [wide, destination] }))
@@ -366,15 +366,12 @@ final class FitAwareDisplayMigrationTests: XCTestCase {
         engine.handleDisplayChange(currentScreens: [destination], homeScreenForWorkspace: { _ in destination })
 
         let kept = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: destination))
-        XCTAssertEqual(Set(kept.allWindows.map(\.windowID)), [985, 986, 987], "the guest was merged")
+        XCTAssertEqual(Set(kept.allWindows.map(\.windowID)), [985, 986], "the guest waits for the next tile pass")
         let slots = layout(kept, on: destination, engine: engine)
-        let floors: [CGWindowID: CGSize] = [985: CGSize(width: 1000, height: 200),
-                                            986: CGSize(width: 1000, height: 200),
-                                            987: CGSize(width: 600, height: 200)]
-        for (id, floor) in floors {
+        for id: CGWindowID in [985, 986] {
             let slot = try XCTUnwrap(slots[id])
-            XCTAssertGreaterThanOrEqual(slot.width + TilingConfig.minSizeConflictSlackPx, floor.width, "\(id): \(slots)")
-            XCTAssertGreaterThanOrEqual(slot.height + TilingConfig.minSizeConflictSlackPx, floor.height, "\(id): \(slots)")
+            XCTAssertGreaterThanOrEqual(slot.width + TilingConfig.minSizeConflictSlackPx, 1000, "\(id): \(slots)")
+            XCTAssertGreaterThanOrEqual(slot.height + TilingConfig.minSizeConflictSlackPx, 200, "\(id): \(slots)")
         }
     }
 

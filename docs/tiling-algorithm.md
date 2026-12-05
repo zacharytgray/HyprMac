@@ -840,9 +840,19 @@ change, Retile All and max splits, the drift re-apply, a new window or a
 rule change to tile, the admission and its retry, a visible restore, the
 scratchpad tile, the end of a maximize, and the retile after a removal.
 Each logs its own `source=` (`docs/debugging.md`). The in-place check
-comes first, as above, and adds no work when it applies. Otherwise
-`LayoutFit` judges the tree on the floors the memory knows (`observed` or
-`appHint`).
+comes first, as above, and adds no work when it applies.
+
+Next first. The gate builds the tree the pass would have written before
+the fit authority (`nextShape`): the tree as it stands, with aspect turns
+and saved ratios as they fall, pre-shaped by `adjustForMinSizes` for every
+known floor that overflows its slot. When that tree meets every evidence
+floor within the 5 pt slack, the pass writes it unchanged. It adds no
+pin, nudges no ratio and forgets no saved boundary. The `.debug` line is
+`verdict=fits next=plain` or `next=preShaped`. Only when it leaves an
+evidence floor short (`— next's tree leaves an evidence floor short, the
+ladder decides`) does `LayoutFit` judge the tree on the floors the memory
+knows (`observed` or `appHint`), as below. Windows that truly can't fit
+are the only case where a background pass differs from 67cf0c6.
 
 - A tree whose floors are only seeded guesses is never reshaped. It
   writes its saved shape unchanged.
@@ -886,9 +896,11 @@ no pass of their own: a display-change migration (and a resume from
 Pause, which runs the same migration), the tree kept when two trees of
 one workspace meet on a screen, and a layout restore on a hidden
 workspace. Each judges the tree first, with the automatic policy, in the
-rect the tree will be laid out in (`judgeForPublish`). A tree that
-already holds in full is left as it is. Any other fit, and any reshape,
-goes into the tree in place: its root, and the rect it was judged for as
+rect the tree will be laid out in (`judgeForPublish`). Next first, as at
+the gate: when `nextShape` holds every evidence floor, the tree is
+published unchanged. So is a tree `LayoutFit` finds fitting; the
+reveal's own pass settles its ratios. Only a reshape or a `cannotFit`
+changes the tree. A reshape goes into the tree in place: its root, and the rect it was judged for as
 `lastLayoutRect`. So the tree keeps its identity, held and
 parked members keep their leaves, and the reveal's own pass finds the
 tree already fits and keeps the pins chosen for that rect. A reshape
@@ -902,13 +914,13 @@ incumbent it leaves out leaves the tree at once and waits in
 right after `handleDisplayChange` (both the display change and the
 resume), and `LayoutRestorer.restore` right after each rebuild. A
 scratchpad tree is never dropped from; it is published unchanged.
-In a collision the kept tree is judged first, so its leaves fit the
-rect before the other tree's windows are placed into it by smart
-insert's `pairFit`. When any window was merged, the merged tree is
-judged again. A visible restore is not one
+In a collision the guest tree's windows are merged into the kept tree by
+smart insert's `pairFit` first, as in 67cf0c6, and the merged tree is
+judged once after. A guest window `pairFit` finds no room for waits for
+the next tile pass, as before. A visible restore is not one
 of these: its own pass's gate judges the restored shape, after the
-in-place check, so windows already standing on it are accepted in place
-and a false floor comes down. Every judge, at the gate and at these
+in-place check. Windows standing on it within a point are accepted in
+place. Otherwise the pass writes next's pre-shape, as for any reveal. Every judge, at the gate and at these
 publish points, rebuilds (step 4) within the key's screen's max splits,
 the same limit smart insert uses.
 
@@ -963,9 +975,17 @@ attempt goes on to the re-ask or the rollback as before. A
 layout that clears every known floor goes out exactly as it did before
 this check.
 
-**The re-ask.** A background pass whose adjusted pass cannot resolve, or
-is refused again, asks `LayoutFit` once more about the same tree it judged
-first. By now the refusals have taught their floors. When the verdict
+**After a refusal.** A background pass that is refused runs next's flow:
+the adjusted pass, then the rollback, with newcomers stranded for the
+admission recovery's 250 ms retry. An admission into an empty key where
+every window is a newcomer, on the retry that refuses impossible
+arrangements, runs next's topology recovery (`topologyRecoveredTree`)
+after the adjusted pass, under next's exact condition.
+
+**The re-ask.** It runs only at the parked dead end: a background pass
+whose adjusted pass is refused again while an original is parked, so no
+rollback can put the frames back. It asks `LayoutFit` once more about the
+same tree it judged first. By now the refusals have taught their floors. When the verdict
 fits or reshapes, and its layout differs from every layout this attempt
 has written (the candidate and the adjusted pass), one later pass writes
 it within the same `PassBudget` (`layout fit re-ask accepted`). There is
@@ -980,10 +1000,9 @@ newcomers (logged `— newcomers only: the rollback strands them`). The
 refused pass has already written those newcomers, so the rollback strands
 them for the admission recovery as before. A `cannotFit` that drops an
 incumbent writes the rest when the pass may drop one. Accepted, the
-dropped incumbents float in place as at the gate. This replaces the old admission
-topology recovery, which ran only for an admission into an empty key. The
-re-ask runs for incumbent trees too, so a reveal whose floors nobody knew
-until its first write still ends stacked.
+dropped incumbents float in place as at the gate. A reveal whose parked
+windows nobody knew the floors of until its first write still ends
+stacked, with no tile overlap.
 
 The second
 pass runs on the apparent conflict; what the memory is allowed to learn
@@ -1071,7 +1090,10 @@ on screen. The pass then runs the parked follow-up (`parkedFollowUp`),
 the one routing point for this case. It judges with the attempt's own
 policy and with no bypass:
 
-1. **Automatic.** It asks `LayoutFit` once more with the floors the
+1. **Automatic.** Only when the attempt learned a size conflict and did
+   not end on a timeout. A timeout teaches nothing, so the outcome stays
+   degraded with nothing dropped, as in 67cf0c6, and the next pass fixes
+   the frames. Otherwise it asks `LayoutFit` once more with the floors the
    refusals taught (`source=parkedFollowUp`). When the layout differs from
    every layout the attempt wrote and the `PassBudget` has room, one later
    pass writes it. Accepted, the tree takes it (`layout fit parked
@@ -1165,10 +1187,10 @@ more when the app does not answer in time (step 3).
    and `MinSizeMemory` is never cleared.
 
    A newcomer the write gate leaves out is in `refusedIDs` as well, never
-   written. Both the first pass and the retry run the re-ask (see
+   written. The retry that refuses impossible arrangements runs next's
+   topology recovery for an admission into an empty key (see
    [Two-pass layout](#two-pass-layout)), so the floors one refusal teaches
-   can reshape the tree in the same attempt. That covers the empty-key case
-   the old topology recovery handled, for incumbent trees too.
+   can stack the tree in the same attempt.
 
    The retry the verified layout itself runs after an AX messaging
    timeout (`verified layout AX timeout recovery`) is reconciled like

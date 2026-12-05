@@ -98,8 +98,9 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
     }
 
     /// three newcomers into an empty key, none of whose floors is known.
-    /// side by side refuses and teaches them, and the re-ask stacks the
-    /// whole tree: the same recovery the old empty-key gate gave
+    /// side by side refuses and teaches them, and the pass rolls back, as
+    /// next does. the recovery's retry of the empty key rebuilds the
+    /// topology with what the refusal taught and stacks the whole tree
     func testAdmissionIntoAnEmptyKeyStillRecoversItsTopology() throws {
         let screen = MembershipTestScreen()
         let trace = MembershipTrace()
@@ -113,7 +114,12 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
             trace.minSize[w.windowID] = CGSize(width: floor, height: 0)
         }
 
-        let result = engine.tileWindows(windows, onWorkspace: 1, screen: screen)
+        let admission = engine.tileWindows(windows, onWorkspace: 1, screen: screen)
+        XCTAssertFalse(admission.published, "the refusal stands, as next")
+        let bypass = Dictionary(uniqueKeysWithValues: windows.map { ($0.windowID, admission.generation &+ 1) })
+        let result = engine.retryAdmission(windows, onWorkspace: 1, screen: screen,
+                                           bypassingMinimaBefore: bypass,
+                                           refusingImpossibleArrangements: true)
 
         XCTAssertTrue(result.published, "\(String(describing: result.failure))")
         let tree = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: screen))
@@ -1000,12 +1006,8 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
 
         let result = engine.tileWindows(windows, onWorkspace: 1, screen: screen)
 
-        // the adjusted pass is still skipped. the layout fit re-ask stacks
-        // the pair with the floor the candidate taught, and that lands
-        XCTAssertTrue(result.published, "failure=\(String(describing: result.failure))")
-        XCTAssertLessThanOrEqual(writes, 12, "two windows: the candidate and the re-ask, no adjusted pass")
-        XCTAssertGreaterThanOrEqual(trace.frames[822]?.width ?? 0, rect.width * 0.95)
-        XCTAssertEqual(engine.existingTree(forWorkspace: 1, screen: screen)?.root.splitOverride, .vertical)
+        XCTAssertFalse(result.published)
+        XCTAssertLessThanOrEqual(writes, 12, "two windows: candidate and restoration only")
     }
 
     func testReturnedIncumbentGetsItsSlotBeforeALowerIDNewcomer() {
@@ -1501,12 +1503,7 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
                       "failure=\(String(describing: retry.failure)) minima=\(engine.knownMinimumSizes) requested=\(trace.requested) frames=\(trace.frames)")
         XCTAssertEqual(retry.publishedIDs, Set(windows.map(\.windowID)))
         XCTAssertTrue(retry.refusedIDs.isEmpty)
-        // the candidate, the layout fit re-ask, its rollback, and the
-        // retry's learned-fit pass. the re-ask chooses axes on observed
-        // floors only, so the seeded 420 of the window that fit its first
-        // slot does not steer them; that window refuses the re-ask's slot,
-        // and the next pass knows its floor
-        XCTAssertLessThanOrEqual(retryWrites, 48, "four batches of four windows, three setters each")
+        XCTAssertLessThanOrEqual(retryWrites, 24, "one candidate and one recovered topology")
         XCTAssertEqual(Set(engine.windowIDs(inTreeForWorkspace: 1, screen: screen)),
                        Set(windows.map(\.windowID)))
         XCTAssertTrue(windows.allSatisfy { trace.requested[$0.windowID]?.width == 1064 })

@@ -533,10 +533,10 @@ final class LayoutRestorerTests: XCTestCase {
         XCTAssertEqual(rig.tree(visible)?.root.direction(for: rig.rect()), .vertical)
     }
 
-    /// windows already standing on the restored shape are accepted in
-    /// place, even when a learned floor says that shape cannot fit: the
-    /// floor was false, and the in-place acceptance brings it down
-    func testVisibleRestoreAlreadyStandingIsAcceptedInPlaceAndLowersAFalseFloor() throws {
+    /// windows already standing on the restored shape, under a learned
+    /// floor that rules it out. the floor fits once the split moves, so the
+    /// pass writes next's pre-shape, as next does, and the floor stays
+    func testVisibleRestoreAlreadyStandingWritesNextsPreShape() throws {
         let rig = RestorerRig()
         let visible = rig.visible(on: 0)
         rig.fill(visible, [1, 2])
@@ -550,11 +550,12 @@ final class LayoutRestorerTests: XCTestCase {
         let outcome = rig.restore([visible: saved])
 
         XCTAssertEqual(outcome.rebuilt, [visible])
-        XCTAssertTrue(rig.sizesWritten.isEmpty, "accepted in place: \(rig.sizesWritten)")
-        XCTAssertEqual(rig.shape(visible), saved, "no reshape")
-        XCTAssertEqual(rig.tree(visible)?.root.direction(for: rig.rect()), .horizontal)
-        XCTAssertEqual(rig.engine.knownMinimumSizes[1]?.size.width ?? 0, standing, accuracy: 1,
-                       "the floor came down to what 1 took")
+        XCTAssertEqual(rig.sizesWritten.first { $0.0 == 1 }?.1.width ?? 0, 1400, accuracy: 0.5,
+                       "pre-shaped to the floor: \(rig.sizesWritten)")
+        XCTAssertNotEqual(rig.shape(visible), saved, "the ratio moved")
+        XCTAssertEqual(rig.tree(visible)?.root.direction(for: rig.rect()), .horizontal, "no reshape")
+        XCTAssertEqual(rig.engine.knownMinimumSizes[1]?.size.width ?? 0, 1400, accuracy: 1,
+                       "the floor stays")
     }
 
     /// a fallback pin comes back from a snapshot as a user pin. when it
