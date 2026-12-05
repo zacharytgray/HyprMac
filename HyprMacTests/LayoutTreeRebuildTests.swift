@@ -236,7 +236,7 @@ final class LayoutTreeRebuildTests: XCTestCase {
         let outcome = refusing.rebuildTree(forWorkspace: 1, screen: screen, from: saved,
                                            windows: ids([1, 2]), applyFrames: true, resolve: byID)
 
-        guard case .rejected(let reason, _) = outcome else { return XCTFail("expected .rejected, got \(outcome)") }
+        guard case .rejected(let reason) = outcome else { return XCTFail("expected .rejected, got \(outcome)") }
         XCTAssertNotNil(reason)
         XCTAssertEqual(refusing.existingTree(forWorkspace: 1, screen: screen)!.structuralFingerprint(), refusingBefore)
         XCTAssertEqual(live()!.structuralFingerprint(), before, "the accepting engine is untouched")

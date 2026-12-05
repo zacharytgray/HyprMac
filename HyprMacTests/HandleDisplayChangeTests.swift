@@ -244,8 +244,10 @@ final class FitAwareDisplayMigrationTests: XCTestCase {
     }
 
     /// a reveal whose pass leaves one parked window out writes it nothing.
-    /// it floats on the screen, not in the corner
-    func testAWindowLeftOutOfARevealFloatsOnScreen() throws {
+    /// smart insert turned it away (never admitted, 1000 wide beside
+    /// another 1000 on 1512), not the fit check, so it floats where it
+    /// stands, as next. only a fit drop or a fit refusal is centered
+    func testAWindowSmartInsertLeftOutOfARevealFloatsWhereItStands() throws {
         let landscape = CollisionScreen(x: 0, width: 1512, height: 982)
         let trace = FloorTrace()
         let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [landscape] }),
@@ -270,8 +272,7 @@ final class FitAwareDisplayMigrationTests: XCTestCase {
         fire()
 
         XCTAssertEqual(floated, [out])
-        let frame = try XCTUnwrap(trace.frames[out])
-        XCTAssertTrue(usable.contains(frame), "floated on the screen, not in the corner: \(frame)")
+        XCTAssertEqual(trace.frames[out], corner, "floated where it stands, as next")
     }
 
     /// a lone window wider than the new screen stays tiled, as before the

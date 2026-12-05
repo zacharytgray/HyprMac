@@ -644,8 +644,8 @@ An accepted retest can log one more line:
 learned floor was stale: wid=<id> floor=<w>x<h>/<observed|appHint> took=<w>x<h> — lowered to what it took
 ```
 
-The window took a size more than 5 pt under a floor the retest had set
-aside, so the floor comes down to it. The `MinSizeMemory` lowering line
+The window took a size more than 10 pt under a floor the retest had set
+aside (`lowerMinSizeAcceptedDeltaPx`), so the floor comes down to it. The `MinSizeMemory` lowering line
 follows it.
 
 After every verified-layout attempt, except one a newer pass superseded or one that wrote nothing (its originals could
@@ -838,9 +838,11 @@ admission recovery: 26019 stands off screen at (2399.0, 1599.0, 1400.0, 900.0) �
 admission recovery fallback: policy=floatInPlace floated 26019 in place on ws2 cause=fitDrop
 ```
 
-The `stands off screen` line comes before any recovery float whose window
-is mostly off its workspace's screen, such as one still parked in the hide
-corner. A `floating frame write: wid=… reason=recovery float, off screen` line from
+The `stands off screen` line comes before the float of a window the fit
+check left out (a fit drop, or a newcomer it turned away) when the window
+is mostly off its workspace's screen, such as one still parked in the
+hide corner. Every other recovery float, a fixed size or a newcomer smart
+insert refused, floats where it stands, as in next. A `floating frame write: wid=… reason=recovery float, off screen` line from
 `[floating]` follows with the frame it got.
 
 `cause=fitDrop` is an incumbent dropped because no layout could hold it

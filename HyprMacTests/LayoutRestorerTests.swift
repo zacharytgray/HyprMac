@@ -391,6 +391,28 @@ final class LayoutRestorerTests: XCTestCase {
         XCTAssertEqual(rig.shape(visible), before)
     }
 
+    /// the restored grid is refused, and 5, a newcomer smart insert found
+    /// no slot for, stays where it stands: it is not handed to the
+    /// admission recovery, as next
+    func testARefusedRestoreLeavesASmartInsertRefusalAlone() {
+        let rig = RestorerRig()
+        let visible = rig.visible(on: 0)
+        rig.fill(visible, [1, 2, 3, 4])
+        rig.fill(visible, [5], tile: false)
+        let before = rig.shape(visible)
+        let standing = rig.frames[5]
+        rig.ignoresWrites = [1]
+
+        let outcome = rig.restore([visible: grid(4, 3, 2, 1)])
+
+        guard case .rejected = outcome.shapeFailures[visible] else {
+            return XCTFail("expected a verification rejection, got \(String(describing: outcome.shapeFailures[visible]))")
+        }
+        XCTAssertEqual(rig.shape(visible), before)
+        XCTAssertTrue(rig.recovery.pendingWindowIDs.isEmpty, "\(rig.recovery.pendingWindowIDs)")
+        XCTAssertEqual(rig.frames[5], standing)
+    }
+
     func testRefusedIncumbentIsReported() {
         let rig = RestorerRig(maxDepth: 3)
         let visible = rig.visible(on: 0)

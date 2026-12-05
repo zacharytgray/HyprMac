@@ -1366,15 +1366,16 @@ more than 5 pt, or tiles overlap or can't be placed.
   then drop), the parked follow-up and the re-ask for automatic passes,
   attempt-owned fit drops (`passFitDrops`, `endAttemptDrops`,
   `routeFitDrops`, `fitDroppedIDs`, `takeFitDrops`), the publish points
-  (`judgeForPublish`), MinSizeMemory lowering, AdmissionRecovery centering
-  and hand-off, and the log-only lines. The user-action gates are gone
+  (`judgeForPublish`), and the log-only lines. MinSizeMemory lowering,
+  AdmissionRecovery centering and the restore hand-off are next's again
+  except for fit drops (step I-3 below). The user-action gates are gone
   (step I-2 below).
 - **Unnamed display key (D5).** Commit 613124b is reverted on this branch.
   Snapshots save and restore under a key with an empty display name, as
   in next. The change lives on the local branch
   `fix/unnamed-display-snapshot-key`.
-- **Tests.** `NextParityTests` (20 scenarios) passes on 67cf0c6 and on
-  this branch with the same expected strings.
+- **Tests.** `NextParityTests` passes on 67cf0c6 and on this branch
+  with the same expected strings (47 scenarios after step I-3).
 
 ### Step I-2: user actions as next
 
@@ -1404,3 +1405,43 @@ that fix lives only in the automatic passes (892cde4).
   `pressTrees`, `preActionTree`, the `fitPolicy` parameters and
   `dragFitFloor`. `LayoutFit.Policy.user` stays, with no engine caller;
   its tests pin steps 1 and 2 alone.
+
+### Step I-3: floors, recovery floats and restores as next
+
+- **Floor lowering.** `lowerIfAccepted` and `lowerAppHint` use next's
+  `lowerMinSizeAcceptedDeltaPx` (10 pt) again. A floor 5 to 10 pt over
+  an accepted size stays, and the next pass pre-shapes its slot for it,
+  as next does. Nothing else needed the 5 pt rule: presses are next's
+  flows since I-2. The `learned floor was stale` line uses the same 10 pt
+  gate, so it never claims a floor came down when it did not.
+- **Centering.** `AdmissionRecovery.bringOnScreen` runs only for a
+  window the fit check left out: a fit drop (`record.fitDrop`) or a
+  newcomer it turned away (`record.fitRefused`, from
+  `AdmissionResult.fitRefusedIDs`). A fixed-size window, a newcomer the
+  retry gave up on and one smart insert refused float where they stand,
+  as next.
+- **Restore hand-off.** `LayoutRebuildOutcome.rejected` has next's shape
+  again. The engine names a rebuild's fit-dropped arrivals in
+  `rebuildFitDroppedNewcomers`. A refused visible rebuild hands off only
+  those. A newcomer smart insert turned away is left where it stands, as
+  next.
+- **Unnamed display key.** Reverted (see above).
+- **Left in place.** The `keepingPreShape` test seam has three callers
+  whose windows are wider than the screen, so removing it means rewriting
+  those tests. `LayoutFit.Policy.user` pins steps 1 and 2 in 17 solver
+  tests. Both stay, with no production caller.
+- **P3b tests.** The maximize end's drop filter
+  (`applyTrackedLayout`) matters only for a parked follow-up's own
+  `chooseDrops`, whose drop is still in the pass's tree.
+  `testAMaximizeEndAfterAParkedDropNeverWritesTheDroppedWindow` reaches
+  it and fails with the filter removed. The cross-screen swap's drop
+  routing is gone: swap and its undo pass `keepsPreShape: true`, and
+  every drop site skips such a pass. `routeFitDrops` still looks for the
+  holder's tree, but no swap reaches it.
+- **Open.** A parked newcomer that smart insert turns away on a reveal
+  (never admitted, no room beside the rest) floats where it stands, in
+  the hide corner, as next. The branch used to center it.
+  `testAWindowSmartInsertLeftOutOfARevealFloatsWhereItStands` now pins
+  next's outcome. Centering it again would need a decision.
+- **Tests.** `NextParityTests` has 47 scenarios and passes on 67cf0c6
+  and on this branch with the same expected strings.

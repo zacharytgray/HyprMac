@@ -112,6 +112,7 @@ final class LayoutFitGateTests: XCTestCase {
         let result = engine.tileWindows(windows + [arrival], onWorkspace: 1, screen: screen)
 
         XCTAssertEqual(result.refusedIDs, [3])
+        XCTAssertEqual(result.fitRefusedIDs, [3], "the fit check turned it away, not smart insert")
         XCTAssertTrue(io.sizesWritten(3).isEmpty, "the gate dropped it, not the readback")
         let leaf = try XCTUnwrap(tree()?.root.left)
         XCTAssertEqual(leaf.window?.windowID, 1)
@@ -282,10 +283,11 @@ final class LayoutFitGateTests: XCTestCase {
         assertNoTileOverlap()
     }
 
-    /// 3's floor is 7 pt over the slot it gets, inside the old 10 pt rule
-    /// and outside the fit's 5 pt slack. the retest is accepted, the floor
-    /// comes down to what 3 took, and the next press needs no retest
-    func testAnAcceptedRetestLowersTheStaleFloorForTheNextPress() throws {
+    /// 3's floor is 7 pt over the slot it gets, outside the fit's 5 pt
+    /// slack and inside next's 10 pt lowering delta. the retest is
+    /// accepted, and the floor stays, as in next: the next press retests
+    /// again, and no stale-floor line claims it came down
+    func testAnAcceptedRetestKeepsAFloorInsideTheLoweringDelta() throws {
         let windows = seed([1, 2])
         let arrival = makeWindow(id: 3)
         io.frames[3] = CGRect(x: 200, y: 200, width: 600, height: 500)
@@ -296,13 +298,19 @@ final class LayoutFitGateTests: XCTestCase {
             return XCTFail("precondition: only 3's learned floor is in the way")
         }
 
-        let result = engine.revalidateAdmission(windows + [arrival], incoming: [3], onWorkspace: 1, screen: screen)
+        var result: TilingEngine.AdmissionResult?
+        let lines = loggedLines {
+            result = engine.revalidateAdmission(windows + [arrival], incoming: [3], onWorkspace: 1, screen: screen)
+        }
 
-        XCTAssertNil(result.failure)
-        XCTAssertTrue(result.publishedIDs.contains(3))
-        let floor = try XCTUnwrap(engine.knownMinimumSizes[3]?.size.width)
-        XCTAssertLessThanOrEqual(floor, 789, "lowered to what 3 took")
-        XCTAssertEqual(engine.admissionOutlook(arrival, onWorkspace: 1, screen: screen), .fits)
+        XCTAssertNil(try XCTUnwrap(result).failure)
+        XCTAssertTrue(try XCTUnwrap(result).publishedIDs.contains(3))
+        XCTAssertLessThanOrEqual(io.frames[3]?.width ?? 0, 789, "3 took the slot")
+        XCTAssertEqual(engine.knownMinimumSizes[3]?.size.width, 795, "7 pt under: the floor stays")
+        XCTAssertFalse(lines.contains { $0.contains("learned floor was stale") }, "\(lines)")
+        guard case .revalidatable = engine.admissionOutlook(arrival, onWorkspace: 1, screen: screen) else {
+            return XCTFail("the next press retests, as next")
+        }
     }
 
     // MARK: - the policy is the attempt's

@@ -444,6 +444,26 @@ final class NextParityTests: XCTestCase {
                        + rig.fingerprint(trees: [(1, left), (2, right)]), "can=true accepted setters=13 batches=[231:796x1064,233:1100x1064 | 232:1100x1064,234:796x1064] frames=[231:8,8,796x1064 232:1928,8,1100x1064 233:812,8,1100x1064 234:3036,8,796x1064] trees=[ws1:(0.4202 Ha 231 233) last=1920x1080 ws2:(0.5798 Ha 232 234) last=1920x1080] floors=[233:1100x0/observed]")
     }
 
+    /// C, the lower right tile on a 2560 desk, trades places with D on a
+    /// laptop, where E keeps a 500 wide floor that fits. swap is next's
+    /// own flow again, so neither tree is judged or dropped from
+    func testSwapAcrossUnequalMonitorsWithAFittingFloor() {
+        let desk = ParityScreen(x: 0, width: 2560, height: 1440)
+        let laptop = ParityScreen(x: 2560, width: 1512, height: 982)
+        let rig = ParityRig(screens: [desk, laptop], listed: true)
+        let a = rig.window(251), b = rig.window(252), c = rig.window(253)
+        let d = rig.window(254), e = rig.window(255)
+        rig.observe(e, CGSize(width: 500, height: 0))
+        rig.engine.tileWindows([a, b, c], onWorkspace: 1, screen: desk)
+        rig.engine.tileWindows([d, e], onWorkspace: 2, screen: laptop)
+        rig.app.reset()
+        let can = rig.engine.canSwapWindows(c, onWorkspace: 1, screen: desk, with: d, onWorkspace: 2, screen: laptop)
+        let outcome = rig.engine.swapWindowsOutcome(c, onWorkspace: 1, screen: desk,
+                                                    with: d, onWorkspace: 2, screen: laptop)
+        XCTAssertEqual("can=\(can) " + ParityRig.describe(outcome) + " "
+                       + rig.fingerprint(trees: [(1, desk), (2, laptop)]), "can=true accepted setters=16 batches=[251:1268x1424,252:1268x708,254:1268x708 | 253:744x966,255:744x966] frames=[251:8,8,1268x1424 252:1284,8,1268x708 253:2568,466,744x966 254:1284,724,1268x708 255:3320,466,744x966] trees=[ws1:(0.5000 Ha 251 (0.5000 Va 252 254)) last=2560x1440 ws2:(0.5000 Ha 253 255) last=1512x982] floors=[255:500x0/observed]")
+    }
+
     /// a seeded 1700 no ratio can hold: next refuses before any write (B5)
     func testSwapRefusedByASeededFloor() {
         let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
@@ -658,6 +678,131 @@ final class NextParityTests: XCTestCase {
         XCTAssertEqual(outcome + " " + rig.fingerprint(), "rejectedRestored(preflight(HyprMac.TiledDragRejection.noRoom)) setters=6 batches=[541:588x784,542:588x784] frames=[541:8,8,588x784 542:604,8,588x784] tree=(0.5000 Ha 541 542) last=1200x800 floors=[542:500x0/observed]")
     }
 
+    // MARK: - floors, recovery floats, restores and snapshots, as next
+
+    /// 3's learned floor is 7 pt over its 788 slot: outside the fit's 5 pt
+    /// slack, inside the 10 pt lowering delta. the press retests and 3
+    /// takes the slot, and the floor stays. the next retile pre-shapes the
+    /// slot for it again
+    func testARetestKeepsAFloorFiveToTenPointsStaleAndARetileWidensTheSlot() {
+        let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1600, height: 1000)], listed: true)
+        let a = rig.window(601), b = rig.window(602), c = rig.window(603)
+        rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
+        rig.observe(c, CGSize(width: 795, height: 0))
+        let before = ParityRig.describe(rig.engine.admissionOutlook(c, onWorkspace: 1, screen: rig.screen))
+        rig.app.reset()
+        let retest = rig.engine.revalidateAdmission([a, b, c], incoming: [603], onWorkspace: 1, screen: rig.screen)
+        let pressed = "published=\(retest.published) " + rig.fingerprint()
+        let after = ParityRig.describe(rig.engine.admissionOutlook(c, onWorkspace: 1, screen: rig.screen))
+        rig.app.reset()
+        rig.engine.tileWindows([a, b, c], onWorkspace: 1, screen: rig.screen)
+        XCTAssertEqual("before=\(before) after=\(after)", "before=revalidatable after=revalidatable")
+        XCTAssertEqual(pressed, "published=true setters=9 batches=[601:788x984,602:788x488,603:788x488] frames=[601:8,8,788x984 602:804,8,788x488 603:804,504,788x488] tree=(0.5000 Ha 601 (0.5000 Va 602 603)) last=1600x1000 floors=[603:795x0/observed]")
+        XCTAssertEqual(rig.fingerprint(), "setters=9 batches=[601:781x984,602:795x488,603:795x488] frames=[601:8,8,781x984 602:797,8,795x488 603:797,504,795x488] tree=(0.4956 Ha 601 (0.5000 Va 602 603)) last=1600x1000 floors=[603:795x0/observed]")
+    }
+
+    /// a newcomer that turns out to have one fixed size floats at the
+    /// recovery's turn with no retry and no rule prompt reason. the move
+    /// onto its screen first is for fit drops only, which the branch's
+    /// AdmissionRecoveryTests pin with its own seams
+    func testAFixedSizeNewcomerFloatsWhereItStands() {
+        let screen = ParityScreen(x: 0, width: 1920, height: 1080)
+        let window = makeWindow(id: 611)
+        let recovery = AdmissionRecovery()
+        var scheduled: [() -> Void] = []
+        var log: [String] = []
+        recovery.schedule = { _, body in scheduled.append(body) }
+        recovery.liveWindow = { $0 == 611 ? window : nil }
+        recovery.workspaceFor = { $0 == 611 ? 2 : nil }
+        recovery.homeScreenForWorkspace = { _ in screen }
+        recovery.isWorkspaceVisible = { _ in true }
+        recovery.isReadable = { _ in true }
+        recovery.isResizable = { _ in false }
+        recovery.attempt = { _, _, bypass, _ in
+            log.append("attempt \(bypass.keys.sorted())")
+            return AdmissionRecovery.AttemptResult(failure: .geometryMismatch(611))
+        }
+        recovery.floatInPlace = { window, reason in log.append("float \(window.windowID) \(reason)") }
+        recovery.note(TilingEngine.AdmissionResult(workspace: 2, screen: screen, generation: 7,
+                                                   insertedIDs: [611], publishedIDs: [612],
+                                                   failure: .geometryMismatch(612), restoredIDs: [612],
+                                                   refusedIDs: []))
+        scheduled.forEach { $0() }
+        XCTAssertEqual(log, ["float 611 declares one fixed size"])
+        XCTAssertTrue(recovery.pendingWindowIDs.isEmpty)
+    }
+
+    /// the restored shape is refused (1 never moves), and 5, a newcomer
+    /// smart insert found no slot for, is left where it stands: the live
+    /// tree stays and nothing goes to the admission recovery
+    func testARefusedVisibleRestoreLeavesANewcomerWithNoSlotAsNext() {
+        let restore = ParityRestoreRig()
+        let rig = restore.rig
+        // two splits deep: the grid fills it, so 5 finds no slot
+        rig.engine.maxSplitsPerMonitor[rig.screen.localizedName] = 2
+        let tiled = (621...624).map { restore.assign(CGWindowID($0), toWorkspace: 1) }
+        rig.engine.tileWindows(tiled, onWorkspace: 1, screen: rig.screen)
+        restore.assign(625, toWorkspace: 1)
+        rig.app.frozen = [621]
+        rig.app.reset()
+        let column = { (top: CGWindowID, bottom: CGWindowID) in
+            LayoutNode.split(override: .vertical, ratio: 0.5, userSet: false,
+                             left: rig.leaf(top), right: rig.leaf(bottom))
+        }
+        let saved = LayoutNode.split(override: .horizontal, ratio: 0.5, userSet: false,
+                                     left: column(624, 623), right: column(622, 621))
+        let outcome = restore.restore(saved, workspace: 1)
+        XCTAssertEqual("verdict=\(outcome.verdict) failures=\(outcome.shapeFailures)"
+                       + " refused=\(outcome.refusedNewcomers) pending=\(restore.recovery.pendingWindowIDs.sorted())",
+                       "verdict=failed failures=[1: HyprMac.LayoutRestoreOutcome.ShapeFailure.rejected(Optional(HyprMac.FrameSizingFailure.geometryMismatch(621)))] refused=[:] pending=[]")
+        XCTAssertEqual(rig.fingerprint(), "setters=24 batches=[621:948x528,622:948x528,623:948x528,624:948x528 | 621:948x528,622:948x528,623:948x528,624:948x528] frames=[621:8,8,948x528 622:964,8,948x528 623:964,544,948x528 624:8,544,948x528 625:60,50,520x380] tree=(0.5000 Ha (0.5000 Va 621 624) (0.5000 Va 622 623)) last=1920x1080 floors=[]")
+    }
+
+    /// a display with an empty name gives a key like ":1920x1080". a save
+    /// under it, manual or automatic, is kept and read back, as next
+    func testASnapshotUnderADisplayWithNoNameSavesAndRestores() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("hyprmac-parity-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let key = LayoutSnapshotStore.displayKey(screens: [ParityScreen(x: 0, width: 1920, height: 1080, name: ""),
+                                                           ParityScreen(x: 1920, width: 1512, height: 982, name: "Built-in")])
+        let layout = [WorkspaceLayout(workspace: 1, root: .split(override: nil, ratio: 0.6, userSet: true,
+                                                                left: .leaf(SavedWindowRef(bundleID: "app.631", title: "")),
+                                                                right: .leaf(SavedWindowRef(bundleID: "app.632", title: ""))))]
+        let store = LayoutSnapshotStore(fileURL: url)
+        let auto = try store.save(displayKey: key, workspaces: layout, manual: false)
+        let manual = try store.save(displayKey: key, workspaces: layout, manual: true)
+        let reloaded = LayoutSnapshotStore(fileURL: url).snapshot(for: key)
+        XCTAssertEqual("key=\(key) auto=\(auto) manual=\(manual) read=\(store.snapshot(for: key)?.workspaces == layout)"
+                       + " reloaded=\(reloaded?.workspaces == layout) isManual=\(reloaded?.isManual == true)",
+                       "key=:1920x1080|Built-in:1512x982 auto=true manual=true read=true reloaded=true isManual=true")
+    }
+
+    /// unplugging the desk moves its workspaces to the laptop. ws2 already
+    /// lived on the laptop, hidden, with a user ratio: its tree stays as
+    /// it was, and nothing is written
+    func testUnplugLeavesAHiddenFittingTreeOnTheKeptScreenUnchanged() {
+        let laptop = ParityScreen(x: 4000, width: 1512, height: 982)
+        let desk = ParityScreen(x: 0, width: 2560, height: 1440)
+        let rig = ParityRig(screens: [desk, laptop])
+        let one = [rig.window(641), rig.window(642)]
+        let two = [rig.window(643), rig.window(644), rig.window(645)]
+        let three = [rig.window(646), rig.window(647)]
+        rig.engine.tileWindows(one, onWorkspace: 1, screen: desk)
+        rig.engine.tileWindows(two, onWorkspace: 2, screen: laptop)
+        rig.engine.tileWindows(three, onWorkspace: 3, screen: desk)
+        rig.observe(two[0], CGSize(width: 600, height: 0))
+        rig.engine.existingTree(forWorkspace: 2, screen: laptop)?.root.splitRatio = 0.55
+        rig.engine.existingTree(forWorkspace: 2, screen: laptop)?.root.userSetRatio = true
+        rig.park(two + three)
+        let kept = rig.tree(2, laptop)
+        rig.screens = [laptop]
+        rig.app.reset()
+        rig.engine.handleDisplayChange(currentScreens: [laptop], homeScreenForWorkspace: { _ in laptop })
+        XCTAssertEqual(rig.tree(2, laptop), kept)
+        XCTAssertEqual(rig.fingerprint(trees: [(1, laptop), (2, laptop), (3, laptop)]), "setters=0 batches=[] frames=[641:8,-1432,1268x1424 642:1284,-1432,1268x1424 643:5511,-1,744x966 644:5511,-1,744x479 645:5511,-1,744x479 646:5511,-1,1268x1424 647:5511,-1,1268x1424] trees=[ws1:(0.5000 Ha 641 642) last=1512x982 ws2:(0.5500 Ha u 643 (0.5000 Va 644 645)) last=1512x982 ws3:(0.5000 Ha 646 647) last=1512x982] floors=[643:600x0/observed]")
+    }
+
     // MARK: - helpers
 
     /// two, then three, then four windows, one arriving at a time
@@ -844,12 +989,64 @@ private final class ParityRig {
     }
 }
 
+/// A layout restore on a ParityRig's engine: the workspace manager, the
+/// orchestrator and the admission recovery a restore runs through, with
+/// the recovery's timers held.
+private final class ParityRestoreRig {
+    let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+    let workspaceManager: WorkspaceManager
+    let cache = WindowStateCache()
+    let orchestrator: WorkspaceOrchestrator
+    let recovery = AdmissionRecovery()
+    private var assigned: [HyprWindow] = []
+
+    init() {
+        let displayManager = rig.engine.displayManager
+        workspaceManager = WorkspaceManager(displayManager: displayManager)
+        workspaceManager.initializeMonitors()
+        let focusBorder = FocusBorder()
+        let revalidation = MinimaRevalidation()
+        orchestrator = WorkspaceOrchestrator(
+            workspaceManager: workspaceManager, tilingEngine: rig.engine,
+            accessibility: AccessibilityManager(), displayManager: displayManager,
+            cursorManager: CursorManager(), stateCache: cache,
+            focusController: FocusStateController(focusBorder: focusBorder), focusBorder: focusBorder,
+            dimmingOverlay: DimmingOverlay(), suppressions: SuppressionRegistry(), revalidation: revalidation)
+        revalidation.workspaceFor = { [workspaceManager] in workspaceManager.workspaceFor($0) }
+        recovery.schedule = { _, _ in }
+        orchestrator.allWindows = { [unowned self] in assigned }
+        orchestrator.tileAllVisibleSpaces = { _ in }
+    }
+
+    @discardableResult
+    func assign(_ id: CGWindowID, toWorkspace workspace: Int) -> HyprWindow {
+        let window = rig.window(id)
+        cache.cachedWindows[id] = window
+        workspaceManager.assignWindow(id, toWorkspace: workspace)
+        assigned.append(window)
+        return window
+    }
+
+    func restore(_ root: LayoutNode, workspace: Int) -> LayoutRestoreOutcome {
+        let restorer = LayoutRestorer(engine: rig.engine, orchestrator: orchestrator,
+                                      workspaceManager: workspaceManager, stateCache: cache,
+                                      recovery: recovery, isScratchpad: { _ in false },
+                                      ref: { SavedWindowRef(bundleID: "app.\($0.windowID)", title: "") })
+        let snapshot = LayoutSnapshot(schemaVersion: LayoutSnapshot.currentSchemaVersion, displayKey: "parity",
+                                      timestamp: Date(), isManual: true,
+                                      workspaces: [WorkspaceLayout(workspace: workspace, root: root)])
+        return restorer.restore(snapshot, windows: assigned)
+    }
+}
+
 /// Windows that will not shrink below `floors`. A batch is the writes
 /// between two reads.
 private final class ParityApp {
     var frames: [CGWindowID: CGRect] = [:]
     var floors: [CGWindowID: CGSize] = [:]
     var failNextSizeWriteID: CGWindowID?
+    /// windows that answer every write and never move
+    var frozen: Set<CGWindowID> = []
     private(set) var batches: [[CGWindowID: CGSize]] = []
     private(set) var setters = 0
     private var readSinceWrite = true
@@ -872,6 +1069,7 @@ private final class ParityApp {
                     return .cannotComplete
                 }
                 batches[batches.count - 1][id] = size
+                if frozen.contains(id) { return .success }
                 let floor = floors[id] ?? .zero
                 var frame = frames[id] ?? .zero
                 frame.size = CGSize(width: max(size.width, floor.width), height: max(size.height, floor.height))
@@ -881,6 +1079,7 @@ private final class ParityApp {
             writePosition: { [self] id, position, _ in
                 startBatchIfNeeded()
                 setters += 1
+                if frozen.contains(id) { return .success }
                 var frame = frames[id] ?? CGRect(origin: .zero, size: CGSize(width: 100, height: 100))
                 frame.origin = position
                 frames[id] = frame
@@ -906,9 +1105,12 @@ private final class ParityApp {
 
 private final class ParityScreen: SyntheticScreen {
     let bounds: NSRect
+    /// nil keeps the synthetic name
+    let name: String?
 
-    init(x: CGFloat, width: CGFloat, height: CGFloat) {
+    init(x: CGFloat, width: CGFloat, height: CGFloat, name: String? = nil) {
         bounds = NSRect(x: x, y: 0, width: width, height: height)
+        self.name = name
         super.init()
     }
 
@@ -916,4 +1118,5 @@ private final class ParityScreen: SyntheticScreen {
 
     override var frame: NSRect { bounds }
     override var visibleFrame: NSRect { bounds }
+    override var localizedName: String { name ?? super.localizedName }
 }

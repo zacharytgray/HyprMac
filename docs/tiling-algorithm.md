@@ -36,8 +36,10 @@ unverified. When every window fits nowhere alone, the one `LayoutFit`
 drops last stays and the rest float. A dropped window that stands mostly
 off its screen, such as one still parked in the hide corner, is centered
 on that screen at its own size, clamped to the usable frame, before it
-floats. One already on screen floats where it stands. User actions run
-as in 67cf0c6 and never drop.
+floats. One already on screen floats where it stands. A newcomer the fit
+check turned away is centered the same way. Every other recovery float (a
+fixed size, a newcomer smart insert refused) floats where it stands, as
+in 67cf0c6. User actions run as in 67cf0c6 and never drop.
 
 Display fingerprints refresh their input and are the sorted list of each
 display's name and frame, plus the usable bounds. The physical display id
@@ -838,7 +840,10 @@ smart insert's `pairFit` first, as in 67cf0c6, and the merged tree is
 judged once after. A guest window `pairFit` finds no room for waits for
 the next tile pass, as before. A visible restore is not one
 of these: its own pass's gate judges the restored shape, next first, as
-for any reveal. Every judge, at the gate and at these
+for any reveal. When that pass is refused, the live tree stays. Only a
+newcomer the gate dropped for fit goes to the admission recovery. A
+newcomer smart insert found no slot for is left where it stands, as in
+67cf0c6. Every judge, at the gate and at these
 publish points, rebuilds (step 4) within the key's screen's max splits,
 the same limit smart insert uses.
 
@@ -1495,9 +1500,9 @@ past it:
 - **It rises** on a window's `observed` refusal, per axis, and only on real
   readback evidence — a hint never feeds a hint, so it cannot ratchet itself
   upward window after window.
-- **It falls** when any window of that app accepts a size below it, by
-  more than the same `minSizeConflictSlackPx` (5 pt) the per-window bound
-  uses, per axis and only down. The window's own entry does not matter: one with an
+- **It falls** when any window of that app accepts a size below it, by the
+  same `lowerMinSizeAcceptedDeltaPx` margin the per-window bound uses, per
+  axis and only down. The window's own entry does not matter: one with an
   `observed`, `appHint` or `seeded` entry lowers it, and so does one with
   no entry at all. Zed's main window had no entry, took 659 pt, and the
   hint used to stay at the 829 an earlier window refused. Only an accepted
@@ -1536,13 +1541,12 @@ Hysteresis on both ends:
   size, on the affected axis only. Sentinels above
   `usableMinSizeMaxPx` (10 000 px) are rejected — apps occasionally
   report `INT_MAX` when AX cannot resolve.
-- **Lower (relax the floor):** the 5 pt `minSizeConflictSlackPx` gate,
-  the slack `LayoutFit` allows, is an *either-axis* trigger. When one axis
-  comes more than that far below the bound, the new floor is the per-axis
-  `min` of the bound and the accepted size, so the other axis can come
-  down by less than the slack in the same step. The gate used to be
-  10 pt. A floor 5 to 10 pt over an accepted size then stayed, and the fit
-  check kept refusing on it. That is not the
+- **Lower (relax the floor):** the 10 px
+  `lowerMinSizeAcceptedDeltaPx` gate is an *either-axis* trigger. When
+  one axis comes at least that far below the bound, the new floor is the
+  per-axis `min` of the bound and the accepted size, so the other axis
+  can come down by less than the delta in the same step. A floor 5 to
+  10 pt over an accepted size stays, as in next. That is not the
   hysteresis it looks like, but it is not wrong either: the window did
   accept that size, so a floor above it was false. What the gate stops is
   a purely sub-pixel accept relaxing anything at all. Lowering keeps the

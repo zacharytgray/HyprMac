@@ -215,22 +215,28 @@ struct LayoutRestorer {
                 queues[ref] = queue
                 return byID[id]
             }
+            // arrivals the fit check left out, not smart insert
+            let fitDropped = Set(engine.rebuildFitDroppedNewcomers)
             switch result {
             case let .rebuilt(_, refused):
                 outcome.rebuilt.append(ws)
                 if engine.layoutTree(forWorkspace: ws, ref: ref) != before { outcome.reshaped.append(ws) }
                 if !refused.isEmpty {
                     outcome.refusedNewcomers[ws] = refused
-                    handOff(refused, workspace: ws, screen: screen)
+                    handOff(refused, workspace: ws, screen: screen, fitRefused: fitDropped)
                 }
             case .exceedsMaxDepth(let depth):
                 outcome.shapeFailures[ws] = .exceedsMaxDepth(depth)
             case .refusedIncumbents(let ids):
                 outcome.shapeFailures[ws] = .refusedIncumbents(ids)
-            case let .rejected(reason, refused):
+            case .rejected(let reason):
                 outcome.shapeFailures[ws] = .rejected(reason)
-                // the live tree stays, and these are in no tree of it
-                if !refused.isEmpty { handOff(refused, workspace: ws, screen: screen) }
+                // the live tree stays. arrivals the fit check left out are
+                // in no tree of it; one smart insert turned away is left
+                // as next leaves it
+                if !fitDropped.isEmpty {
+                    handOff(fitDropped.sorted(), workspace: ws, screen: screen, fitRefused: fitDropped)
+                }
             }
             // incumbents no layout could hold float in place at the next turn
             recovery.noteDropped(engine.takeFitDrops())
@@ -241,12 +247,15 @@ struct LayoutRestorer {
     /// Refused newcomers go to the bounded admission recovery exactly as a
     /// tile pass's refusals do: stranded, already judged, float in place on
     /// the next turn unless something tiles them first.
-    private func handOff(_ ids: [CGWindowID], workspace: Int, screen: NSScreen) {
+    private func handOff(_ ids: [CGWindowID], workspace: Int, screen: NSScreen,
+                         fitRefused: Set<CGWindowID> = []) {
         let published = Set(engine.windowIDs(inTreeForWorkspace: workspace, screen: screen))
-        recovery.note(TilingEngine.AdmissionResult(
+        var result = TilingEngine.AdmissionResult(
             workspace: workspace, screen: screen,
             generation: engine.currentLayoutGeneration,
             insertedIDs: [], publishedIDs: published,
-            failure: nil, restoredIDs: [], refusedIDs: Set(ids)))
+            failure: nil, restoredIDs: [], refusedIDs: Set(ids))
+        result.fitRefusedIDs = fitRefused.intersection(ids)
+        recovery.note(result)
     }
 }

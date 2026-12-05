@@ -124,6 +124,9 @@ class TilingEngine {
         /// shape holds them with the rest. recovery floats these in place,
         /// without a retry, like the refused newcomers.
         var droppedIDs: Set<CGWindowID> = []
+        /// the refused newcomers the fit check left out, not smart insert.
+        /// a subset of `refusedIDs`. recovery centers these when off screen
+        var fitRefusedIDs: Set<CGWindowID> = []
 
         /// newcomers this pass could not leave tiled.
         var failedInsertedIDs: Set<CGWindowID> { insertedIDs.subtracting(publishedIDs) }
@@ -338,6 +341,11 @@ class TilingEngine {
     /// `WindowManager` hands `takeFitDrops()` to the admission recovery,
     /// which floats them in place (centered when off screen).
     var fitDropsQueued: () -> Void = {}
+    /// Arrivals the last `rebuildTree` left out for fit, not smart insert.
+    /// `LayoutRestorer` hands them to the admission recovery, even when
+    /// the rebuild is rejected, and marks them so a float centers them
+    /// when off screen. Empty when a newer layout superseded the rebuild.
+    private(set) var rebuildFitDroppedNewcomers: [CGWindowID] = []
     /// every window a layout of the current verified attempt placed,
     /// written or accepted in place. the unplaced-member check reads it
     private var passPlacedIDs: Set<CGWindowID> = []
@@ -505,8 +513,8 @@ class TilingEngine {
                                ids: incumbents)])
     }
 
-    /// each id leaves whichever tree holds it now: a swap across screens
-    /// put a window back in the other workspace's tree before routing
+    /// each id leaves the tree that holds it now, its own key's first.
+    /// user actions (a swap included) keep the pre-shape and never drop
     private func routeFitDrops(_ drops: [FitDrop]) {
         guard !drops.isEmpty else { return }
         var routed: [TilingKey: (screen: NSScreen, ids: Set<CGWindowID>)] = [:]
@@ -834,10 +842,8 @@ class TilingEngine {
         /// the rebuilt tree; live tree untouched, nothing written.
         case refusedIncumbents([CGWindowID])
         /// Frame verification refused the shape (or a newer layout
-        /// superseded it, `nil`); live tree untouched. `refusedNewcomers`
-        /// are in no tree, as in `.rebuilt`, and go to the admission
-        /// recovery the same way.
-        case rejected(FrameSizingFailure?, refusedNewcomers: [CGWindowID] = [])
+        /// superseded it, `nil`); live tree untouched.
+        case rejected(FrameSizingFailure?)
     }
 
     /// Replace `workspace`'s tree on `screen` with the shape in `root`.
@@ -872,6 +878,7 @@ class TilingEngine {
     func rebuildTree(forWorkspace workspace: Int, screen: NSScreen, from root: LayoutNode,
                      windows: [HyprWindow], applyFrames: Bool,
                      resolve: (SavedWindowRef) -> HyprWindow?) -> LayoutRebuildOutcome {
+        rebuildFitDroppedNewcomers = []
         let previousHold = passHeldIDs
         passHeldIDs = passHold(for: windows)
         defer { passHeldIDs = previousHold }
@@ -940,6 +947,7 @@ class TilingEngine {
         func route(_ drops: Set<CGWindowID>, queue: Bool) {
             let refused = drops.intersection(arrivals)
             refusedIDs.append(contentsOf: refused.sorted())
+            rebuildFitDroppedNewcomers.append(contentsOf: refused.sorted())
             insertedIDs.removeAll { refused.contains($0) }
             if queue { droppedIncumbents.formUnion(drops.subtracting(arrivals)) }
         }
@@ -959,8 +967,10 @@ class TilingEngine {
                 let reason = layoutGeneration == generation ? Self.failure(of: outcome) : nil
                 hyprLog(.notice, .lifecycle, "layout rebuild ws\(workspace): verification refused — kept live tree (\(reason.map { "\($0)" } ?? "superseded"))")
                 // the attempt's drops already left the live tree and went to
-                // the admission recovery
-                return .rejected(reason, refusedNewcomers: layoutGeneration == generation ? refusedIDs : [])
+                // the admission recovery. a newcomer smart insert turned
+                // away stays where it is, as next
+                if layoutGeneration != generation { rebuildFitDroppedNewcomers = [] }
+                return .rejected(reason)
             }
             admit(candidate.allWindows.map(\.windowID), toWorkspace: workspace)
         }
@@ -3432,15 +3442,16 @@ class TilingEngine {
     }
 
     /// A retest set this window's learned floor aside and the window took
-    /// a size more than the fit slack under it. `lowerIfAccepted` brings the
-    /// floor down to that size right after, so the next press fits without
-    /// a retest.
+    /// a size more than `lowerMinSizeAcceptedDeltaPx` under it.
+    /// `lowerIfAccepted` brings the floor down to that size right after,
+    /// so the next press fits without a retest.
     private func logStaleFloor(_ window: HyprWindow, accepted: CGSize) {
         guard minimaBypass?[window.windowID] == Self.revalidationBypassBefore,
               let entry = minSizes.entry(for: window.windowID),
               entry.provenance == .observed || entry.provenance == .appHint else { return }
-        let slack = LayoutFit.slack
-        guard accepted.width < entry.size.width - slack || accepted.height < entry.size.height - slack else { return }
+        // the lowering's own gate, so the line never claims a floor came down
+        let delta = TilingConfig.lowerMinSizeAcceptedDeltaPx
+        guard accepted.width < entry.size.width - delta || accepted.height < entry.size.height - delta else { return }
         hyprLog(.notice, .tiling, "learned floor was stale: wid=\(window.windowID)"
                 + " floor=\(Self.sizeText(entry.size))/\(entry.provenance.rawValue) took=\(Self.sizeText(accepted))"
                 + " — lowered to what it took")
@@ -3869,7 +3880,7 @@ class TilingEngine {
                                inserted: Set(m.insertedWindows.map(\.windowID)).subtracting(incumbents),
                                refused: Set(m.refusedWindows.map(\.windowID)).subtracting(incumbents)
                                    .union(fitDrops.intersection(arrivals)),
-                               dropped: dropped)
+                               dropped: dropped, fitRefused: fitDrops.intersection(arrivals))
     }
 
     /// The timeout behind a pass that sent every window its frame and
@@ -3901,7 +3912,8 @@ class TilingEngine {
                                  generation: UInt64,
                                  inserted: Set<CGWindowID>,
                                  refused: Set<CGWindowID>,
-                                 dropped: Set<CGWindowID> = []) -> AdmissionResult {
+                                 dropped: Set<CGWindowID> = [],
+                                 fitRefused: Set<CGWindowID> = []) -> AdmissionResult {
         let published = Set(trees[key]?.allWindows.map(\.windowID) ?? [])
         var failure: FrameSizingFailure?
         var restored: Set<CGWindowID> = []
@@ -3919,7 +3931,7 @@ class TilingEngine {
         return AdmissionResult(workspace: workspace, screen: screen, generation: generation,
                                insertedIDs: inserted, publishedIDs: published,
                                failure: failure, restoredIDs: restored, refusedIDs: refused,
-                               vacated: vacated, droppedIDs: dropped)
+                               vacated: vacated, droppedIDs: dropped, fitRefusedIDs: fitRefused)
     }
 
     /// One more admission attempt for `(workspace, screen)`, ignoring for

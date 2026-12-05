@@ -607,8 +607,8 @@ final class MinSizeMemoryTests: XCTestCase {
         let wide = zedWindow(188)
 
         memory.lowerIfAccepted(wide, actual: CGSize(width: 1200, height: 900))
-        // inside the fit's slack is not a smaller size either
-        memory.lowerIfAccepted(wide, actual: CGSize(width: 829 - TilingConfig.minSizeConflictSlackPx,
+        // inside the delta is not a smaller size either
+        memory.lowerIfAccepted(wide, actual: CGSize(width: 829 - TilingConfig.lowerMinSizeAcceptedDeltaPx,
                                                     height: 900))
 
         let next = zedWindow(189)

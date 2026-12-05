@@ -892,6 +892,34 @@ final class AdmissionRecoveryTests: XCTestCase {
         XCTAssertEqual(harness.floated.map(\.reason), [AdmissionRecovery.fitDropCause])
     }
 
+    /// only a window the fit check left out is moved before it floats. a
+    /// fixed size, a newcomer the retry gave up on and one smart insert
+    /// refused float where they stand, as next, even off their screen
+    func testOnlyAWindowTheFitCheckLeftOutIsMovedOnScreenBeforeItFloats() throws {
+        for path in ["fixedSize", "fallback", "smartInsert", "fitRefused"] {
+            try setUpWithError()
+            var placed: [CGWindowID] = []
+            recovery.usableFrame = { _ in CGRect(x: 0, y: 0, width: 1000, height: 700) }
+            recovery.frameOf = { _ in CGRect(x: 999, y: 699, width: 480, height: 400) }
+            recovery.placeOnScreen = { window, _, _ in placed.append(window.windowID) }
+            switch path {
+            case "fixedSize":
+                recovery.isResizable = { _ in false }
+                recovery.note(failedAdmission([26]))
+            case "fallback":
+                recovery.note(failedAdmission([26]))
+            default:
+                var result = failedAdmission([], failure: nil, restored: [], refused: [26])
+                if path == "fitRefused" { result.fitRefusedIDs = [26] }
+                recovery.note(result)
+            }
+            harness.fire()
+
+            XCTAssertEqual(harness.floated.map(\.id), [26], path)
+            XCTAssertEqual(placed, path == "fitRefused" ? [26] : [], path)
+        }
+    }
+
     func testAFloatOffScreenIsCenteredFirst() {
         let usable = CGRect(x: 0, y: 25, width: 1512, height: 957)
         XCTAssertNil(AdmissionRecovery.visibleFrame(for: CGRect(x: 100, y: 100, width: 800, height: 600), on: usable))

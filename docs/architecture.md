@@ -1066,7 +1066,14 @@ them out, and reports them in `AdmissionResult.droppedIDs`. A publish point queu
 `TilingEngine.takeFitDrops()`, which `WindowManager` and `LayoutRestorer`
 drain into `AdmissionRecovery.noteDropped(_:)` right after the call. The
 recovery floats them in place at its next turn (`cause=fitDrop`), with no
-retry, rule prompt or shake. A refused pass whose originals are parked
+retry, rule prompt or shake. A window the fit check left out that stands
+mostly off its screen is centered on it first: a fit drop, or a newcomer
+in `AdmissionResult.fitRefusedIDs` (the recovery's `fitRefused`). Every
+other recovery float stays where it stands, as in next. A rebuild names
+the arrivals it left out for fit in `rebuildFitDroppedNewcomers`. When
+its visible pass is refused (`.rejected`, next's shape), only those go to
+the recovery. A newcomer smart insert found no slot for is not handed
+off then, as in next. A refused pass whose originals are parked
 has no rollback, so `parkedFollowUp` asks once more and, when tiles still
 overlap, picks the drops with `LayoutFit.chooseDrops`. It does so only
 when the attempt learned a size conflict and did not time out; after a
@@ -1149,9 +1156,9 @@ already holds as a fit drop on that workspace.
 
 `MinSizeMemory` records observed minimums so subsequent layout
 decisions know which apps cannot shrink. Min sizes lower only when
-the app accepts a tighter resize by more than
-`minSizeConflictSlackPx` (5 px), the slack `LayoutFit` allows — sub-pixel
-accepts cannot ratchet the floor down.
+the app accepts a tighter resize by at least
+`lowerMinSizeAcceptedDeltaPx` (10 px) — sub-pixel accepts cannot
+ratchet the floor down.
 
 See `docs/tiling-algorithm.md` for the full algorithm walkthrough.
 

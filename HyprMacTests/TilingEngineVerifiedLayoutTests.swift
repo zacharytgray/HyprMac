@@ -854,6 +854,63 @@ final class TilingEngineVerifiedLayoutTests: XCTestCase {
                        "no write to the dropped window: \(rig.sizesWritten)")
     }
 
+    /// 3 is maximized over 1 / 2 / 3, then the workspace is shown from the
+    /// hide corner. 1 and 2 can't share the screen and nothing lands, so
+    /// the parked follow-up drops one of them by its overlaps, still in the
+    /// tree the pass holds. 3, now capped, refuses the full frame. the
+    /// maximize-end pass lays out the rest without the drop and never
+    /// writes it, and the drop goes to the admission recovery and floats
+    func testAMaximizeEndAfterAParkedDropNeverWritesTheDroppedWindow() throws {
+        let rig = ParkedRevealRig([1: CGSize(width: 600, height: 500), 2: CGSize(width: 600, height: 500),
+                                   3: CGSize(width: 200, height: 150)])
+        let three = try XCTUnwrap(rig.windows.first { $0.windowID == 3 })
+        let parked = rig.frames
+        XCTAssertEqual(rig.engine.maximize(three, onWorkspace: 1, screen: rig.screen), .maximized)
+        rig.frames = parked
+        rig.caps[3] = CGSize(width: 300, height: 300)
+        // 1 lands 5 pt off wherever it is put, so the follow-up's re-ask is
+        // not accepted either: its drop stays in the tree the pass holds
+        rig.landPosition = { id, p in id == 1 ? CGPoint(x: p.x + 5, y: p.y) : p }
+        rig.sizesWritten = []
+
+        var lines: [String] = []
+        lines = loggedLines { _ = rig.reveal() }
+
+        XCTAssertTrue(lines.contains { $0.contains("source=parkedFollowUp verdict=cannotFit") },
+                      "the follow-up dropped: \(lines.filter { $0.hasPrefix("layout fit") })")
+        XCTAssertTrue(lines.contains { $0.contains("maximize ended: 3 refused the full frame") },
+                      "reached the maximize end: \(lines.filter { $0.contains("maximize") })")
+        let dropped = Set(rig.windows.map(\.windowID)).subtracting(rig.treeIDs)
+        XCTAssertEqual(dropped.count, 1, "one of 1 and 2 left out: \(rig.treeIDs)")
+        XCTAssertFalse(dropped.contains(3))
+        // the end pass's writes follow 3's last full-frame write
+        let fill = rig.rect.insetBy(dx: rig.engine.outerPadding, dy: rig.engine.outerPadding).size
+        let start = try XCTUnwrap(rig.sizesWritten.lastIndex { $0.0 == 3 && $0.1 == fill },
+                                  "3 was asked for the full frame: \(rig.sizesWritten)")
+        let endPass = rig.sizesWritten[(start + 1)...]
+        XCTAssertFalse(endPass.isEmpty, "the end pass wrote the rest")
+        XCTAssertFalse(endPass.contains { dropped.contains($0.0) }, "no write to the drop: \(Array(endPass))")
+        XCTAssertNil(rig.engine.maximizedWindowID(onWorkspace: 1, screen: rig.screen))
+
+        // the drop reaches the admission recovery, which floats it in place
+        let recovery = AdmissionRecovery()
+        var scheduled: [() -> Void] = []
+        var floated: [(CGWindowID, String)] = []
+        let live = Dictionary(uniqueKeysWithValues: rig.windows.map { ($0.windowID, $0) })
+        recovery.schedule = { _, body in scheduled.append(body) }
+        recovery.liveWindow = { live[$0] }
+        recovery.workspaceFor = { live[$0] != nil ? 1 : nil }
+        recovery.homeScreenForWorkspace = { [screen = rig.screen] _ in screen }
+        recovery.isWorkspaceVisible = { _ in true }
+        recovery.isReadable = { _ in true }
+        recovery.isTiled = { id in rig.treeIDs.contains(id) }
+        recovery.floatInPlace = { window, reason in floated.append((window.windowID, reason)) }
+        recovery.noteDropped(rig.engine.takeFitDrops())
+        scheduled.forEach { $0() }
+        XCTAssertEqual(floated.map(\.0), Array(dropped))
+        XCTAssertEqual(floated.map(\.1), [AdmissionRecovery.fitDropCause])
+    }
+
     // MARK: - the gate's drops on every exit
 
     /// the gate drops 3, whose known floor is wider than the screen, before
@@ -1364,6 +1421,8 @@ private final class ParkedRevealRig {
     let workspace = 1
     var frames: [CGWindowID: CGRect] = [:]
     var floors: [CGWindowID: CGSize]
+    /// the largest size a window takes, as an app with a maximum keeps it
+    var caps: [CGWindowID: CGSize] = [:]
     var sizesWritten: [(CGWindowID, CGSize)] = []
     /// after this many size writes the clock jumps past the pass budget
     var spendBudgetAfterSizeWrites: Int?
@@ -1395,8 +1454,10 @@ private final class ParkedRevealRig {
                     if busy(id, timeout) { return .cannotComplete }
                     sizesWritten.append((id, size))
                     let floor = self.floors[id] ?? .zero
-                    frames[id]?.size = CGSize(width: max(size.width, floor.width),
-                                              height: max(size.height, floor.height))
+                    let cap = caps[id] ?? CGSize(width: CGFloat.greatestFiniteMagnitude,
+                                                 height: CGFloat.greatestFiniteMagnitude)
+                    frames[id]?.size = CGSize(width: min(max(size.width, floor.width), cap.width),
+                                              height: min(max(size.height, floor.height), cap.height))
                     if let spend = spendBudgetAfterSizeWrites, sizesWritten.count == spend {
                         now += PassBudget.total - PassBudget.floor / 2
                     }

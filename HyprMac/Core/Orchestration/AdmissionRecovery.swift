@@ -168,6 +168,9 @@ final class AdmissionRecovery {
         var timeouts = 0
         /// an incumbent a layout dropped for fit: floats with no retry
         var fitDrop = false
+        /// a newcomer the fit check turned away, not smart insert. it
+        /// floats like any refused newcomer, centered when off screen
+        var fitRefused = false
     }
 
     // MARK: - seams
@@ -213,11 +216,12 @@ final class AdmissionRecovery {
     /// whether that budget has room for another round
     var budgetLeft: () -> Bool = { true }
     var floatInPlace: (HyprWindow, String) -> Void = { _, _ in }
-    /// the usable rect of a workspace's screen. nil: no move before a float
+    /// the usable rect of a workspace's screen. nil: no move before a fit
+    /// drop floats
     var usableFrame: (NSScreen) -> CGRect? = { _ in nil }
     /// where the window stands now
     var frameOf: (HyprWindow) -> CGRect? = { $0.frame }
-    /// move a window to `frame` on `screen` before it floats. production
+    /// move a fit drop to `frame` on `screen` before it floats. production
     /// hands it `placeFloating`
     var placeOnScreen: (HyprWindow, CGRect, NSScreen) -> Void = { _, _, _ in }
     /// whether HyprMac can size the window now (`HyprWindow.isResizable`).
@@ -325,7 +329,8 @@ final class AdmissionRecovery {
                                  sinceGeneration: result.generation,
                                  firstFailure: cause(id),
                                  phase: .awaitingRetry,
-                                 attempted: result.refusedIDs.contains(id))
+                                 attempted: result.refusedIDs.contains(id),
+                                 fitRefused: result.fitRefusedIDs.contains(id))
         }
         let judged = stranded.filter { result.refusedIDs.contains($0) }
         let retrying = stranded.subtracting(judged)
@@ -558,7 +563,6 @@ final class AdmissionRecovery {
                 if !record.fitDrop, !isTiled(id), let window = liveWindow(id), isResizable(window) == false {
                     hyprLog(.notice, .tiling, "admission recovery: \(id) \(Self.fixedSizeCause)"
                             + " — floated in place on ws\(record.workspace) without a retry")
-                    bringOnScreen(window, screen: record.screen)
                     floatInPlace(window, Self.fixedSizeCause)
                     records.removeValue(forKey: id)
                     clearUnverified(record.workspace, record.screen)
@@ -609,6 +613,7 @@ final class AdmissionRecovery {
                     // a newcomer the fit check turned away was refused, whatever the
                     // rest of the pass then ran into
                     let refused = result.admission?.refusedIDs ?? []
+                    for id in result.admission?.fitRefusedIDs ?? [] { records[id]?.fitRefused = true }
                     for id in bypass.keys.sorted() where result.placed.contains(id) {
                         resolvePlaced(id, failure: result.failure, keepOnTimeout: entry.keepOnTimeout)
                     }
@@ -877,7 +882,9 @@ final class AdmissionRecovery {
         }
         hyprLog(.notice, .tiling, "admission recovery fallback: policy=\(outcome.rawValue)"
                 + " floated \(id) in place on ws\(record.workspace) \(cause)")
-        bringOnScreen(window, screen: record.screen)
+        // only a window the fit check left out can be stuck in the hide
+        // corner. any other float stays where it stands, as next
+        if record.fitDrop || record.fitRefused { bringOnScreen(window, screen: record.screen) }
         floatInPlace(window, record.fitDrop ? Self.fitDropCause : cause)
         records.removeValue(forKey: id)
         // the key may be able to speak for itself again now that nothing is
@@ -887,10 +894,12 @@ final class AdmissionRecovery {
         return true
     }
 
-    /// A window about to float that stands mostly off its workspace's
+    /// A window the fit check left out (a fit drop, or a newcomer it
+    /// turned away) about to float that stands mostly off its workspace's
     /// screen, such as one a hidden workspace parked in the corner and no
     /// pass wrote since, is moved onto it first. One already on screen
-    /// floats exactly where it stands.
+    /// floats exactly where it stands. Every other float stays where it
+    /// stands, as in next.
     private func bringOnScreen(_ window: HyprWindow, screen: NSScreen) {
         guard let usable = usableFrame(screen), let frame = frameOf(window),
               let target = Self.visibleFrame(for: frame, on: usable) else { return }
