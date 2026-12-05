@@ -865,8 +865,9 @@ codes a rule singles out. Everything else is `other`.
 Three rules key on one exact code and stay raw where they are:
 
 - `AXNotificationService` tells -25209 (already registered) from success when
-  it keeps a window's element. Both count as registered, but only success says
-  the stored element is the one the observer holds.
+  it keeps a window's element. Both count as registered. On success the new
+  element is stored. On -25209 the element already stored stays, since it is
+  the one the observer holds.
 - `AXFrameWriteBatch` reads -25208 on the enhanced-UI disable as "nothing to
   restore". No other code means that.
 - Failure payloads such as `writeFailed(id, error)` and `readFailed(id, error)`

@@ -156,7 +156,8 @@ class HyprWindow: Equatable, Hashable {
     private var filePanelAnswer: Bool?
 
     /// What an identifier read says about a file panel, and whether the
-    /// answer is kept. A busy app reads as no and is not kept.
+    /// answer is kept. Any answer but success, -25205 or -25212 (a busy app
+    /// too) reads as no and is not kept.
     static func filePanelRead(_ error: AXError, value: AnyObject?) -> (answer: Bool, kept: Bool) {
         switch AXFault.classify(error, .read) {
         case .none:
