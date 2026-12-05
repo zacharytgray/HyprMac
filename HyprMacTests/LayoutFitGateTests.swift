@@ -540,6 +540,44 @@ final class LayoutFitGateTests: XCTestCase {
         assertNoTileOverlap()
     }
 
+    /// 1 / 2 stacked on a hidden workspace, each really 1000x448, so they
+    /// cannot sit side by side. 3 is moved there while it is hidden, with an
+    /// app hint of 1000x0 and really 1000x448. the reveal retests it, the
+    /// parked follow-up drops 3 and is accepted. the recovery floats 3 with
+    /// a cause that names it, never `first=none` (reviewer probe)
+    func testARevealThatRefusesTheMoverFloatsItWithACause() throws {
+        screen.width = 1920
+        screen.height = 970
+        let windows = [makeWindow(id: 1), makeWindow(id: 2)]
+        for window in windows {
+            io.frames[window.windowID] = CGRect(x: 8, y: 8, width: 1904, height: 473)
+            floor(window, CGSize(width: 1000, height: 448))
+        }
+        engine.tileWindows(windows, onWorkspace: 1, screen: screen)
+        // hidden: parked in the corner
+        let corner = CGPoint(x: rect.maxX - 1, y: rect.maxY - 1)
+        io.frames[1]?.origin = corner
+        io.frames[2]?.origin = corner
+        let mover = makeWindow(id: 3)
+        io.frames[3] = CGRect(origin: corner, size: CGSize(width: 1904, height: 954))
+        io.floors[3] = CGSize(width: 1000, height: 448)
+        mover.observedMinSize = CGSize(width: 1000, height: 0)
+        mover.minSizeProvenance = .appHint
+        engine.primeMinimumSizes([mover])
+        let rig = wiredRecovery(windows + [mover])
+
+        let result = engine.revalidateAdmission(windows + [mover], incoming: [3], onWorkspace: 1, screen: screen)
+        rig.recovery.note(result)
+        for _ in 0..<4 { rig.fire() }
+
+        XCTAssertEqual(rig.floated, [3])
+        let reason = try XCTUnwrap(rig.reasons.first)
+        XCTAssertFalse(reason.contains("first=none"), "a float with no cause: \(reason)")
+        XCTAssertTrue(reason.contains("first=noFittingSlot(3)"), "the cause names the mover: \(reason)")
+        XCTAssertEqual(tree()?.allWindows.map(\.windowID).sorted(), [1, 2])
+        assertNoTileOverlap()
+    }
+
     /// 3's floor is 7 pt over the slot it gets, inside the old 10 pt rule
     /// and outside the fit's 5 pt slack. the retest is accepted, the floor
     /// comes down to what 3 took, and the next press needs no retest
@@ -1032,7 +1070,10 @@ final class LayoutFitGateTests: XCTestCase {
         recovery.isWorkspaceVisible = { _ in true }
         recovery.isReadable = { _ in true }
         recovery.isTiled = { [unowned self] id in tree()?.allWindows.contains { $0.windowID == id } == true }
-        recovery.floatInPlace = { [rig] window, _ in rig.floated.append(window.windowID) }
+        recovery.floatInPlace = { [rig] window, reason in
+            rig.floated.append(window.windowID)
+            rig.reasons.append(reason)
+        }
         let engine = engine!
         engine.fitDropsQueued = { [unowned engine] in recovery.noteDropped(engine.takeFitDrops()) }
         engine.pendingRecoverySource = { recovery.pendingWindowIDs }
@@ -1090,7 +1131,8 @@ final class LayoutFitGateTests: XCTestCase {
 private final class GateTestScreen: SyntheticScreen {
     /// a test may narrow it, as a resolution change does under the same key
     var width: CGFloat = 1600
-    override var frame: NSRect { NSRect(x: 0, y: 0, width: width, height: 1000) }
+    var height: CGFloat = 1000
+    override var frame: NSRect { NSRect(x: 0, y: 0, width: width, height: height) }
     override var visibleFrame: NSRect { frame }
 }
 
@@ -1100,6 +1142,7 @@ private final class RecoveryRig {
     let recovery = AdmissionRecovery()
     var scheduled: [() -> Void] = []
     var floated: [CGWindowID] = []
+    var reasons: [String] = []
     func fire() {
         let due = scheduled
         scheduled = []

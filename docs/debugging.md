@@ -900,7 +900,9 @@ One stranded window gets one of the first two lines, never both.
 about 250 ms out. `admission refusal judged:` names the windows that get no
 retry at all: the pass already judged them with the bounds it was told to
 ignore, so a second attempt would decide the same way. Their next turn floats
-them where they stand.
+them where they stand. A newcomer the fit check turned away from a pass that
+was otherwise accepted, such as a move settled at the reveal, logs
+`cause=noFittingSlot(<id>)` here and `first=noFittingSlot(<id>)` on its float.
 
 A window that closes or moves away leaves a gap its neighbours grow into. When
 that pass fails on an AX error (a setter, read or cleanup error, or a
