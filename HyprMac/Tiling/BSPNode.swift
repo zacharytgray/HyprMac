@@ -259,6 +259,22 @@ class BSPNode {
         right?.applySavedRatios()
     }
 
+    /// Forget every boundary the subtree remembers for a window that left,
+    /// and every one waiting to be applied. A layout fit reshape uses it:
+    /// the memory describes a shape the judge replaced, and the next insert
+    /// would bring that shape back.
+    func forgetSavedBoundaries() {
+        savedSplitRatio = nil
+        savedChildWasLeft = nil
+        savedSplitOverride = nil
+        savedSplitOverrideIsAutomatic = false
+        pendingSplitRatio = nil
+        pendingSplitOverride = nil
+        pendingSplitOverrideIsAutomatic = false
+        left?.forgetSavedBoundaries()
+        right?.forgetSavedBoundaries()
+    }
+
     /// Drop every automatic axis pin in the subtree. Overrides from
     /// `togglesplit` stay.
     func clearAutomaticSplitOverrides() {

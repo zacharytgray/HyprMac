@@ -165,6 +165,38 @@ final class WorkspaceOrchestratorMoveTests: XCTestCase {
         XCTAssertEqual(workspaceManager.workspaceFor(mover.windowID), destination)
     }
 
+    /// a move's retile runs inside the pre-shape scope, so the fit judge,
+    /// the arrival drop and the re-ask stay out of it until the move gets
+    /// its own gate. the scope ends with the move
+    func testAMoveRetilesInsideThePreShapeScope() throws {
+        _ = seedDestination(minimum: .zero, provenance: .seeded)
+        var scoped: [Bool] = []
+        orchestrator.retile = { [unowned self] prepare, completion in
+            prepare?()
+            scoped.append(tilingEngine.isKeepingPreShape)
+            completion?()
+        }
+
+        orchestrator.moveToWorkspace(destination)
+
+        XCTAssertEqual(scoped, [true])
+        XCTAssertFalse(tilingEngine.isKeepingPreShape)
+    }
+
+    func testABatchMoveTilesInsideThePreShapeScope() throws {
+        let mover = seedDestination(minimum: .zero, provenance: .seeded)
+        var scoped: [Bool] = []
+        orchestrator.tileAllVisibleSpaces = { [unowned self] _ in
+            scoped.append(tilingEngine.isKeepingPreShape)
+        }
+
+        orchestrator.moveWindows([(window: mover, workspace: destination)])
+
+        XCTAssertFalse(scoped.isEmpty, "the batch retiled")
+        XCTAssertTrue(scoped.allSatisfy { $0 })
+        XCTAssertFalse(tilingEngine.isKeepingPreShape)
+    }
+
     func testMovingTheSameWindowAgainReplacesItsPendingRevalidation() throws {
         let mover = seedDestination(minimum: hugeMinimum(), provenance: .observed)
         orchestrator.moveToWorkspace(destination)

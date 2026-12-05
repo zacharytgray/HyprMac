@@ -378,6 +378,12 @@ TilingEngine.applyVerifiedLayout (verified passes via FrameReadbackPoller and Fr
 FocusBorder, FocusBrackets, DimmingOverlay (visual layer)
 ```
 
+The write gate in `applyVerifiedLayout` checks first whether every window
+already stands on its plain layout. When it does, the pass is accepted in
+place and `LayoutFit` never runs, so a steady retile or poll adds no
+work. Only a pass that has to write pays for the judge. The `took=` field
+of its `layout fit:` line says how long that took.
+
 The menu bar calls `handleAction` directly, and `hyprmac://action` links call `performUserAction`.
 A `togglesplit`, keyboard resize or keyboard swap the engine refuses and
 rolls back gets one red shake from `ActionDispatcher`, on the window that did not fit
@@ -1033,12 +1039,17 @@ Toggle split and the keyboard resize call it, with the user policy, before
 they start a layout generation, and the write gate in
 `applyVerifiedLayoutAttempt` calls it again for them. A tree it cannot fit
 is refused before any write with `.refusedBeforeWriting(conflict:)`.
-Everything else passes the automatic policy and keeps the old pre-shape
-and `layoutCanAccommodateKnownMinimums` for now, so the hot path for swap,
-move, float→tile, restores and background passes is unchanged. The plan
-in `plans/2026-12-04-layout-fit-authority.md` moves them over in later
-phases, along with the places that publish a tree without writing and
-topology recovery.
+Every background pass (reveal, switch, admission, retiles, drift,
+restores, scratchpad, maximize end, removal) goes through the same gate
+with the automatic policy. After a refusal, `answerRefusal` asks it once
+more (the re-ask, which replaced the admission topology recovery). Swap,
+a forced insert (float→tile), the sole-window transfer, moves, batch moves
+and revalidation retests keep the old pre-shape and
+`layoutCanAccommodateKnownMinimums` for now. A caller opts a pass out with
+`TilingEngine.keepingPreShape`. The plan in
+`plans/2026-12-04-layout-fit-authority.md` moves them over in later
+phases, along with the places that publish a tree without writing and a
+drop channel for incumbents.
 
 - **Floors.** Only evidence floors (`observed`, `appHint`) decide whether a
   tree fits, and only they choose axes, pins, the rebuild order and the

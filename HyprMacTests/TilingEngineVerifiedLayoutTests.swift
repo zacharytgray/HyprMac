@@ -153,9 +153,11 @@ final class TilingEngineVerifiedLayoutTests: XCTestCase {
         XCTAssertEqual(outcome.actualFrames, [:])
     }
 
-    /// the background passes keep the old pre-shape in this phase: the same
-    /// tree is written and refused, never refused before writing
-    func testTheAutomaticPolicyStillWritesInThisPhase() {
+    /// neither stacked nor side by side holds both floors, so the judge
+    /// would drop an incumbent. there is nowhere for it to go until the
+    /// drop channel lands, so the pass keeps the old pre-shape: written
+    /// and refused, never refused before writing
+    func testAnAutomaticPassThatWouldDropAnIncumbentStillWrites() {
         let f = gateFixture(floors: [71: CGSize(width: 600, height: 400), 72: CGSize(width: 600, height: 400)])
 
         let outcome = f.engine.applyVerifiedLayout(f.tree, in: f.rect, generation: f.engine.beginLayoutGeneration())
@@ -844,6 +846,161 @@ final class TilingEngineVerifiedLayoutTests: XCTestCase {
                       "the candidate writes stay visible")
     }
 
+    // MARK: - the fit gate, automatic policy
+
+    /// known floors on the engine side, as earlier passes taught them
+    private func knownFloors(_ floors: [CGWindowID: CGFloat], in tree: BSPTree, engine: TilingEngine,
+                             provenance: MinSizeProvenance = .observed) {
+        for window in tree.allWindows {
+            guard let width = floors[window.windowID] else { continue }
+            window.observedMinSize = CGSize(width: width, height: 0)
+            window.minSizeProvenance = provenance
+        }
+        engine.primeMinimumSizes(tree.allWindows)
+    }
+
+    /// the bug's 15:58 shape: a parked pair revealed side by side, whose
+    /// known floors only fit stacked. the gate stacks it before the first
+    /// write, so no side-by-side frame ever goes out and nothing degrades
+    func testRevealOfAKnownInfeasibleSplitStacksBeforeAnyWrite() throws {
+        let floors: [CGWindowID: CGFloat] = [401: 400, 402: 600]
+        let fixture = hiddenOriginalFixture(mode: .floors(floors))
+        knownFloors(floors, in: fixture.tree, engine: fixture.engine)
+        let inner = fixture.usable.insetBy(dx: fixture.engine.outerPadding, dy: fixture.engine.outerPadding)
+
+        let outcome = fixture.engine.applyVerifiedLayout(fixture.tree, in: fixture.usable,
+                                                         generation: fixture.generation)
+
+        guard case .accepted = outcome else { return XCTFail("expected the stacked reveal to land, got \(outcome)") }
+        XCTAssertFalse(fixture.trace.sizesWritten.isEmpty)
+        XCTAssertTrue(fixture.trace.sizesWritten.allSatisfy { abs($0.1.width - inner.width) < 0.5 },
+                      "every size written is already stacked: \(fixture.trace.sizesWritten)")
+        XCTAssertEqual(fixture.tree.root.splitOverride, .vertical)
+        XCTAssertTrue(fixture.tree.root.splitOverrideIsAutomatic)
+        XCTAssertEqual(fixture.tree.lastLayoutRect, fixture.usable, "the pin was chosen for this rect")
+        XCTAssertTrue(fixture.trace.hiddenPositionWrites.isEmpty)
+    }
+
+    /// seeded guesses never reshape: the saved side-by-side shape goes out
+    /// as it is
+    func testRevealWithOnlySeededFloorsWritesTheSavedShape() {
+        let fixture = hiddenOriginalFixture(mode: .success)
+        knownFloors([401: 400, 402: 600], in: fixture.tree, engine: fixture.engine, provenance: .seeded)
+        let before = fixture.tree.structuralFingerprint()
+
+        let outcome = fixture.engine.applyVerifiedLayout(fixture.tree, in: fixture.usable,
+                                                         generation: fixture.generation)
+
+        guard case .accepted = outcome else { return XCTFail("expected the saved shape to land, got \(outcome)") }
+        XCTAssertEqual(fixture.trace.frames, fixture.targets)
+        XCTAssertEqual(fixture.tree.structuralFingerprint(), before, "the shape and ratios are unchanged")
+    }
+
+    /// nothing is known before the reveal. the side-by-side candidate is
+    /// refused and teaches both floors, the adjusted pass cannot hold them,
+    /// and the re-ask stacks the pair. its later pass lands, and the tree
+    /// takes the stacked root
+    func testRefusalReaskReshapesAnIncumbentTree() throws {
+        let fixture = hiddenOriginalFixture(mode: .floors([401: 600, 402: 600]))
+        XCTAssertTrue(fixture.engine.knownMinimumSizes.isEmpty, "precondition: no floor known")
+        let inner = fixture.usable.insetBy(dx: fixture.engine.outerPadding, dy: fixture.engine.outerPadding)
+        let rootBefore = fixture.tree.root
+
+        let outcome = fixture.engine.applyVerifiedLayout(fixture.tree, in: fixture.usable,
+                                                         generation: fixture.generation)
+
+        guard case .accepted = outcome else { return XCTFail("expected the re-ask to land, got \(outcome)") }
+        XCTAssertTrue(fixture.trace.sizesWritten.contains { $0.1.width < 600 }, "the first pass went out side by side")
+        XCTAssertEqual(fixture.engine.knownMinimumSizes[401]?.size.width, 600)
+        XCTAssertEqual(fixture.engine.knownMinimumSizes[402]?.size.width, 600)
+        XCTAssertFalse(fixture.tree.root === rootBefore, "the tree took the re-ask's root")
+        XCTAssertEqual(fixture.tree.root.splitOverride, .vertical)
+        XCTAssertTrue(fixture.tree.root.splitOverrideIsAutomatic)
+        for id in [CGWindowID(401), 402] {
+            XCTAssertEqual(fixture.trace.frames[id]?.width ?? 0, inner.width, accuracy: 0.5, "\(id)")
+        }
+    }
+
+    /// 951's known floor rules out side by side, so the gate stacks the
+    /// pair. 952's first move times out once. the root the gate judged is
+    /// what the tree keeps, whichever retry lands it
+    private func reshapedTimeoutFixture(arriving: Bool)
+        -> (engine: TilingEngine, tree: BSPTree, usable: CGRect, originals: [CGWindowID: CGRect],
+            frames: () -> [CGWindowID: CGRect], timedOut: () -> Bool) {
+        let left = makeWindow(id: 951)
+        let right = makeWindow(id: 952)
+        let tree = BSPTree()
+        XCTAssertTrue(tree.insert(left, maxDepth: 3))
+        XCTAssertTrue(tree.insert(right, maxDepth: 3))
+        let usable = CGRect(x: 0, y: 0, width: 1600, height: 1000)
+        // arriving: 952 stands off the rect, on the screen it came from
+        let originals: [CGWindowID: CGRect] = [
+            951: CGRect(x: 8, y: 8, width: 700, height: 900),
+            952: CGRect(x: arriving ? 1700 : 800, y: 8, width: 700, height: 900)
+        ]
+        var frames = originals
+        var now: TimeInterval = 0
+        var timedOut = false
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [] }),
+                                  frameSizingIOFactory: { _, generation in
+            FrameSizingIO(
+                setMessagingTimeout: { _, _ in .success },
+                writeSize: { id, size, _ in frames[id]?.size = size; return .success },
+                writePosition: { id, position, timeout in
+                    if id == 952, position != originals[952]!.origin, !timedOut {
+                        timedOut = true
+                        now += timeout * 0.95
+                        return .cannotComplete
+                    }
+                    frames[id]?.origin = position
+                    return .success
+                },
+                readPosition: { id, _ in (.success, frames[id]?.origin) },
+                readSize: { id, _ in (.success, frames[id]?.size) },
+                now: { now }, sleep: { now += $0 }, currentGeneration: generation)
+        })
+        left.observedMinSize = CGSize(width: 1400, height: 0)
+        left.minSizeProvenance = .observed
+        engine.primeMinimumSizes([left, right])
+        return (engine, tree, usable, originals, { frames }, { timedOut })
+    }
+
+    private func assertTookTheStackedRoot(_ tree: BSPTree, usable: CGRect, actual: [CGWindowID: CGRect],
+                                          file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(tree.root.splitOverride, .vertical, file: file, line: line)
+        XCTAssertTrue(tree.root.splitOverrideIsAutomatic, file: file, line: line)
+        let published = Dictionary(uniqueKeysWithValues: tree.layout(
+            in: usable, gap: TilingConfig.defaultGap, padding: TilingConfig.defaultOuterPadding
+        ).map { ($0.0.windowID, $0.1) })
+        XCTAssertEqual(published, actual, "the tree describes what landed", file: file, line: line)
+    }
+
+    /// 952 stands on the rect: the rollback runs, then the timeout
+    /// recovery writes the stacked layout again and it lands
+    func testReshapeSwapsTheRootOnTheTimeoutRecovery() {
+        let f = reshapedTimeoutFixture(arriving: false)
+
+        let outcome = f.engine.applyVerifiedLayout(f.tree, in: f.usable, generation: f.engine.beginLayoutGeneration(),
+                                                   originalFrames: f.originals)
+
+        guard case let .accepted(actual, _) = outcome else { return XCTFail("expected the recovery to land, got \(outcome)") }
+        XCTAssertTrue(f.timedOut())
+        assertTookTheStackedRoot(f.tree, usable: f.usable, actual: actual)
+    }
+
+    /// 952 arrives from off the rect: it is written again before any
+    /// rollback, and that lands
+    func testReshapeSwapsTheRootOnTheTimeoutRetry() {
+        let f = reshapedTimeoutFixture(arriving: true)
+
+        let outcome = f.engine.applyVerifiedLayout(f.tree, in: f.usable, generation: f.engine.beginLayoutGeneration(),
+                                                   originalFrames: f.originals)
+
+        guard case let .accepted(actual, _) = outcome else { return XCTFail("expected the retry to land, got \(outcome)") }
+        XCTAssertTrue(f.timedOut())
+        assertTookTheStackedRoot(f.tree, usable: f.usable, actual: actual)
+    }
+
     func testHiddenOriginalsCanCompleteVerifiedReveal() {
         let fixture = hiddenOriginalFixture(mode: .success)
 
@@ -1345,12 +1502,16 @@ private final class HiddenOriginalTrace {
         case unknownRead
         case deadline
         case positionRefusal
+        /// every write lands, but a width under a window's floor reads back
+        /// at the floor, as a real app keeps it
+        case floors([CGWindowID: CGFloat])
     }
 
     var frames: [CGWindowID: CGRect]
     var hiddenPositionWrites: [(CGWindowID, CGPoint)] = []
     private var now: TimeInterval = 0
     private(set) var sizeWriteCount = 0
+    private(set) var sizesWritten: [(CGWindowID, CGSize)] = []
     private var failedRead = false
     private let hiddenFrames: [CGWindowID: CGRect]
     private let mode: Mode
@@ -1366,8 +1527,10 @@ private final class HiddenOriginalTrace {
             setMessagingTimeout: { _, _ in .success },
             writeSize: { [self] id, size, _ in
                 sizeWriteCount += 1
+                sizesWritten.append((id, size))
                 var frame = frames[id] ?? .zero
                 frame.size = size
+                if case let .floors(floors) = mode { frame.size.width = max(size.width, floors[id] ?? 0) }
                 frames[id] = frame
                 if mode == .deadline, sizeWriteCount == 4 { now = 1 }
                 return .success

@@ -237,6 +237,25 @@ final class LayoutFitGateTests: XCTestCase {
         XCTAssertEqual(tree()?.root.splitOverride, pin, "the split keeps its axis")
     }
 
+    /// 1 | (2 / (3 | 4)) toggled at the root leaves a chain no axis flip
+    /// can fit. a 2x2 rebuild would, but a rebuild is the automatic
+    /// policy's step: the toggle is refused and nothing is written
+    func testUserPolicyNeverReachesTheRebuild() throws {
+        let windows = seed([1, 2, 3, 4])
+        let root = try XCTUnwrap(tree()?.root)
+        XCTAssertEqual(root.left?.window?.windowID, 1, "precondition: a chain")
+        XCTAssertEqual(root.right?.right?.allWindows().map(\.windowID), [3, 4], "precondition: a chain")
+        for window in windows { floor(window, CGSize(width: 700, height: 450)) }
+        let before = tree()?.structuralFingerprint()
+
+        let outcome = engine.toggleSplit(windows[0], onWorkspace: 1, screen: screen)
+
+        guard case .refusedBeforeWriting = outcome else { return XCTFail("expected a refusal, got \(outcome)") }
+        XCTAssertEqual(io.sizeWriteCount, 0)
+        XCTAssertEqual(io.positionWriteCount, 0)
+        XCTAssertEqual(tree()?.structuralFingerprint(), before, "no rebuild reached the tree")
+    }
+
     // MARK: - refusals start nothing
 
     func testARefusedToggleStartsNoLayoutGeneration() {
@@ -303,7 +322,7 @@ final class LayoutFitGateTests: XCTestCase {
 
     // MARK: - automatic callers
 
-    /// automatic callers keep the leaf-only outlook until P4. a layout
+    /// the batch move keeps the leaf-only outlook until P3b. a layout
     /// restore moves windows through the batch outlook, so it must not take
     /// the user policy: a destination whose whole tree the user judge would
     /// refuse (a user pin, learned floors) still reads as fitting, as before
@@ -321,10 +340,158 @@ final class LayoutFitGateTests: XCTestCase {
                                                         onWorkspace: 2, screen: screen), .fits)
         XCTAssertEqual(io.sizeWriteCount, 0)
     }
+
+    /// 1 | 2 under the user's side-by-side pin, both too tall to stack.
+    /// 3 fits beside neither and under neither, so it is the one left out.
+    /// it never costs an incumbent its tile or the user's pin
+    func testAnArrivalNeverFloatsOrReshapesTheIncumbents() throws {
+        let windows = seed([1, 2])
+        let root = try XCTUnwrap(tree()?.root)
+        root.splitOverride = .horizontal
+        root.splitOverrideIsAutomatic = false
+        floor(windows[0], CGSize(width: 900, height: 900))
+        floor(windows[1], CGSize(width: 650, height: 900))
+        let arrival = makeWindow(id: 3)
+        io.frames[3] = CGRect(x: 200, y: 200, width: 700, height: 500)
+        floor(arrival, CGSize(width: 700, height: 400))
+
+        let result = engine.tileWindows(windows + [arrival], onWorkspace: 1, screen: screen)
+
+        XCTAssertTrue(result.refusedIDs.contains(3), "the arrival is the one refused")
+        XCTAssertEqual(result.publishedIDs, [1, 2])
+        XCTAssertEqual(tree()?.allWindows.map(\.windowID).sorted(), [1, 2])
+        XCTAssertEqual(tree()?.root.splitOverride, .horizontal, "the user's pin stands")
+        XCTAssertEqual(tree()?.root.splitOverrideIsAutomatic, false)
+        XCTAssertTrue(io.sizesWritten(3).isEmpty, "the arrival was never written")
+        XCTAssertEqual(io.frames[3], CGRect(x: 200, y: 200, width: 700, height: 500))
+    }
+
+    /// 3 fits 2's slot on its own but not the whole row: 1's floor and the
+    /// user's side-by-side pin leave it no room. the gate drops 3 and keeps
+    /// 1 | 2 as it was, so a boundary 1's leaf remembers for a reopen stays
+    func testANewcomerOnlyDropKeepsTheIncumbentsSlotMemory() throws {
+        let windows = seed([1, 2])
+        let root = try XCTUnwrap(tree()?.root)
+        root.splitOverride = .horizontal
+        root.splitOverrideIsAutomatic = false
+        let memory = try XCTUnwrap(root.left)
+        memory.savedSplitRatio = 0.6
+        memory.savedChildWasLeft = true
+        floor(windows[0], CGSize(width: 900, height: 0))
+        floor(windows[1], CGSize(width: 0, height: 400))
+        let arrival = makeWindow(id: 3)
+        io.frames[3] = CGRect(x: 200, y: 200, width: 700, height: 500)
+        floor(arrival, CGSize(width: 750, height: 400))
+
+        let result = engine.tileWindows(windows + [arrival], onWorkspace: 1, screen: screen)
+
+        XCTAssertEqual(result.refusedIDs, [3])
+        XCTAssertTrue(io.sizesWritten(3).isEmpty, "the gate dropped it, not the readback")
+        let leaf = try XCTUnwrap(tree()?.root.left)
+        XCTAssertEqual(leaf.window?.windowID, 1)
+        XCTAssertEqual(leaf.savedSplitRatio, 0.6, "the reopen memory survives")
+        XCTAssertEqual(leaf.savedChildWasLeft, true)
+    }
+
+    /// side by side holds both floors at the default gap, not at a wider
+    /// one. the gap change's pass judges the incumbents again and stacks
+    /// them before writing anything side by side
+    func testAGapChangeRejudgesTheIncumbents() throws {
+        let windows = seed([1, 2])
+        floor(windows[0], CGSize(width: 780, height: 0))
+        floor(windows[1], CGSize(width: 780, height: 0))
+
+        engine.gapSize = 40
+        let result = engine.tileWindows(windows, onWorkspace: 1, screen: screen)
+
+        XCTAssertNil(result.failure)
+        try assertStackedAtFullWidth()
+    }
+
+    /// the same key on a narrower screen: the incumbents no longer fit side
+    /// by side, and the pass stacks them first
+    func testASmallerRectOnTheSameKeyRejudgesTheIncumbents() throws {
+        let windows = seed([1, 2])
+        floor(windows[0], CGSize(width: 780, height: 0))
+        floor(windows[1], CGSize(width: 780, height: 0))
+
+        screen.width = 1500
+        let result = engine.tileWindows(windows, onWorkspace: 1, screen: screen)
+
+        XCTAssertNil(result.failure)
+        try assertStackedAtFullWidth()
+    }
+
+    /// floors learned since 1 | 2 was laid out rule out side by side, and
+    /// 3 fits beside neither. a move's pass keeps today's pre-shape: 3 is
+    /// left out by smart insert as before, and 1 and 2 go out side by side
+    /// instead of the stack the judge would pick. this records the shipped
+    /// behavior on purpose; it flips when the move gets its own gate (P3b)
+    func testAMovePassWritesTheSameFramesAsBeforeTheGate() throws {
+        let windows = seed([1, 2])
+        floor(windows[0], CGSize(width: 800, height: 0))
+        floor(windows[1], CGSize(width: 800, height: 0))
+        let mover = makeWindow(id: 3)
+        io.frames[3] = CGRect(x: 200, y: 200, width: 600, height: 500)
+        let shape = tree()?.structuralFingerprint()
+
+        let result = engine.keepingPreShape {
+            engine.tileWindows(windows + [mover], onWorkspace: 1, screen: screen)
+        }
+
+        XCTAssertFalse(engine.isKeepingPreShape, "the scope ends with the call")
+        XCTAssertEqual(result.refusedIDs, [3], "smart insert left the mover out, as before")
+        let inner = rect.insetBy(dx: engine.outerPadding, dy: engine.outerPadding)
+        for id in [CGWindowID(1), 2] {
+            let first = try XCTUnwrap(io.sizesWritten(id).first, "\(id) was written")
+            XCTAssertLessThan(first.width, inner.width - 100, "\(id) went out side by side")
+        }
+        XCTAssertEqual(tree()?.structuralFingerprint(), shape, "no pin was added")
+        XCTAssertNotEqual(tree()?.root.splitOverride, .vertical)
+    }
+
+    /// a retest runs inside keepingPreShape, so it never re-asks: under its
+    /// bypass the judge sees no floors and would only write the refused
+    /// candidate again. 3 under 2 gets the candidate and the adjusted
+    /// layout, then the rollback, as before the gate. the refusal is the
+    /// adjusted pass's own: 3 kept its 450 floor in a 376 slot and hangs
+    /// off the bottom
+    func testARetestKeepsThePreShapeAndNeverWritesARefusedLayoutAgain() throws {
+        let windows = seed([1, 2])
+        let arrival = makeWindow(id: 3)
+        io.frames[3] = CGRect(x: 200, y: 200, width: 600, height: 500)
+        io.floors[2] = CGSize(width: 0, height: 600)
+        io.floors[3] = CGSize(width: 0, height: 450)
+
+        let result = engine.revalidateAdmission(windows + [arrival], incoming: [3], onWorkspace: 1, screen: screen)
+
+        XCTAssertFalse(result.published)
+        // each pass writes the size twice, around the position
+        XCTAssertEqual(io.sizesWritten(3), [
+            CGSize(width: 788, height: 488), CGSize(width: 788, height: 488),   // candidate
+            CGSize(width: 788, height: 376), CGSize(width: 788, height: 376),   // adjusted
+            CGSize(width: 600, height: 500), CGSize(width: 600, height: 500)    // rollback
+        ])
+        XCTAssertEqual(result.failure, .outsideUsableFrame(3))
+    }
+
+    private func assertStackedAtFullWidth(file: StaticString = #filePath, line: UInt = #line) throws {
+        let root = try XCTUnwrap(tree()?.root, file: file, line: line)
+        XCTAssertEqual(root.splitOverride, .vertical, file: file, line: line)
+        XCTAssertTrue(root.splitOverrideIsAutomatic, file: file, line: line)
+        let inner = rect.insetBy(dx: engine.outerPadding, dy: engine.outerPadding)
+        for id in [CGWindowID(1), 2] {
+            XCTAssertEqual(io.frames[id]?.width ?? 0, inner.width, accuracy: 1, "\(id)", file: file, line: line)
+            XCTAssertTrue(io.sizesWritten(id).allSatisfy { $0.width >= 780 },
+                          "\(id) was never written side by side", file: file, line: line)
+        }
+    }
 }
 
 private final class GateTestScreen: SyntheticScreen {
-    override var frame: NSRect { NSRect(x: 0, y: 0, width: 1600, height: 1000) }
+    /// a test may narrow it, as a resolution change does under the same key
+    var width: CGFloat = 1600
+    override var frame: NSRect { NSRect(x: 0, y: 0, width: width, height: 1000) }
     override var visibleFrame: NSRect { frame }
 }
 

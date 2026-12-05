@@ -915,6 +915,14 @@ commit body. L1b's result decides P8: cause confirmed, or "no repro", which mean
   `docs/architecture.md` "Hot path": the gate's new step and its cost.
 - **Exit:** suite green. No `admission topology recovery` lines remain in code, or the docs say
   why one stays.
+- **Scope as built.** Swap, forced insert, the sole-window transfer, the maximize fill, and every
+  pass inside `keepingPreShape` (single move, batch move, the retest) keep HEAD's pre-shape until
+  P3b. The re-ask never runs under the revalidation bypass and never writes a layout already
+  written in the same attempt. An automatic verdict that would drop an incumbent keeps the
+  pre-shape and logs `— no drop channel yet, kept as before` until P6. Seeded floors no longer
+  choose axes at startup, so a portrait startup can take a re-ask plus a rollback (up to four
+  batches where topology recovery needed two). Saved boundaries are cleared only when the
+  incumbents' shape changed.
 
 ### P5: publish points
 
@@ -997,6 +1005,14 @@ commit body. L1b's result decides P8: cause confirmed, or "no repro", which mean
   refuse on a failed insert or `.cannotFit`, label structural refusals, and read the incoming floor
   without the bypass. Swap judges both sides before the glide and before any write. The move outlook
   judges the tree the pass builds (the focused tile's split target, #79).
+- **The P4 move scope.** P4 runs `moveToWorkspace`, `moveWindows` and `revalidateAdmission` inside
+  `TilingEngine.keepingPreShape`, so they keep HEAD's pre-shape. The scope is wider than the move's
+  own pass: a follow switch onto a hidden target reveals the destination's incumbents unjudged, and
+  a reveal that carries a parked mover pre-shapes the whole workspace. A hidden side-by-side tree
+  that only fits stacked, revealed by a move with follow, still writes side by side. That is the
+  bug's shape. P3b narrows the scope to the mover's own pass (or the destination key), judges the
+  follow reveal, and removes the scope when the two tiers are in. It also flips
+  `testAMovePassWritesTheSameFramesAsBeforeTheGate`, which records HEAD behavior.
 - **Start from** the first P3 diff, kept at `~/Scratch/hyprmac-layout-fit/p3-full/`.
 - **Tests:** the visible retest that refuses (rollback, shake, no overlap); the parked-tenant case (no
   tenant written on screen); a refused rollback reaching the no-fit outcome; an accepted retest

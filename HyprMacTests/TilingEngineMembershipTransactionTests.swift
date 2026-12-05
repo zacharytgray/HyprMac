@@ -57,6 +57,75 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
         XCTAssertEqual(engine.releaseHeldWindows(readable: [951, 952, 953]), [])
     }
 
+    /// floors learned since the last pass rule out 951 beside the pair, so
+    /// the gate stacks the root. 953 did not answer: it keeps its leaf
+    /// through the reshape and nothing goes out to it
+    func testAHeldMemberKeepsItsLeafThroughAReshape() throws {
+        let screen = MembershipTestScreen()
+        let trace = MembershipTrace()
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [screen] }),
+                                  frameSizingIOFactory: { _, generation in trace.io(generation) })
+        let windows = [makeWindow(id: 951), makeWindow(id: 952), makeWindow(id: 953)]
+        let rect = engine.displayManager.cgRect(for: screen)
+        for w in windows { trace.frames[w.windowID] = rect.insetBy(dx: 100, dy: 100) }
+        XCTAssertTrue(engine.tileWindows(windows, onWorkspace: 1, screen: screen).published)
+        XCTAssertNotEqual(engine.existingTree(forWorkspace: 1, screen: screen)?.root.splitOverride, .vertical,
+                          "precondition: side by side")
+        for w in windows.prefix(2) {
+            w.observedMinSize = CGSize(width: 1000, height: 0)
+            w.minSizeProvenance = .observed
+            trace.minSize[w.windowID] = CGSize(width: 1000, height: 0)
+        }
+        engine.primeMinimumSizes(Array(windows.prefix(2)))
+        // off their slots, so the pass writes instead of taking the layout
+        // as it stands
+        for id in [CGWindowID(951), 952] { trace.frames[id] = rect.insetBy(dx: 100, dy: 100) }
+        trace.written = []
+        trace.requested = [:]
+
+        engine.heldWindowIDsSource = { [953] }
+        let result = engine.tileWindows(Array(windows.prefix(2)), onWorkspace: 1, screen: screen)
+
+        XCTAssertTrue(result.published)
+        let tree = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: screen))
+        XCTAssertEqual(Set(tree.allWindows.map(\.windowID)), [951, 952, 953], "953 keeps its leaf")
+        XCTAssertEqual(tree.root.splitOverride, .vertical, "the root stacked")
+        XCTAssertTrue(tree.root.splitOverrideIsAutomatic)
+        XCTAssertEqual(trace.written, [951, 952], "nothing goes out to the app that did not answer")
+        for id in [CGWindowID(951), 952] {
+            XCTAssertGreaterThanOrEqual(trace.requested[id]?.width ?? 0, 1000, "\(id) asked for no less than its floor")
+        }
+    }
+
+    /// three newcomers into an empty key, none of whose floors is known.
+    /// side by side refuses and teaches them, and the re-ask stacks the
+    /// whole tree: the same recovery the old empty-key gate gave
+    func testAdmissionIntoAnEmptyKeyStillRecoversItsTopology() throws {
+        let screen = MembershipTestScreen()
+        let trace = MembershipTrace()
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [screen] }),
+                                  frameSizingIOFactory: { _, generation in trace.io(generation) })
+        let windows = [makeWindow(id: 961), makeWindow(id: 962), makeWindow(id: 963)]
+        let rect = engine.displayManager.cgRect(for: screen)
+        let floor = (rect.width * 0.6).rounded()
+        for w in windows {
+            trace.frames[w.windowID] = rect.insetBy(dx: 100, dy: 100)
+            trace.minSize[w.windowID] = CGSize(width: floor, height: 0)
+        }
+
+        let result = engine.tileWindows(windows, onWorkspace: 1, screen: screen)
+
+        XCTAssertTrue(result.published, "\(String(describing: result.failure))")
+        let tree = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: screen))
+        XCTAssertEqual(Set(tree.allWindows.map(\.windowID)), [961, 962, 963])
+        let frames = windows.compactMap { trace.frames[$0.windowID] }.sorted { $0.minY < $1.minY }
+        XCTAssertEqual(frames.count, 3)
+        for frame in frames { XCTAssertGreaterThanOrEqual(frame.width, floor) }
+        for (upper, lower) in zip(frames, frames.dropFirst()) {
+            XCTAssertLessThanOrEqual(upper.maxY, lower.minY, "stacked, not overlapping")
+        }
+    }
+
     /// a switch asks which members of the workspace it showed are held,
     /// to retry their apps. another workspace's holds are not its
     func testHeldMembersAreReportedPerWorkspaceUntilReleased() {
@@ -931,8 +1000,12 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
 
         let result = engine.tileWindows(windows, onWorkspace: 1, screen: screen)
 
-        XCTAssertFalse(result.published)
-        XCTAssertLessThanOrEqual(writes, 12, "two windows: candidate and restoration only")
+        // the adjusted pass is still skipped. the layout fit re-ask stacks
+        // the pair with the floor the candidate taught, and that lands
+        XCTAssertTrue(result.published, "failure=\(String(describing: result.failure))")
+        XCTAssertLessThanOrEqual(writes, 12, "two windows: the candidate and the re-ask, no adjusted pass")
+        XCTAssertGreaterThanOrEqual(trace.frames[822]?.width ?? 0, rect.width * 0.95)
+        XCTAssertEqual(engine.existingTree(forWorkspace: 1, screen: screen)?.root.splitOverride, .vertical)
     }
 
     func testReturnedIncumbentGetsItsSlotBeforeALowerIDNewcomer() {
@@ -1399,7 +1472,12 @@ final class TilingEngineMembershipTransactionTests: XCTestCase {
                       "failure=\(String(describing: retry.failure)) minima=\(engine.knownMinimumSizes) requested=\(trace.requested) frames=\(trace.frames)")
         XCTAssertEqual(retry.publishedIDs, Set(windows.map(\.windowID)))
         XCTAssertTrue(retry.refusedIDs.isEmpty)
-        XCTAssertLessThanOrEqual(retryWrites, 24, "one candidate and one recovered topology")
+        // the candidate, the layout fit re-ask, its rollback, and the
+        // retry's learned-fit pass. the re-ask chooses axes on observed
+        // floors only, so the seeded 420 of the window that fit its first
+        // slot does not steer them; that window refuses the re-ask's slot,
+        // and the next pass knows its floor
+        XCTAssertLessThanOrEqual(retryWrites, 48, "four batches of four windows, three setters each")
         XCTAssertEqual(Set(engine.windowIDs(inTreeForWorkspace: 1, screen: screen)),
                        Set(windows.map(\.windowID)))
         XCTAssertTrue(windows.allSatisfy { trace.requested[$0.windowID]?.width == 1064 })

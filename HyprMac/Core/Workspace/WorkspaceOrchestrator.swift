@@ -946,6 +946,12 @@ final class WorkspaceOrchestrator {
     /// hides the source (same monitor) or retiles it (other monitor) in its
     /// one pass, and focuses the moved window. A refused move never switches.
     func moveToWorkspace(_ number: Int, follow: Bool = false) {
+        // every pass a move runs keeps today's layout rules until the move
+        // gets its own fit gate
+        tilingEngine.keepingPreShape { performMoveToWorkspace(number, follow: follow) }
+    }
+
+    private func performMoveToWorkspace(_ number: Int, follow: Bool) {
         // a hand-edited keybind can name any number. 0 is the scratchpad's
         // internal id and nothing past 10 exists, so neither is a destination.
         guard Constants.workspaceRange.contains(number) else {
@@ -1379,6 +1385,11 @@ final class WorkspaceOrchestrator {
     /// per-window focus, warp, beep, or flash.
     @discardableResult
     func moveWindows(_ moves: [(window: HyprWindow, workspace: Int)]) -> BatchMoveResult {
+        // same as a single move: today's layout rules for every pass
+        tilingEngine.keepingPreShape { performMoveWindows(moves) }
+    }
+
+    private func performMoveWindows(_ moves: [(window: HyprWindow, workspace: Int)]) -> BatchMoveResult {
         var result = BatchMoveResult()
         guard !moves.isEmpty else { return result }
         suppressions.suppress(.workspaceTransition, for: SuppressionDelay.transition)

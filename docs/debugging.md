@@ -552,7 +552,7 @@ the request gets one attempt with them set aside. Look for what follows:
 - `adjusted layout skipped: wid=<id> floor=<w>x<h> slot=<w>x<h> — a known
   minimum rules it out` — the adjusted layout would put `wid` in `slot`,
   below a floor an earlier pass already learned, even after one more
-  adjustment. It comes just before the line above or the topology recovery.
+  adjustment. It comes just before the line above or the layout fit re-ask.
 - An incompatible returning incumbent produces `noFittingSlot(id)` and keeps
   the whole key unverified without writing. It is excluded from recovery
   fallback IDs.
@@ -583,14 +583,25 @@ Window ids only; no titles.
 
 ### The `layout fit:` lines
 
-Toggle split and the keyboard resize judge their tree with `LayoutFit`
-before any write. They log under `category: tiling`:
+Toggle split, the keyboard resize and every background pass judge their
+tree with `LayoutFit` before any write. They log under `category: tiling`:
 
 ```
-layout fit: ws=<n> key=sid<screenID> source=<toggleSplit|resize> verdict=fits ratios=<kept|moved> took=<µs>µs
-layout fit: ws=<n> key=sid<screenID> source=<toggleSplit|resize> verdict=reshaped(<flippedAxes|droppedUserPins|rebuilt>) floors=[<id>:<w>x<h>/<observed|appHint>, …]
-layout fit: ws=<n> key=sid<screenID> source=<toggleSplit|resize> verdict=refused conflict=<id> floor=<w>x<h> slot=<w>x<h>
+layout fit: ws=<n> key=sid<screenID> source=<source> verdict=fits ratios=<kept|moved> took=<µs>µs
+layout fit: ws=<n> key=sid<screenID> source=<source> verdict=reshaped(<flippedAxes|droppedUserPins|rebuilt>) floors=[<id>:<w>x<h>/<observed|appHint>, …]
+layout fit: ws=<n> key=sid<screenID> source=<source> verdict=refused conflict=<id> floor=<w>x<h> slot=<w>x<h>
 ```
+
+`source` is `toggleSplit` or `resize` for a key. For a background pass it
+is `tile` (reveal, switch, Retile All, admission and its retry, drift,
+gap and rect changes), `restore`, `scratchpad`, `maximizeEnd`, `removal`
+or `reask`. A background pass can also log
+`verdict=cannotFit drop=[<id>, …] kept=[<id>, …]`. When it would drop an incumbent, the line ends
+`— no drop channel yet, kept as before`: the pass writes the old
+pre-shaped layout instead. A drop of newcomers only has no suffix on the
+first pass. On the re-ask it ends `— re-ask only, rolled back`: the
+refused pass already wrote them, so nothing is dropped and the rollback
+runs.
 
 The `fits` line is `.debug`, so it shows only in the file log or a live
 stream. The other two are `.notice`. `ratios=moved` means the judge kept
@@ -617,10 +628,10 @@ press shrinks, over its slot on the pressed axis, at the requested ratio.
 When no floor holds it, as when the ratio clamp left the press under a
 point, `conflict` is the focused window.
 
-Only these two keys log `layout fit:` lines in this phase. Swap, move,
-float→tile, restores and background passes keep their own lines and do
-not go through the judge yet. A maximized member is judged at its tile
-slot, not the full frame.
+Swap, a forced insert (float→tile), the sole-window transfer, moves,
+batch moves and revalidation retests keep their own lines and do not go
+through the judge yet. A maximized member
+is judged at its tile slot, not the full frame.
 
 ### Declared size limits from WindowServer
 
@@ -688,7 +699,7 @@ window logs `positionFirst=false`. Nothing reads the line: the floor is
 recorded as before.
 
 `before` is the frame the candidate pass started from, so the line only
-comes from a candidate pass. The adjusted pass and topology recovery have
+comes from a candidate pass. The adjusted pass and the layout fit re-ask have
 no such frame. Neither does the timeout retry: it logs `phase=candidate`
 but is not handed the frames it started from, so the line stays silent
 there.
@@ -2659,14 +2670,30 @@ Pull with:
 `grep -rn 'hyprLog(.notice\|hyprLog(.warning\|hyprLog(.error\|hyprLog(.fault' HyprMac/`
 gives an index of diagnostic-tier sites. It misses a level chosen at run time.
 
-## Admission topology recovery
+## Layout fit re-ask
 
-Smart insertion tries the alternate axis when the preferred aspect-ratio split
-cannot satisfy both windows. If an automatic retry starts from an empty live key
-and its first write learns constraints that ratio adjustment cannot resolve, it
-gets one private topology rebuild using that evidence: `admission topology
-recovery: ids=…`, then `admission topology recovery accepted` if the rebuilt
-layout passes normal verified readback. Otherwise the usual rollback runs.
-Ordinary retiles, explicit insertion, drag, incumbent trees, saved split
-directions, hidden windows, disabled windows and scratchpad layouts do not use
-this rebuild.
+The re-ask replaces the old admission topology recovery. A background pass
+whose candidate was refused, and whose adjusted pass cannot resolve or is
+refused too, asks `LayoutFit` again about the tree it judged first. By
+then the refusals have taught their floors. The re-ask logs one
+`layout fit:` line with `source=reask`. When its verdict fits or reshapes,
+one later pass writes it, inside the same pass budget, and a notice
+follows:
+
+```
+layout fit re-ask accepted: ws=<n> key=sid<screenID>
+```
+
+No notice means the later pass was refused and the rollback ran. A
+`.debug` line says when the re-ask would only repeat the candidate or the
+adjusted layout:
+
+```
+layout fit re-ask: ws=<n> key=sid<screenID> — a layout already written, nothing new to write
+```
+
+A `cannotFit` or `refused` re-ask writes nothing, and the rollback runs as
+before. The re-ask runs for any background tree, not only an admission
+into an empty key. It never runs for toggle split, resize, swap, a forced
+insert, the sole-window transfer, a move, a batch move, or a revalidation
+retest (`minima revalidation attempt:`).
