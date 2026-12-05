@@ -320,7 +320,9 @@ size-first window staged on the screen it leaves logs
 carries a window back across screens logs `write order: ... phase=restoration`
 and writes it the same way. A min-size refusal read from a
 position-first window stays that window's: its `min-size record:` line ends in
-`shared=false` and the app hint does not move. An open or save panel's
+`shared=false` and the app hint does not move. If its readback is the size it
+had before the write, it also logs `floor from an unchanged size:` (see
+"Declared size limits from WindowServer"). An open or save panel's
 refusal stays the panel's the same way, and its line ends
 `shared=false filePanel=true`. So does a window that declares one fixed size
 (min equal to max), `shared=false fixedSize=true`.
@@ -623,6 +625,46 @@ comes when an accepted layout leaves a window more than 1 pt below its declared 
 once per window and declared value. That is the direction that would make
 the declared value refuse slots the app takes: Fantastical declared 838 pt
 wide and took 541.
+
+Next to `declared vs enforced`, one more `[notice] [tiling]` line flags a
+floor that may be false:
+
+```
+floor from an unchanged size: wid=<id> bundle=<id> phase=<phase> positionFirst=<bool> axis=<width|height|width+height> target=<w>x<h> read=<w>x<h> before=<w>x<h> floor=<w>x<h> server=<w>x<h|none> — the readback is the size it had before the write
+```
+
+It comes when a refusal records an observed minimum and, on a refused axis,
+the readback is within 1 pt of the window's size before the write. That
+floor may be the old size and not the app's. The app may have refused the
+size, never taken it, or put the old size back. `floor` is the minimum
+stored after the record. It can be larger than `read` on an axis, since
+the stored floor keeps the larger of the old floor and the readback.
+
+The line is evidence to weigh, not proof of a false floor. It also comes on
+a true floor: a size-first window already at its real minimum, given a
+smaller slot, reads back its old size because it cannot go smaller. Such a
+window logs `positionFirst=false`. Nothing reads the line: the floor is
+recorded as before.
+
+`before` is the frame the candidate pass started from, so the line only
+comes from a candidate pass. The adjusted pass and topology recovery have
+no such frame. Neither does the timeout retry: it logs `phase=candidate`
+but is not handed the frames it started from, so the line stays silent
+there.
+
+`server` is the window list's size (`WindowStacking.bounds`). It is read
+after the pass has finished polling, not with the readback. If it shows
+the target while `read` shows the old size, either the AX read was stale or
+the app applied the size late. If it shows the old size, the window still
+had it at that moment. Pair it with `HyprMacFrameWriteTrace` to tell these
+apart.
+
+To tell a size the app never took from one it took and undid, turn on
+`HyprMacFrameWriteTrace` (see "Frame write tracing"). Its `frame write
+trace:` line for the same window shows the frame after each setter.
+`size→` already at the old size means the app never took it. `size→` and
+`size2→` on target with the old size in `read` means it took the size and
+undid it. The trace only covers the window the failure names.
 
 Sizes include the title bar. No limit reads as 0x0 or 1x1 for min and
 100000 or `inf` for max. A window that cannot resize reads all zeros.

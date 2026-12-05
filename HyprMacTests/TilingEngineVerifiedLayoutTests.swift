@@ -40,6 +40,54 @@ final class TilingEngineVerifiedLayoutTests: XCTestCase {
         XCTAssertEqual(writes, ["position", "size", "size"])
     }
 
+    // MacBook 15:28:06: Todoist revealed from the corner onto the portrait
+    // took the move, kept its 1064 width and taught a 1064 floor. this pins
+    // today's behavior so a later fix changes it on purpose
+    func testParkedRevealThatKeepsItsOldWidthStillRecordsAnObservedFloor() {
+        let todoist = makeWindow(id: 35441)
+        let messages = makeWindow(id: 58541)
+        let tree = BSPTree()
+        XCTAssertTrue(tree.insert(todoist, maxDepth: 2))
+        XCTAssertTrue(tree.insert(messages, maxDepth: 2))
+        let usable = CGRect(x: -1080, y: 845, width: 1080, height: 949)
+        let originals: [CGWindowID: CGRect] = [
+            35441: CGRect(x: 3439, y: 1341, width: 1064, height: 933),
+            58541: CGRect(x: 3439, y: 1341, width: 1064, height: 933),
+        ]
+        let targets = Dictionary(uniqueKeysWithValues: tree.layout(
+            in: usable, gap: TilingConfig.defaultGap,
+            padding: TilingConfig.defaultOuterPadding).map { ($0.0.windowID, $0.1) })
+        XCTAssertEqual(targets[35441], CGRect(x: -1072, y: 853, width: 528, height: 933))
+        var frames = originals
+        var moved = Set<CGWindowID>()
+        var now: TimeInterval = 0
+        // every original is on no screen, so both windows move first
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [] }),
+                                  frameSizingIOFactory: { _, generation in
+            FrameSizingIO(
+                setMessagingTimeout: { _, _ in .success },
+                writeSize: { id, size, _ in
+                    // todoist ignores a size once it has moved
+                    if !(id == 35441 && moved.contains(id)) { frames[id]?.size = size }
+                    return .success
+                },
+                writePosition: { id, position, _ in
+                    frames[id]?.origin = position; moved.insert(id); return .success
+                },
+                readPosition: { id, _ in (.success, frames[id]?.origin) },
+                readSize: { id, _ in (.success, frames[id]?.size) },
+                now: { now }, sleep: { now += $0 },
+                currentGeneration: generation)
+        })
+
+        _ = engine.applyVerifiedLayout(tree, in: usable, generation: engine.beginLayoutGeneration(),
+                                       originalFrames: originals)
+
+        let entry = engine.knownMinimumSizes[35441]
+        XCTAssertEqual(entry?.provenance, .observed)
+        XCTAssertEqual(entry?.size.width, 1064)
+    }
+
     func testTimeoutShapedReadFailureRecoversExactLayoutAfterVerifiedRollback() {
         let fixture = timeoutRecoveryFixture(mode: .readTimeout)
 

@@ -2563,6 +2563,7 @@ class TilingEngine {
                                        sharedWithApp: !obs.positionFirst) {
                 observedMinimumGeneration[obs.window.windowID] = generation
                 logDeclaredVersusEnforced(obs)
+                logFloorFromUnchangedSize(obs, phase: result.progress.phase)
             }
         }
         for fixed in result.fixedSizes {
@@ -2592,6 +2593,29 @@ class TilingEngine {
                 + " bundle=\(obs.window.bundleID ?? "none")"
                 + " declared=\(declared.map { DeclaredSizeLimits.text($0.min) } ?? "none")"
                 + " enforced=\(Self.sizeText(obs.actual)) verdict=\(verdict.rawValue)")
+    }
+
+    // measurement only: a floor whose readback is the size the window had
+    // before the write. the app may have refused, never taken the size, or
+    // be at its real floor. floor= is what was stored. server= is the window
+    // list's size, read after the poll, so a late size looks like a stale read
+    private func logFloorFromUnchangedSize(_ obs: FrameReadbackPoller.Observation,
+                                           phase: FrameSizingPhase) {
+        guard let before = obs.preWriteSize else { return }
+        let kept = FrameReadbackPoller.keptPreWriteAxes(before: before, actual: obs.actual,
+                                                        widthConflict: obs.widthConflict,
+                                                        heightConflict: obs.heightConflict)
+        guard kept.width || kept.height else { return }
+        let server = WindowStacking.bounds(of: obs.window.windowID)
+        hyprLog(.notice, .tiling, "floor from an unchanged size: wid=\(obs.window.windowID)"
+                + " bundle=\(obs.window.bundleID ?? "none") phase=\(phase.rawValue)"
+                + " positionFirst=\(obs.positionFirst)"
+                + " axis=\(FrameReadbackPoller.axis(width: kept.width, height: kept.height))"
+                + " target=\(Self.sizeText(obs.target)) read=\(Self.sizeText(obs.actual))"
+                + " before=\(Self.sizeText(before))"
+                + " floor=\(minSizes.entry(for: obs.window.windowID).map { Self.sizeText($0.size) } ?? "none")"
+                + " server=\(server.map { Self.sizeText($0.size) } ?? "none")"
+                + " — the readback is the size it had before the write")
     }
 
     // a declared floor the app took less than is the one that would refuse
