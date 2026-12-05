@@ -834,9 +834,9 @@ toggle.
 One function decides what an `AXError` means:
 `AXFault.classify(error, kind)` in `Core/Discovery/AXFault.swift`. The kind is
 the call that answered: `read`, `write`, `action` or `subscribe`. Every rule
-that asks "is this handle dead", "did the app answer", "is the attribute
-there" or "did the window refuse the write" goes through it. Each caller keeps
-its own outcome type.
+that tells stale, busy, denied, unsupported or refused apart goes through it.
+Each caller keeps its own outcome type. A plain check that asks only whether
+the call succeeded may stay raw (`== .success`).
 
 | `AXError` | Code | read | write | action | subscribe |
 |---|---|---|---|---|---|
@@ -875,7 +875,10 @@ Three rules key on one exact code and stay raw where they are:
 Some codes are made up by HyprMac, not answered by an app. A pass's IO answers
 -25202 for an id missing from its map (`FrameSizingIO`, `ProbeFrame`). A swap
 names a window that did not answer with -25204. A failed `AXValueCreate` gives
--25201. These still go through the same rules today.
+-25201. A refused write that the window server judges off target fails as
+-25205 (`FrameSizingTransaction`). A drop whose target did not finish its
+writes fails as -25200 (`TiledDragTransaction`), as does a frame value of the
+wrong type (`AXFrameWriteBatch`). These still go through the same rules today.
 
 ## Workspaces
 
