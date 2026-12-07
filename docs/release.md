@@ -200,7 +200,10 @@ interval out. A beta adds `--channel beta` instead.
 pipeline verifies the short version, build number, stable download URL, and
 EdDSA signature, and fails if the appcast lists any `.delta` file. It then
 checks that the new item sits on the right channel with the right rollout, and
-that every item of the other channel survived. A stable release also updates
+that every item of the other channel survived. One exception: a stable release
+may drop beta builds below its own build number, except the newest beta. Beta
+users see stable items too, so the new stable replaces them. The pipeline
+prints the dropped builds. A stable release also updates
 the in-repository Homebrew cask with the DMG SHA-256 and verifies the new
 version, hash, and `v#{version}/HyprMac.dmg` URL.
 

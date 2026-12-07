@@ -339,6 +339,13 @@ if got_channel != channel or got_interval != want_interval:
     sys.exit(f"ERROR: build {build} is on {got_channel} with rollout {got_interval}; wanted {channel} with {want_interval}")
 other = "stable" if channel == "beta" else "beta"
 lost = sorted(b for b, (c, _) in old.items() if c == other and b not in new)
+# a stable may drop betas older than itself, but never the newest beta
+if channel == "stable" and lost:
+    newest_beta = max((b for b, (c, _) in old.items() if c == "beta"), key=int)
+    superseded = [b for b in lost if int(b) < int(build) and b != newest_beta]
+    lost = [b for b in lost if b not in superseded]
+    if superseded:
+        print(f"       dropped superseded beta builds {', '.join(superseded)}")
 if lost:
     sys.exit(f"ERROR: the new appcast dropped {other} builds {', '.join(lost)}")
 print(f"       appcast: {sum(c == 'stable' for c, _ in new.values())} stable and {sum(c == 'beta' for c, _ in new.values())} beta items")

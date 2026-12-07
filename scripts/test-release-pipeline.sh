@@ -181,6 +181,17 @@ check_feed fail 290299 stable 0 # a stable lost its rollout
 check_feed pass 290299 stable 1 # unless it is a hotfix
 feed after.xml 290299::43200 290199::43200
 check_feed fail 290299 stable 0 # a stable dropped a beta item
+feed before.xml 300005:beta: 300004:beta: 300003:beta: 290199::43200 117:: 116::
+feed after.xml 300099::43200 300005:beta: 290199::43200 117::
+check_feed pass 300099 stable 0 # a stable may drop betas older than itself
+feed after.xml 300099::43200 290199::43200 117::
+check_feed fail 300099 stable 0 # but not the newest beta
+feed before.xml 300105:beta: 300100:beta: 290199::43200
+feed after.xml 300099::43200 300105:beta: 290199::43200
+check_feed fail 300099 stable 0 # or a beta at or above its own build
+feed before.xml 300001:beta: 290199::43200 117::
+feed after.xml 300002:beta: 290199::43200
+check_feed fail 300002 beta 0   # a beta still may not drop a stable item
 
 # a beta checks main, next and the tap before it builds or pushes anything
 preflight_line=$(grep -nxF '    beta_preflight origin/main origin/next "$SOURCE_COMMIT" "$TAP_URL" || exit 1' "$SCRIPT" | cut -d: -f1)
