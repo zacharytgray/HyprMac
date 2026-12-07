@@ -21,6 +21,9 @@ struct FrameReadbackPoller {
         /// the crossing's, so it stays this window's and never becomes the
         /// app's hint (issue #43)
         var positionFirst = false
+        /// the size the window stood at before the pass wrote it, when the
+        /// caller handed the originals over. diagnostic only
+        var preWriteSize: CGSize?
     }
 
     /// One window's evidence that it keeps its own size on an axis: it moved
@@ -369,7 +372,8 @@ struct FrameReadbackPoller {
                                                         heightConflict: learnHeight,
                                                         positionFirst: configuration
                                                             .positionSettleWindowIDs
-                                                            .contains(window.windowID)))
+                                                            .contains(window.windowID),
+                                                        preWriteSize: originalFrames[window.windowID]?.size))
                     }
                 }
                 hyprLog(.debug, .tiling, "min evidence: wid=\(window.windowID) "
@@ -432,6 +436,17 @@ struct FrameReadbackPoller {
         if kept(original.height, target.height, actual.height),
            abs(actual.width - target.width) <= tolerance { return .height }
         return nil
+    }
+
+    /// The refused axes whose readback is, within a point, the size the
+    /// window had before the write: the same rule `fixedAxis` uses. A floor
+    /// taught on such an axis may be the old size and not the app's.
+    /// Diagnostic only.
+    static func keptPreWriteAxes(before: CGSize?, actual: CGSize, widthConflict: Bool,
+                                 heightConflict: Bool) -> (width: Bool, height: Bool) {
+        guard let before else { return (false, false) }
+        return (widthConflict && abs(actual.width - before.width) <= 1,
+                heightConflict && abs(actual.height - before.height) <= 1)
     }
 
     static func fixedAxis(original: CGSize, target: CGSize, actual: CGSize,

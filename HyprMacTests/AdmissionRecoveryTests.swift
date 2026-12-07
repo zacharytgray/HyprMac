@@ -79,6 +79,21 @@ final class AdmissionRecoveryTests: XCTestCase {
         XCTAssertEqual(harness.attempts.map(\.newcomers), [[26]])
     }
 
+    /// an accepted pass turned away 26 by smart insert and 27 by the fit
+    /// check. only 27 names a cause; 26 floats with none, as next
+    func testOnlyANewcomerTheFitCheckTurnedAwayFloatsWithNoFittingSlot() throws {
+        harness.add(27)
+        var result = failedAdmission([], published: [11], failure: nil, restored: [], refused: [26, 27])
+        result.fitRefusedIDs = [27]
+        recovery.note(result)
+        harness.fire()
+
+        let reasons = Dictionary(uniqueKeysWithValues: harness.floated.map { ($0.id, $0.reason) })
+        let smartInsert = try XCTUnwrap(reasons[26]), fit = try XCTUnwrap(reasons[27])
+        XCTAssertTrue(smartInsert.contains("first=none"), smartInsert)
+        XCTAssertTrue(fit.contains("first=noFittingSlot(27)"), fit)
+    }
+
     func testPreflightRefusalFloatsWithoutAnotherSizingAttempt() throws {
         recovery.note(failedAdmission([], published: [11], failure: nil, restored: [], refused: [26]))
         harness.fire()
@@ -781,6 +796,152 @@ final class AdmissionRecoveryTests: XCTestCase {
         XCTAssertEqual(harness.attempts.count, 1)
         XCTAssertEqual(harness.floated.map(\.id), [26])
         XCTAssertTrue(recovery.pendingWindowIDs.isEmpty)
+    }
+
+    // MARK: - an incumbent dropped for fit
+
+    /// a retile that left incumbent 26 out because nothing fit
+    private func droppedAdmission(_ ids: Set<CGWindowID> = [26]) -> TilingEngine.AdmissionResult {
+        var result = TilingEngine.AdmissionResult(workspace: 2, screen: screen, generation: 7,
+                                                  insertedIDs: [], publishedIDs: [11],
+                                                  failure: nil, restoredIDs: [], refusedIDs: [])
+        result.droppedIDs = ids
+        return result
+    }
+
+    func testADroppedIncumbentFloatsInPlaceAtTheNextTurn() {
+        recovery.note(droppedAdmission())
+        XCTAssertEqual(recovery.pendingWindowIDs, [26])
+        XCTAssertTrue(harness.floated.isEmpty, "nothing floats before the turn")
+
+        harness.fire()
+
+        XCTAssertEqual(harness.floated.map(\.id), [26])
+        XCTAssertTrue(harness.attempts.isEmpty, "no retry: the judge already said no")
+        XCTAssertTrue(recovery.pendingWindowIDs.isEmpty)
+        XCTAssertEqual(harness.retiles.map(\.workspace), [2], "the rest get one ordinary retile")
+    }
+
+    func testADroppedIncumbentGetsNoRulePrompt() {
+        recovery.note(droppedAdmission())
+        let lines = loggedLines { harness.fire() }
+
+        XCTAssertEqual(harness.floated.first?.reason, AdmissionRecovery.fitDropCause,
+                       "the reason the prompt wiring skips")
+        XCTAssertTrue(lines.contains { $0.contains("floated 26 in place") && $0.contains("cause=fitDrop") },
+                      "the fallback line names the cause: \(lines)")
+    }
+
+    func testADroppedIncumbentOnAHiddenWorkspaceWaitsForTheReveal() {
+        harness.visibleWorkspaces = []
+        recovery.noteDropped([.init(workspace: 2, screen: screen, generation: 7, ids: [26])])
+        harness.fire()
+
+        XCTAssertEqual(recovery.phase(of: 26), .awaitingEvidence, "parked: it floats where the user can see it")
+        XCTAssertTrue(harness.floated.isEmpty)
+
+        harness.visibleWorkspaces = [2]
+        recovery.noteEvidence(for: 26)
+
+        XCTAssertEqual(harness.floated.map(\.id), [26])
+        XCTAssertTrue(harness.attempts.isEmpty)
+    }
+
+    func testADroppedIncumbentNeverShakes() {
+        recovery.note(droppedAdmission([26, 27]))
+        harness.fire()
+
+        XCTAssertEqual(Set(harness.floated.map(\.id)), [26, 27])
+        XCTAssertTrue(Set(harness.calls).isSubset(of: ["floatInPlace", "clearUnverified", "retileAfterFallback"]),
+                      "only the float and the retile, no attempt: \(harness.calls)")
+    }
+
+    /// a drop noted while a timeout's backoff is armed leaves that timer
+    /// alone: it still runs the retry when it is due
+    func testADropLeavesATimeoutBackoffArmed() {
+        harness.failure = .deadlineExceeded
+        recovery.note(failedAdmission([26], failure: .deadlineExceeded))
+        harness.fire()
+        XCTAssertEqual(harness.attempts.count, 1)
+        let backoff = harness.scheduled.count - 1
+        XCTAssertEqual(harness.scheduled[backoff].delay, 0.5)
+
+        recovery.noteDropped([.init(workspace: 2, screen: screen, generation: 9, ids: [27])])
+        harness.scheduled[backoff].body()
+
+        XCTAssertEqual(harness.attempts.count, 2, "the backoff still fired")
+    }
+
+    /// a float whose window stands mostly off its screen moves onto it
+    /// first; one on screen floats where it stands
+    /// through `finish`: a dropped window parked off its screen is moved
+    /// onto it before it floats, and one on a hidden workspace is never
+    /// moved or floated
+    func testADropParkedOffScreenMovesBeforeItFloatsAndNeverWhileHidden() {
+        let usable = CGRect(x: 0, y: 0, width: 1000, height: 700)
+        var order: [String] = []
+        var placed: [(CGWindowID, CGRect)] = []
+        recovery.usableFrame = { _ in usable }
+        recovery.frameOf = { _ in CGRect(x: 999, y: 699, width: 480, height: 400) }
+        recovery.placeOnScreen = { window, frame, _ in
+            order.append("placeOnScreen")
+            placed.append((window.windowID, frame))
+        }
+        let float = recovery.floatInPlace
+        recovery.floatInPlace = { window, reason in
+            order.append("floatInPlace")
+            float(window, reason)
+        }
+
+        harness.visibleWorkspaces = []
+        recovery.noteDropped([.init(workspace: 2, screen: screen, generation: 7, ids: [26])])
+        harness.fire()
+        XCTAssertTrue(order.isEmpty, "hidden: not moved, not floated: \(order)")
+
+        harness.visibleWorkspaces = [2]
+        recovery.noteEvidence(for: 26)
+
+        XCTAssertEqual(order, ["placeOnScreen", "floatInPlace"])
+        XCTAssertEqual(placed.first?.0, 26)
+        XCTAssertEqual(placed.first?.1, CGRect(x: 260, y: 150, width: 480, height: 400))
+        XCTAssertEqual(harness.floated.map(\.reason), [AdmissionRecovery.fitDropCause])
+    }
+
+    /// only a window the fit check left out is moved before it floats. a
+    /// fixed size, a newcomer the retry gave up on and one smart insert
+    /// refused float where they stand, as next, even off their screen
+    func testOnlyAWindowTheFitCheckLeftOutIsMovedOnScreenBeforeItFloats() throws {
+        for path in ["fixedSize", "fallback", "smartInsert", "fitRefused"] {
+            try setUpWithError()
+            var placed: [CGWindowID] = []
+            recovery.usableFrame = { _ in CGRect(x: 0, y: 0, width: 1000, height: 700) }
+            recovery.frameOf = { _ in CGRect(x: 999, y: 699, width: 480, height: 400) }
+            recovery.placeOnScreen = { window, _, _ in placed.append(window.windowID) }
+            switch path {
+            case "fixedSize":
+                recovery.isResizable = { _ in false }
+                recovery.note(failedAdmission([26]))
+            case "fallback":
+                recovery.note(failedAdmission([26]))
+            default:
+                var result = failedAdmission([], failure: nil, restored: [], refused: [26])
+                if path == "fitRefused" { result.fitRefusedIDs = [26] }
+                recovery.note(result)
+            }
+            harness.fire()
+
+            XCTAssertEqual(harness.floated.map(\.id), [26], path)
+            XCTAssertEqual(placed, path == "fitRefused" ? [26] : [], path)
+        }
+    }
+
+    func testAFloatOffScreenIsCenteredFirst() {
+        let usable = CGRect(x: 0, y: 25, width: 1512, height: 957)
+        XCTAssertNil(AdmissionRecovery.visibleFrame(for: CGRect(x: 100, y: 100, width: 800, height: 600), on: usable))
+        XCTAssertEqual(AdmissionRecovery.visibleFrame(for: CGRect(x: 1511, y: 981, width: 800, height: 600), on: usable),
+                       CGRect(x: 356, y: 203.5, width: 800, height: 600))
+        XCTAssertEqual(AdmissionRecovery.visibleFrame(for: CGRect(x: 5000, y: 0, width: 2000, height: 600), on: usable),
+                       CGRect(x: 0, y: 203.5, width: 1512, height: 600), "clamped to the screen")
     }
 
     // MARK: - scratchpad

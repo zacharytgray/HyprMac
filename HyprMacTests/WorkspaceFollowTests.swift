@@ -56,11 +56,15 @@ private final class FollowRig {
     var frames: [CGWindowID: CGRect] = [:]
     // windows that take every write and never move, so their layout fails
     var ignoresWrites: Set<CGWindowID> = []
+    /// the smallest size a window takes, as an app keeps its minimum
+    var floors: [CGWindowID: CGSize] = [:]
     var windows: [CGWindowID: HyprWindow] = [:]
     var focused: HyprWindow?
     var warps: [CGPoint] = []
     var bordered: [CGWindowID] = []
     var announced: [String] = []
+    /// every size the engine wrote, in order
+    var sizeWrites: [(CGWindowID, CGSize)] = []
     private var clock: TimeInterval = 0
 
     init() {
@@ -112,7 +116,12 @@ private final class FollowRig {
         FrameSizingIO(
             setMessagingTimeout: { _, _ in .success },
             writeSize: { [unowned self] id, size, _ in
-                if !ignoresWrites.contains(id) { frames[id]?.size = size }
+                sizeWrites.append((id, size))
+                let floor = floors[id] ?? .zero
+                if !ignoresWrites.contains(id) {
+                    frames[id]?.size = CGSize(width: max(size.width, floor.width),
+                                              height: max(size.height, floor.height))
+                }
                 return .success
             },
             writePosition: { [unowned self] id, point, _ in
@@ -328,6 +337,39 @@ final class WorkspaceFollowTests: XCTestCase {
         let slot = try XCTUnwrap(rig.engine.intendedRect(
             for: mover.windowID, onWorkspace: destination, screen: rig.screens[1]))
         XCTAssertEqual(rig.warps, [center(slot)])
+    }
+
+    /// the hidden destination was laid out side by side before 21 and 22
+    /// learned floors that only fit stacked. the follow's reveal judges the
+    /// tenants before it writes: stacked, and never side by side
+    func testFollowOntoAHiddenSideBySideTreeThatOnlyFitsStackedStacksIt() throws {
+        let (mover, _, _) = seedSource()
+        let destination = rig.hidden(on: 1)
+        let tenants = [rig.add(21, to: destination), rig.add(22, to: destination)]
+        _ = rig.engine.seedTree(tenants, onWorkspace: destination, screen: rig.screens[1])
+        XCTAssertEqual(rig.engine.existingTree(forWorkspace: destination, screen: rig.screens[1])?
+            .root.splitOverride ?? .horizontal, .horizontal, "precondition: side by side")
+        // parked, as a hidden workspace's windows are
+        rig.frames[21] = CGRect(x: 4795, y: 1595, width: 1192, height: 1584)
+        rig.frames[22] = CGRect(x: 4796, y: 1596, width: 1192, height: 1584)
+        for (tenant, width) in zip(tenants, [CGFloat(1300), 1150]) {
+            tenant.observedMinSize = CGSize(width: width, height: 0)
+            tenant.minSizeProvenance = .observed
+        }
+        rig.engine.primeMinimumSizes(tenants)
+        rig.sizeWrites = []
+
+        rig.orchestrator.moveToWorkspace(destination, follow: true)
+
+        XCTAssertEqual(rig.visible(on: 1), destination)
+        XCTAssertEqual(rig.treeIDs(destination), [21, 22, mover.windowID])
+        XCTAssertEqual(rig.engine.existingTree(forWorkspace: destination, screen: rig.screens[1])?
+            .root.splitOverride, .vertical, "stacked")
+        for (id, floor) in [(CGWindowID(21), CGFloat(1300)), (22, 1150)] {
+            let widths = rig.sizeWrites.filter { $0.0 == id }.map(\.1.width)
+            XCTAssertFalse(widths.isEmpty, "\(id) was revealed")
+            XCTAssertTrue(widths.allSatisfy { $0 >= floor - 5 }, "\(id) was never written side by side: \(widths)")
+        }
     }
 
     func testFollowWhoseFirstLayoutFailsStillLandsTheCursorOnTheDestination() {

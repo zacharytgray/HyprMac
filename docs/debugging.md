@@ -320,7 +320,9 @@ size-first window staged on the screen it leaves logs
 carries a window back across screens logs `write order: ... phase=restoration`
 and writes it the same way. A min-size refusal read from a
 position-first window stays that window's: its `min-size record:` line ends in
-`shared=false` and the app hint does not move. An open or save panel's
+`shared=false` and the app hint does not move. If its readback is the size it
+had before the write, it also logs `floor from an unchanged size:` (see
+"Declared size limits from WindowServer"). An open or save panel's
 refusal stays the panel's the same way, and its line ends
 `shared=false filePanel=true`. So does a window that declares one fixed size
 (min equal to max), `shared=false fixedSize=true`.
@@ -550,7 +552,8 @@ the request gets one attempt with them set aside. Look for what follows:
 - `adjusted layout skipped: wid=<id> floor=<w>x<h> slot=<w>x<h> — a known
   minimum rules it out` — the adjusted layout would put `wid` in `slot`,
   below a floor an earlier pass already learned, even after one more
-  adjustment. It comes just before the line above or the topology recovery.
+  adjustment. It comes just before the line above, the topology recovery or the
+  layout fit re-ask.
 - An incompatible returning incumbent produces `noFittingSlot(id)` and keeps
   the whole key unverified without writing. It is excluded from recovery
   fallback IDs.
@@ -578,6 +581,94 @@ read`, `begin read gave a non-boolean` and `end` variants. A healthy run
 logs none of them.
 
 Window ids only; no titles.
+
+### The `layout fit:` lines
+
+Every background pass, a move and its retest included, goes through the
+write gate before any write. User actions (toggle split, the keyboard
+resize, swap and its undo, float→tile, the maximize fill) keep next's
+pre-shape and log no `layout fit:` line. The gate logs under `category:
+tiling`:
+
+```
+layout fit: ws=<n> key=sid<screenID> source=<source> verdict=fits next=<plain|preShaped|adjustedPass>
+layout fit: ws=<n> key=sid<screenID> source=<source> — next's tree leaves an evidence floor short, the ladder decides
+layout fit: ws=<n> key=sid<screenID> source=<source> verdict=fits ratios=<kept|moved> took=<µs>µs
+layout fit: ws=<n> key=sid<screenID> source=<source> verdict=reshaped(<flippedAxes|droppedUserPins|rebuilt>) floors=[<id>:<w>x<h>/<observed|appHint>, …]
+```
+
+The first is next's own tree, written unchanged. `next=adjustedPass`
+means the pre-shape leaves a floor short but next's adjusted pass would
+settle it after the refusal, so the pass writes it and that refusal and
+adjusted pass follow, as in next. Only after the second does `LayoutFit`
+judge the tree. `source` is `tile` for most background
+passes (reveal, switch, Retile All, admission and its retry, a move,
+drift, gap and rect changes), `retest` for a move's or a reveal's retest
+pass, `restore`, `scratchpad`, `maximizeEnd`, `removal` or `reask`. A tree
+published without a write logs `displayChange` (a tree migrated to its
+workspace's new home), `collision` (the tree kept when two trees of one
+workspace meet there, judged before the other's windows are placed into
+it and again after), `resume` (the same migration after Pause, a kept
+collision tree included) or `hiddenRestore` (a layout restore on a hidden
+workspace). A visible restore logs `restore` from its pass's gate. The
+parked follow-up logs `parkedFollowUp` (see the re-ask below). A
+background pass or a publish point can also log
+`verdict=cannotFit drop=[<id>, …] kept=[<id>, …] floors=[…]`. With no
+suffix, the windows in `drop` leave the tree: newcomers are refused, and
+incumbents float in place at the next turn with `cause=fitDrop` (see the
+admission recovery lines below). Two suffixes say the drop did not
+happen:
+
+- `— kept as before: only a retile, a reveal, a restore, a display change or a resume drops a window`:
+  a scratchpad tile, the end of a maximize or the retile after a removal.
+  The pass writes the old pre-shaped layout instead, and a scratchpad
+  tree is published unchanged.
+- `— newcomers only: the rollback strands them`: the re-ask. The refused
+  pass already wrote them, so the rollback runs and the admission
+  recovery takes them.
+
+`drop=[]` with `— the last window stays, overflowing` is a lone window
+that fits nowhere alone. The last window of a tree is never dropped, so it
+stays tiled and its key stays unverified.
+
+The `fits` lines and the ladder line are `.debug`, so they show only in
+the file log or a live stream. The others are `.notice`. `ratios=moved`
+means the judge kept the shape but slid a split so a floor fits. `took` is
+how long the judge ran. When next's tree is short but every window
+already stands on its plain layout, the gate accepts in place and the
+judge logs nothing.
+
+The sole-window transfer keeps its own lines and does not go through the
+judge. A maximized member is judged at its tile slot, not the full frame.
+
+An accepted retest can log one more line:
+
+```
+learned floor was stale: wid=<id> floor=<w>x<h>/<observed|appHint> took=<w>x<h> — lowered to what it took
+```
+
+The window took a size more than 10 pt under a floor the retest had set
+aside (`lowerMinSizeAcceptedDeltaPx`), so the floor comes down to it. The `MinSizeMemory` lowering line
+follows it.
+
+After every verified-layout attempt, except one a newer pass superseded or one that wrote nothing (its originals could
+not be read), one check looks for a tree member no layout of the attempt
+placed. It logs at `.notice`:
+
+```
+layout unplaced: ws=<n> key=sid<screenID> source=<source> gen=<generation> ids=[<id>, …] — in the tree, but no layout of this attempt placed them
+```
+
+Held, full-screen and maximized members and the windows the pass dropped
+for fit are not counted. The check is detection only: it changes nothing.
+Such a window stands wherever it was, often still parked in the hide
+corner, while the tree claims it. It should never appear. When it does,
+the lines just before it from the same `source` show how the attempt ended.
+
+A `.fault` line `layout write of a fit drop refused: ids=[…] — dropped for
+fit this pass, yet a layout still held them` means a layout reached a write
+still holding a window the pass dropped for fit. The write skips that
+window. Debug builds stop on an assertion there. It should never appear.
 
 ### Declared size limits from WindowServer
 
@@ -623,6 +714,46 @@ comes when an accepted layout leaves a window more than 1 pt below its declared 
 once per window and declared value. That is the direction that would make
 the declared value refuse slots the app takes: Fantastical declared 838 pt
 wide and took 541.
+
+Next to `declared vs enforced`, one more `[notice] [tiling]` line flags a
+floor that may be false:
+
+```
+floor from an unchanged size: wid=<id> bundle=<id> phase=<phase> positionFirst=<bool> axis=<width|height|width+height> target=<w>x<h> read=<w>x<h> before=<w>x<h> floor=<w>x<h> server=<w>x<h|none> — the readback is the size it had before the write
+```
+
+It comes when a refusal records an observed minimum and, on a refused axis,
+the readback is within 1 pt of the window's size before the write. That
+floor may be the old size and not the app's. The app may have refused the
+size, never taken it, or put the old size back. `floor` is the minimum
+stored after the record. It can be larger than `read` on an axis, since
+the stored floor keeps the larger of the old floor and the readback.
+
+The line is evidence to weigh, not proof of a false floor. It also comes on
+a true floor: a size-first window already at its real minimum, given a
+smaller slot, reads back its old size because it cannot go smaller. Such a
+window logs `positionFirst=false`. Nothing reads the line: the floor is
+recorded as before.
+
+`before` is the frame the candidate pass started from, so the line only
+comes from a candidate pass. The adjusted pass and the layout fit re-ask have
+no such frame. Neither does the timeout retry: it logs `phase=candidate`
+but is not handed the frames it started from, so the line stays silent
+there.
+
+`server` is the window list's size (`WindowStacking.bounds`). It is read
+after the pass has finished polling, not with the readback. If it shows
+the target while `read` shows the old size, either the AX read was stale or
+the app applied the size late. If it shows the old size, the window still
+had it at that moment. Pair it with `HyprMacFrameWriteTrace` to tell these
+apart.
+
+To tell a size the app never took from one it took and undid, turn on
+`HyprMacFrameWriteTrace` (see "Frame write tracing"). Its `frame write
+trace:` line for the same window shows the frame after each setter.
+`size→` already at the old size means the app never took it. `size→` and
+`size2→` on target with the old size in `read` means it took the size and
+undid it. The trace only covers the window the failure names.
 
 Sizes include the title bar. No limit reads as 0x0 or 1x1 for min and
 100000 or `inf` for max. A window that cannot resize reads all zeros.
@@ -705,14 +836,38 @@ admission recovery held: ids=[26018] ws2 — in no tree, not floated
 admission recovery resolved: 26016 (retry tiled it)
 admission recovery policy routeToFittingWorkspace is not wired — floating 26016 in place instead
 admission recovery fallback: policy=floatInPlace floated 26016 in place on ws2 first=geometryMismatch(21611) retry=geometryMismatch(21611)
+admission fit drop: ids=[26019] ws2 — no layout holds them with the rest, floating in place at the next turn cause=fitDrop
+admission recovery: 26019 stands off screen at (2399.0, 1599.0, 1400.0, 900.0) — centered on its screen before it floats
+admission recovery fallback: policy=floatInPlace floated 26019 in place on ws2 cause=fitDrop
 ```
+
+The `stands off screen` line comes before the float of a window the fit
+check left out (a fit drop, or a newcomer it turned away) when the window
+is mostly off its workspace's screen, such as one still parked in the
+hide corner. Every other recovery float, a fixed size or a newcomer smart
+insert refused, floats where it stands, as in next. A `floating frame write: wid=… reason=recovery float, off screen` line from
+`[floating]` follows with the frame it got.
+
+`cause=fitDrop` is an incumbent dropped because no layout could hold it
+with the rest: a retile, a reveal, a restore, a display change, a
+resume, or a parked follow-up whose tiles overlapped. The `layout fit: … verdict=cannotFit` line
+just before it names the floors that ruled it out. It gets no retry and no
+rule prompt, and it never shakes. It floats where it stands, and the key
+gets one ordinary retile. On a hidden workspace it waits for the reveal
+(`admission recovery pending:`). Until it floats, a retile logs
+`retile: ws<n> leaves out … — dropped for fit, floating at the next turn`
+at `.debug` and writes it nothing.
 
 One stranded window gets one of the first two lines, never both.
 `admission retry scheduled:` names the windows with a bounded retry armed
 about 250 ms out. `admission refusal judged:` names the windows that get no
 retry at all: the pass already judged them with the bounds it was told to
 ignore, so a second attempt would decide the same way. Their next turn floats
-them where they stand.
+them where they stand. A newcomer the fit check turned away (not smart
+insert) from a pass that was otherwise accepted, such as a move settled at
+the reveal, logs `cause=noFittingSlot(<id>)` here and
+`first=noFittingSlot(<id>)` on its float. One smart insert refused logs no
+cause, as in next.
 
 A window that closes or moves away leaves a gap its neighbours grow into. When
 that pass fails on an AX error (a setter, read or cleanup error, or a
@@ -1816,6 +1971,27 @@ hold, resets the hotkey state, clears a stuck Dock flag, ends menu tracking
 and hides the scratchpad. So display
 sleep on its own does all of that as well.
 
+A wake or an unplug that moved a workspace's home also migrates its tree,
+and a resume from Pause does the same when the displays changed while
+paused. Each migrated tree is judged on its new screen before it is
+published, with nothing written. A tree whose known floors no longer fit
+(a side-by-side pair on a narrower screen) is published stacked, and a
+split direction you chose gives way when only the other one fits. One
+`[notice] [tiling]` line per reshaped tree:
+
+```
+layout fit: ws=1 key=sid0 source=displayChange verdict=reshaped(flippedAxes) floors=[812:639x480/observed, 4127:1064x520/observed]
+layout fit: ws=1 key=sid0 source=collision verdict=reshaped(flippedAxes) floors=[812:639x480/observed, 4127:1064x520/observed]
+layout fit: ws=1 key=sid0 source=resume verdict=reshaped(droppedUserPins) floors=[812:639x480/observed, 4127:1064x520/observed]
+```
+
+A tree kept when two trees of one workspace meet logs `collision` on a
+display change and `resume` on a resume. `droppedUserPins` is the split
+you chose giving way. A tree that still
+fits logs `verdict=fits` at `.debug` only. The layout restore that often
+follows a display change judges a hidden workspace's saved shape the same
+way, with `source=hiddenRestore`.
+
 ### No displays at all
 
 With every display off or unplugged (a closed laptop with nothing attached),
@@ -2560,3 +2736,78 @@ layout passes normal verified readback. Otherwise the usual rollback runs.
 Ordinary retiles, explicit insertion, drag, incumbent trees, saved split
 directions, hidden windows, disabled windows and scratchpad layouts do not use
 this rebuild.
+
+## Layout fit re-ask
+
+The re-ask runs only at the parked dead end. A background pass whose
+candidate was refused, whose adjusted pass cannot resolve or is refused
+too, and whose originals are parked has no rollback. It asks `LayoutFit`
+again about the tree it judged first. By then the refusals have taught
+their floors. The re-ask logs one `layout fit:` line with `source=reask`.
+When its verdict fits or reshapes, one later pass writes it, inside the
+same pass budget, and a notice follows:
+
+```
+layout fit re-ask accepted: ws=<n> key=sid<screenID>
+```
+
+No notice means the later pass was refused. A `.debug` line says when the
+re-ask would only repeat the candidate or the adjusted layout:
+
+```
+layout fit re-ask: ws=<n> key=sid<screenID> — a layout already written, nothing new to write
+```
+
+A `refused` re-ask, and a `cannotFit` that drops only newcomers, writes
+nothing. A `cannotFit` that drops an incumbent writes the rest in a
+retile, a reveal or a visible restore.
+
+When the refused pass's originals are parked, or more than the slack off
+screen, the parked follow-up runs after that. It judges with no bypass
+and may write one later pass:
+
+```
+layout fit parked follow-up accepted: ws=<n> key=sid<screenID>
+layout fit: ws=<n> key=sid<screenID> source=parkedFollowUp verdict=cannotFit drop=[<id>] kept=[<id>, …] floors=[…] — the originals are parked and these tiles overlap
+layout fit: ws=<n> key=sid<screenID> source=parkedFollowUp — the floors fit, nothing dropped for an overlap
+```
+
+The first means its re-ask was accepted. The second means the follow-up
+could not write a fitting layout, no shape holds the evidence floors, and
+the tiles on screen overlapped, so it left the fewest out. They float in
+place with `cause=fitDrop`. The third is `.debug`: the floors fit, so an
+overlap came from a tile that landed in the wrong spot, and the pass
+ends degraded as in next. It acts only when the attempt learned a size
+conflict and did not end on a timeout.
+
+Each layout attempt logs one `.debug` line:
+
+```
+layout attempt: ws=<n> key=sid<screenID> source=<source> preShape=<true|false> gen=<n>
+layout fit drops [<id>, …] outlived their attempt — cleared
+```
+
+`preShape=true` is a pass that keeps next's pre-shape: a user action
+(`toggleSplit`, `resize`, `swap`, `swapUndo`, `floatToTile`,
+`maximizeFill`) or the sole-window transfer. Such a pass logs no `layout
+fit:` line and never reaches the re-ask or the parked follow-up. The
+second line is a `.fault`: an attempt started with drops a past attempt
+never routed. It is a bug, and Debug builds stop on it.
+
+A move onto a workspace runs as in 67cf0c6, and its passes go through the
+automatic gate. When its outlook refuses, it logs `workspace <n> can't fit
+<id> on <screen> — rejected move`. When the retest on a visible
+destination is refused, it logs `moveToWorkspace(<n>): revalidation refused
+incoming=<id> — <id> stays on ws<m>`. Both beep and shake ("Won't fit on
+workspace <n>").
+
+The re-ask never runs for a pass that keeps the pre-shape, or for a retest
+(`minima revalidation attempt:`). A retest whose rollback is refused still
+goes to the parked follow-up, with its bypass lifted.
+
+A refused rollback can still end degraded with tiles overlapping. That
+happens for a pass that keeps the pre-shape, as in next. It also happens
+when the follow-up's write is refused or the budget has run out and the
+pass may not drop (a scratchpad, the end of a maximize, the retile after
+a removal). With none of the lines above, the outcome stays degraded and
+the next retile lays the key out again.

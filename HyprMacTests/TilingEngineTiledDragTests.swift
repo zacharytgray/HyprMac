@@ -948,6 +948,68 @@ final class TilingEngineTiledDragTests: XCTestCase {
         XCTAssertTrue(Set(fixture.trace.writes).isDisjoint(with: [10, 11]))
     }
 
+    // MARK: - the shared fit rule
+
+    /// Puts these floors in the engine's memory with this provenance, the
+    /// way a prime takes a window's mirror.
+    private func remember(_ fixture: Fixture, _ floors: [CGWindowID: CGSize],
+                          as provenance: MinSizeProvenance) throws {
+        let tree = try XCTUnwrap(fixture.engine.existingTree(forWorkspace: 1, screen: fixture.screen))
+        let windows = tree.allWindows.filter { floors[$0.windowID] != nil }
+        for window in windows {
+            window.observedMinSize = floors[window.windowID]
+            window.minSizeProvenance = provenance
+        }
+        fixture.engine.primeMinimumSizes(windows)
+        for window in windows {
+            XCTAssertEqual(fixture.engine.knownMinimumSizes[window.windowID]?.provenance, provenance)
+        }
+    }
+
+    /// Drags 1 under 3, so 3 and 1 stack in one column of an 800 pt screen.
+    private func dropUnderThree(_ fixture: Fixture) throws -> TiledDragDropOutcome {
+        let snapshot = try capture(fixture)
+        fixture.trace.frames[1]?.origin.x += 40
+        fixture.trace.writes.removeAll()
+        return fixture.engine.dropTiledDrag(snapshot, mode: .insert(targetID: 3, edge: .bottom),
+                                            currentLocation: { (1, fixture.screen, []) })
+    }
+
+    /// Observed floors decide: 420 + 420 + gap cannot stack in the column.
+    /// The drop restores before any candidate write, keeps the tree and
+    /// marks nothing. Records behavior that held before.
+    func testARefusedDropRestoresWithNoCandidateWrite() throws {
+        let fixture = try makeFixture(screen: DragTestScreen())
+        try remember(fixture, [1: CGSize(width: 0, height: 420), 3: CGSize(width: 0, height: 420)],
+                     as: .observed)
+        let tree = try XCTUnwrap(fixture.engine.existingTree(forWorkspace: 1, screen: fixture.screen))
+        let originals = fixture.trace.frames
+
+        let outcome = try dropUnderThree(fixture)
+
+        guard case .rejectedRestored(reason: .preflight(.noRoom), _) = outcome else {
+            return XCTFail("expected a no-room restore, got \(outcome)")
+        }
+        XCTAssertEqual(fixture.trace.frames, originals)
+        XCTAssertEqual(fixture.trace.writes.count, 3 * 3, "one resize-move-resize per original, nothing else")
+        XCTAssertTrue(fixture.engine.existingTree(forWorkspace: 1, screen: fixture.screen) === tree)
+        XCTAssertTrue(fixture.engine.unverifiedLayouts.isEmpty, "a preflight refusal marks nothing")
+    }
+
+    /// The same floors borrowed from another window of the app are set
+    /// aside, as the drag's floor closure always did. Records behavior that
+    /// held before.
+    func testADropStillSetsBorrowedAppHintsAside() throws {
+        let fixture = try makeFixture(screen: DragTestScreen())
+        try remember(fixture, [1: CGSize(width: 0, height: 420), 3: CGSize(width: 0, height: 420)],
+                     as: .appHint)
+
+        guard case let .committed(candidate, _, _) = try dropUnderThree(fixture) else {
+            return XCTFail("a borrowed hint must not refuse the drop")
+        }
+        XCTAssertTrue(fixture.engine.existingTree(forWorkspace: 1, screen: fixture.screen) === candidate)
+    }
+
     private struct Fixture {
         let engine: TilingEngine
         let screen: NSScreen

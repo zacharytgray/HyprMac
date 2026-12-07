@@ -2642,6 +2642,8 @@ class WindowManager {
                 self?.workspaceManager.homeScreenForWorkspace(ws)
             }
         )
+        // before any retile, so the dropped stay out of it
+        admissionRecovery.noteDropped(tilingEngine.takeFitDrops())
         let allWindows = accessibility.getAllWindows()
         placement.classifyAndAssign(allWindows)
         placement.reparkHiddenWorkspaceWindows(allWindows)
@@ -2673,8 +2675,10 @@ class WindowManager {
             currentScreens: displayManager.screens,
             homeScreenForWorkspace: { [weak self] ws in
                 self?.workspaceManager.homeScreenForWorkspace(ws)
-            }
+            },
+            source: "resume"
         )
+        admissionRecovery.noteDropped(tilingEngine.takeFitDrops())
         let allWindows = accessibility.getAllWindows()
         placement.prepareResume(allWindows)
         hyprLog(.notice, .lifecycle, "resume: \(allWindows.count) windows listed, workspaces kept"
@@ -4879,9 +4883,20 @@ private extension WindowManager {
             // the key. a walk per float was eight walks for eight windows
             self?.floatingController.floatInPlace(window, reason: reason)
             // HyprMac tried, failed twice, and gave up: offer a rule once.
-            // a fixed size floats anyway, so no rule is needed
-            guard reason != AdmissionRecovery.fixedSizeCause else { return }
+            // a fixed size floats anyway, and a fit drop says nothing about
+            // the app, so neither needs a rule
+            guard reason != AdmissionRecovery.fixedSizeCause,
+                  reason != AdmissionRecovery.fitDropCause else { return }
             self?.offerFailedTilePrompt(window.windowID)
+        }
+        admissionRecovery.usableFrame = { [weak self] screen in
+            self?.displayManager.cgRect(for: screen)
+        }
+        // before the float, so the outline is drawn where the window lands
+        admissionRecovery.placeOnScreen = { [weak self] window, frame, screen in
+            guard let self else { return }
+            window.placeFloating(frame, reason: "recovery float, off screen", on: screen,
+                                 displayManager: self.displayManager)
         }
         admissionRecovery.isResizable = { $0.isResizable }
         admissionRecovery.isTiled = { [weak self] id in
@@ -4894,6 +4909,12 @@ private extension WindowManager {
         }
         // the same pass a drift re-apply runs, so anything it strands still
         // reaches the newcomer recovery
+        // an attempt's dropped incumbents float through the recovery as
+        // soon as the attempt (or the user action it belongs to) ends
+        tilingEngine.fitDropsQueued = { [weak self] in
+            guard let self else { return }
+            self.admissionRecovery.noteDropped(self.tilingEngine.takeFitDrops())
+        }
         admissionRecovery.retileVacated = { [weak self] workspace, screen in
             self?.reapplyLayout(onWorkspace: workspace, screen: screen)
         }
@@ -4910,7 +4931,13 @@ private extension WindowManager {
             let result = self.tilingEngine.tileWindows(windows, onWorkspace: workspace,
                                                        screen: screen)
             self.updatePositionCache(windows: allWindows)
+            if !result.droppedIDs.isEmpty {
+                self.admissionRecovery.noteDropped([.init(workspace: workspace, screen: screen,
+                                                          generation: result.generation,
+                                                          ids: result.droppedIDs)])
+            }
             return Set(windows.filter { !$0.isFloating
+                                        && !result.droppedIDs.contains($0.windowID)
                                         && !result.publishedIDs.contains($0.windowID) }
                               .map(\.windowID))
         }
