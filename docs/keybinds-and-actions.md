@@ -46,8 +46,8 @@ enum Action: Equatable {
 current monitor) or `-1` (previous). The keybind and the action link step
 on the monitor under the cursor, through the workspaces homed there that
 hold a window (hidden ones count), and wrap at both ends. The trackpad
-swipe (Settings → Mouse) runs the same walk on the monitor that has focus
-instead: a swipe doesn't move the cursor. `moveWindowToMonitor` honors all
+swipe (Settings → Mouse) is not a cycle: it opens the overview and picks
+from all ten workspaces (see `docs/architecture.md`). `moveWindowToMonitor` honors all
 four directions: it moves the focused window to the visible workspace of
 the nearest enabled monitor that lies wholly in that direction, left and
 right for side-by-side arrangements, up and down for stacked ones. The

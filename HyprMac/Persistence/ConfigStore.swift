@@ -928,6 +928,8 @@ struct SavedConfig: Codable {
     // added on load, as before
     var offeredDefaultKeys: [String]? = nil
     var swipeBetweenWorkspaces: Bool? = nil
+    // nil before the swipe picked in the overview: Natural
+    var swipeDirection: SwipeDirection? = nil
 }
 
 // MARK: - per-keybind decode tolerance
@@ -967,6 +969,7 @@ extension SavedConfig {
         case scratchpads
         case offeredDefaultKeys
         case swipeBetweenWorkspaces
+        case swipeDirection
     }
 
     init(from decoder: Decoder) throws {
@@ -1046,6 +1049,7 @@ extension SavedConfig {
         self.scratchpads = Self.tolerantScratchpads(c)
         self.offeredDefaultKeys = Self.tolerant(c, .offeredDefaultKeys)
         self.swipeBetweenWorkspaces = Self.tolerant(c, .swipeBetweenWorkspaces)
+        self.swipeDirection = Self.tolerant(c, .swipeDirection)
     }
 
     // per element too. dropped: an id that is no custom scratchpad, and a

@@ -1,9 +1,11 @@
-// A three-finger horizontal swipe on the trackpad cycles workspaces on the
-// display that has focus. With natural scrolling on, fingers left go to the
-// next workspace; off, the swipe turns around. A listen-only event tap hears
-// the raw touch events (`NSEvent.EventType.gesture`), so it never delays
-// input. It needs only the Accessibility grant HyprMac already has: macOS
-// treats an app with Accessibility as having Input Monitoring.
+// A three-finger horizontal swipe on the trackpad opens the workspace
+// overview on the display that has focus. While the fingers stay down,
+// sideways movement walks the selection; lifting opens the selected
+// workspace. `SwipePicker` holds the feel; `SwipeDirection` (Settings, next
+// to the switch) says which way the fingers walk the cards. A listen-only
+// event tap hears the raw touch events (`NSEvent.EventType.gesture`), so it
+// never delays input. It needs only the Accessibility grant HyprMac already
+// has: macOS treats an app with Accessibility as having Input Monitoring.
 //
 // Installed only while the switch in Settings → Mouse is on and HyprMac
 // runs; pause and quit remove it. With macOS three-finger drag on, a swipe
@@ -12,63 +14,6 @@
 // fire; Settings shows a note for the macOS ones.
 
 import Cocoa
-
-/// Turns touch snapshots into at most one workspace step per swipe. A
-/// touch sequence runs from the first finger down to every finger up, and
-/// it steps at most once: after a step, or once a fourth finger lands,
-/// nothing more happens until every finger is up.
-struct SwipeTracker {
-    /// fraction of the trackpad's width the fingers travel before a swipe
-    /// counts
-    static let threshold: CGFloat = 0.12
-    /// a step this soon after the last one is dropped. covers a touch
-    /// sequence that ends for a frame mid-swipe
-    static let rearmDelay: TimeInterval = 0.3
-
-    private enum Phase {
-        case idle
-        case tracking(start: CGPoint)
-        case spent
-    }
-
-    private var phase = Phase.idle
-    private var lastStep: TimeInterval = -.infinity
-
-    /// `points` are the normalized positions (0...1) of the non-resting
-    /// fingers on the trackpad now; `time` is the event's timestamp in
-    /// seconds. Returns +1 (fingers moved left), -1 (right) or nil.
-    mutating func feed(_ points: [CGPoint], at time: TimeInterval) -> Int? {
-        // every finger up: the next touch can step again
-        guard !points.isEmpty else {
-            phase = .idle
-            return nil
-        }
-        if case .spent = phase { return nil }
-        // four or more fingers belong to another gesture, for this whole touch
-        guard points.count <= 3 else {
-            phase = .spent
-            return nil
-        }
-        // fewer than three: not a swipe yet, or one lifted before the step.
-        // three again starts over from where the fingers are
-        guard points.count == 3 else {
-            phase = .idle
-            return nil
-        }
-        let center = CGPoint(x: points.map(\.x).reduce(0, +) / 3,
-                             y: points.map(\.y).reduce(0, +) / 3)
-        guard case .tracking(let start) = phase else {
-            phase = .tracking(start: center)
-            return nil
-        }
-        let dx = center.x - start.x, dy = center.y - start.y
-        guard abs(dx) >= Self.threshold, abs(dx) > abs(dy) else { return nil }
-        phase = .spent
-        guard time - lastStep >= Self.rearmDelay else { return nil }
-        lastStep = time
-        return dx < 0 ? 1 : -1
-    }
-}
 
 /// The macOS trackpad gestures that also use three fingers. System
 /// Settings writes the built-in trackpad's domain and the Magic Trackpad's
@@ -134,15 +79,25 @@ struct TrackpadGestureSettings: Equatable {
 }
 
 final class TrackpadSwipeTap {
-    /// main thread: +1 next workspace, -1 previous, already turned for
-    /// the user's scroll direction
-    var onSwipe: (Int) -> Void = { _ in }
-    /// read once per step, not per touch event
+    /// main thread. steps are already turned for the user's swipe
+    /// direction: positive walks to the next workspace. `.open` returns
+    /// false when the overview didn't open, and the touch is dropped
+    var onOpen: () -> Bool = { false }
+    var onSelect: (Int) -> Void = { _ in }
+    var onCommit: (Int) -> Void = { _ in }
+    var onCancel: () -> Void = {}
+    /// read once per swipe, not per touch event
     var gestureSettings: () -> TrackpadGestureSettings = { .current() }
+    var swipeDirection: () -> SwipeDirection = { .natural }
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
-    private var tracker = SwipeTracker()
+    private var picker = SwipePicker()
+    /// the swipe in progress opened the overview; nil between swipes
+    private var direction: Int?
+    #if DEBUG
+    private var debugEventObserver: NSObjectProtocol?
+    #endif
 
     var isInstalled: Bool { tap != nil }
 
@@ -164,6 +119,27 @@ final class TrackpadSwipeTap {
         // preflight never prompts. a tap that exists with it false shows
         // the gesture tap needs no Input Monitoring
         hyprLog(.notice, .mouse, "trackpad swipe tap on, listen preflight=\(CGPreflightListenEventAccess())")
+        #if DEBUG
+        // live checks on a Mac with no trackpad: stands in for the picker.
+        // userInfo event is open, select, commit or cancel; steps is the
+        // picker's (positive is fingers left). debug builds only
+        debugEventObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.zachgray.HyprMac.debug.swipeEvent"), object: nil, queue: .main
+        ) { [weak self] note in
+            let steps = (note.userInfo?["steps"] as? NSNumber)?.intValue
+                ?? Int(note.userInfo?["steps"] as? String ?? "") ?? 0
+            let event: SwipePicker.Event?
+            switch note.userInfo?["event"] as? String {
+            case "open": event = .open
+            case "select": event = .select(steps)
+            case "commit": event = .commit(steps)
+            case "cancel": event = .cancel
+            default: event = nil
+            }
+            hyprLog(.notice, .mouse, "debug: stand-in swipe \(event.map { "\($0)" } ?? "unknown")")
+            if let event { self?.deliver(event) }
+        }
+        #endif
     }
 
     func stop() {
@@ -171,9 +147,16 @@ final class TrackpadSwipeTap {
         CGEvent.tapEnable(tap: tap, enable: false)
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         CFMachPortInvalidate(tap)
+        #if DEBUG
+        if let debugEventObserver { DistributedNotificationCenter.default().removeObserver(debugEventObserver) }
+        debugEventObserver = nil
+        #endif
         self.tap = nil
         source = nil
-        tracker = SwipeTracker()
+        picker = SwipePicker()
+        // pause or the switch mid-swipe: the overview goes with the tap
+        if direction != nil { onCancel() }
+        direction = nil
         hyprLog(.notice, .mouse, "trackpad swipe tap off")
     }
 
@@ -186,20 +169,35 @@ final class TrackpadSwipeTap {
         let points = ns.touches(matching: .touching, in: nil)
             .filter { !$0.isResting }
             .map(\.normalizedPosition)
-        guard let fingers = tracker.feed(points, at: ns.timestamp) else { return }
-        if gestureSettings().threeFingerDrag {
-            hyprLog(.debug, .mouse, "trackpad swipe ignored: three-finger drag is on")
-            return
-        }
-        let natural = Self.naturalScrolling()
-        hyprLog(.debug, .mouse, "trackpad swipe \(fingers > 0 ? "left" : "right") natural=\(natural)")
-        onSwipe(natural ? fingers : -fingers)
+        guard let event = picker.feed(points, at: ns.timestamp) else { return }
+        deliver(event)
     }
 
-    /// System Settings → Trackpad → Natural scrolling. Unset means on, the
-    /// macOS default. Off turns the swipe around, the way it turns scrolling.
-    static func naturalScrolling(_ defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: "com.apple.swipescrolldirection") as? Bool ?? true
+    private func deliver(_ event: SwipePicker.Event) {
+        switch event {
+        case .open:
+            if gestureSettings().threeFingerDrag {
+                hyprLog(.debug, .mouse, "trackpad swipe ignored: three-finger drag is on")
+                return
+            }
+            let chosen = swipeDirection()
+            guard onOpen() else { return }
+            direction = chosen.sign
+            hyprLog(.debug, .mouse, "trackpad swipe opened the overview direction=\(chosen.rawValue)")
+        case .select(let steps):
+            guard let direction else { return }
+            onSelect(steps * direction)
+        case .commit(let steps):
+            guard let direction else { return }
+            self.direction = nil
+            hyprLog(.debug, .mouse, "trackpad swipe lifted at \(steps * direction)")
+            onCommit(steps * direction)
+        case .cancel:
+            guard direction != nil else { return }
+            direction = nil
+            hyprLog(.debug, .mouse, "trackpad swipe cancelled: a fourth finger")
+            onCancel()
+        }
     }
 }
 

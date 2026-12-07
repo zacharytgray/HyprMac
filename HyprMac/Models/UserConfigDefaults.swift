@@ -40,6 +40,8 @@ enum UserConfigDefaults {
     static let keepCursorOnWorkspaceSwitch: Bool = false
     // macOS's own three-finger swipe would fire too, so it waits for a yes
     static let swipeBetweenWorkspaces: Bool = false
+    // the cards move with the fingers, like natural scrolling
+    static let swipeDirection: SwipeDirection = .natural
     // a stand-in panel keeps a covered floater visible over the tiles
     static let keepFloatingWindowsInFront: Bool = false
     // a saved config without the key predates double tap, so it stays off.

@@ -979,7 +979,11 @@ class WindowManager {
                 if self.isRunning { self.refreshFloatingBorders() }
             }
         // the swipe switch: the tap exists only while it is on
-        trackpadSwipeTap.onSwipe = { [weak self] delta in self?.swipeWorkspace(delta) }
+        trackpadSwipeTap.onOpen = { [weak self] in self?.openSwipeOverview() ?? false }
+        trackpadSwipeTap.onSelect = { [weak self] steps in self?.workspaceOverview.moveSwipe(steps: steps) }
+        trackpadSwipeTap.onCommit = { [weak self] steps in self?.liftSwipe(steps) }
+        trackpadSwipeTap.onCancel = { [weak self] in self?.workspaceOverview.cancelSwipe() }
+        trackpadSwipeTap.swipeDirection = { [weak self] in self?.config.swipeDirection ?? .natural }
         swipeSwitchObservation = config.$swipeBetweenWorkspaces.removeDuplicates().dropFirst()
             .receive(on: DispatchQueue.main).sink { [weak self] on in
                 self?.updateTrackpadSwipeTap(on: on)
@@ -2467,7 +2471,7 @@ class WindowManager {
 
     /// Run an action through the gates, then the dispatcher. Called from the
     /// hotkey path and the menu bar.
-    func handleAction(_ action: Action, cycleScreen: NSScreen? = nil) {
+    func handleAction(_ action: Action) {
         // the menu bar calls in here too, and nobody reaches it while locked
         discovery.endSessionInterruption(evidence: "action")
         // the tutorial's desk restore leaves alone a window the user acted on
@@ -2503,10 +2507,10 @@ class WindowManager {
                 if !scratchpad.ejectFocusedWindow() {
                     scratchpad.hide(reason: .workspaceAction)
                 }
-                actionDispatcher.dispatch(action, cycleScreen: cycleScreen)
+                actionDispatcher.dispatch(action)
             case .hideThenDispatch:
                 scratchpad.hide(reason: .workspaceAction)
-                actionDispatcher.dispatch(action, cycleScreen: cycleScreen)
+                actionDispatcher.dispatch(action)
             case .refuse:
                 NSSound.beep()
             case .toggleMember:
@@ -2520,11 +2524,11 @@ class WindowManager {
                 scratchpad.cycleSummoned()
             case .focusMemberElseDispatch(let bundleID):
                 if !scratchpad.focusMember(ofBundleID: bundleID) {
-                    actionDispatcher.dispatch(action, cycleScreen: cycleScreen)
+                    actionDispatcher.dispatch(action)
                 }
             }
         case .dispatch:
-            actionDispatcher.dispatch(action, cycleScreen: cycleScreen)
+            actionDispatcher.dispatch(action)
         }
     }
 
@@ -3671,24 +3675,39 @@ class WindowManager {
         }
     }
 
-    /// A three-finger swipe: the Hypr cycle, on the display that has focus
-    /// rather than the one under the cursor, which a swipe doesn't move.
-    private func swipeWorkspace(_ delta: Int) {
-        guard isRunning else { return }
-        performUserAction(.cycleWorkspace(delta), cycleScreen: statusPresenter.focusedScreen())
+    /// A three-finger swipe got past its dead zone: the overview opens on
+    /// the display that has focus, not the cursor's, which a swipe doesn't
+    /// move. Its current workspace starts selected. False when it didn't
+    /// open, and the rest of the touch does nothing.
+    private func openSwipeOverview() -> Bool {
+        guard isRunning, config.enabled else { return false }
+        // a switch at the lift would be dropped anyway
+        guard !displayTransitionPending else {
+            hyprLog(.debug, .mouse, "trackpad swipe ignored: display transition")
+            return false
+        }
+        guard let screen = statusPresenter.focusedScreen() else { return false }
+        return workspaceOverview.beginSwipe(statusPresenter.workspaceOverviewSnapshots(), on: screen,
+                                            current: workspaceManager.workspaceForScreen(screen))
+    }
+
+    /// Every finger up: the selected workspace opens through the same gates
+    /// as the switch keybind (pause, scratchpad, display transition).
+    private func liftSwipe(_ steps: Int) {
+        guard let workspace = workspaceOverview.endSwipe(steps: steps) else { return }
+        performUserAction(.switchWorkspace(workspace))
     }
 
     /// A keybind press or an action link. Pause and resume always work; the
-    /// rest need tiling on, except the two read-only overlays. `cycleScreen`
-    /// picks the display a workspace cycle steps on; nil is the cursor's.
-    private func performUserAction(_ action: Action, cycleScreen: NSScreen? = nil) {
+    /// rest need tiling on, except the two read-only overlays.
+    private func performUserAction(_ action: Action) {
         if action == .toggleTiling {
             config.enabled.toggle()
             return
         }
         guard Self.runsWhilePaused(action) || config.enabled else { return }
         suppressions.suppress(.mouseFocus, for: SuppressionDelay.mouseFocus)
-        handleAction(action, cycleScreen: cycleScreen)
+        handleAction(action)
         // a workspace switch or the scratchpad mid-drag changes where the
         // drop would land, even with the pointer standing still
         tiledDrag.refreshPreview()
@@ -4640,6 +4659,8 @@ class WindowManager {
         // park its visible members under a live scrim
         scratchpad.hide(reason: .displayChange)
         floaterStandIn.reset(reason: "displays changed")
+        // a swipe mid-flight would lift onto workspaces about to move
+        workspaceOverview.cancelSwipe()
         // hold discovery off through the settle window. a poll between the
         // topology change and the reconcile below reads windows at their
         // OS-shuffled positions and drift-reassigns them to whatever

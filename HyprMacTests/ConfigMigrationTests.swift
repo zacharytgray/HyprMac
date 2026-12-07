@@ -165,7 +165,8 @@ final class ConfigMigrationTests: XCTestCase {
         focusBorderFlash: false,
         doubleTapHyprTogglesCapsLock: true,
         offeredDefaultKeys: ["toggleMaximize"],
-        swipeBetweenWorkspaces: true)
+        swipeBetweenWorkspaces: true,
+        swipeDirection: .inverted)
 
     private let tolerantFields = [
         "focusFollowsMouse", "hyprKey", "excludedBundleIDs", "showMenuBarIndicator",
@@ -176,7 +177,7 @@ final class ConfigMigrationTests: XCTestCase {
         "windowCornerRadius", "scratchpadTileByDefault", "scratchpadRegionInset",
         "restoreLayoutOnLaunch", "windowRules", "workspaceNames", "focusBorderFlash",
         "doubleTapHyprTogglesCapsLock", "keepFloatingWindowsInFront", "offeredDefaultKeys",
-        "swipeBetweenWorkspaces",
+        "swipeBetweenWorkspaces", "swipeDirection",
     ]
 
     private func jsonObject(_ saved: SavedConfig) throws -> [String: Any] {

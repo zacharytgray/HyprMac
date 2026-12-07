@@ -14,7 +14,7 @@ struct MouseSettingsView: View {
             pointerCard
             gesturesCard
             SectionResetFooter(title: "Reset Mouse to defaults",
-                               message: "Turns focus follows mouse on at Medium speed, lets switches move the cursor again and turns the trackpad swipe off.") {
+                               message: "Turns focus follows mouse on at Medium speed, lets switches move the cursor again and turns the trackpad swipe off, with its direction back to Natural.") {
                 config.resetToDefaults(.mouse)
             }
         }
@@ -62,11 +62,25 @@ struct MouseSettingsView: View {
     private var gesturesCard: some View {
         SettingsCard("Gestures") {
             SettingsRow("Swipe between workspaces", icon: "hand.draw",
-                        subtitle: "Three fingers left or right on the trackpad, one workspace per swipe, on the focused display. A three-finger swipe set up in another app, such as BetterTouchTool, also fires.") {
+                        subtitle: "Three fingers sideways on the trackpad open the overview on the focused display. A flick moves one workspace; keep sliding to pick another, and lift to switch. A three-finger swipe set up in another app, such as BetterTouchTool, also fires.") {
                 Toggle("", isOn: $config.swipeBetweenWorkspaces)
                     .toggleStyle(HyprToggleStyle())
                     .labelsHidden()
             } detail: {
+                if config.swipeBetweenWorkspaces {
+                    HStack(spacing: 10) {
+                        SettingsSegmented(options: [(SwipeDirection.natural, "Natural"), (.inverted, "Inverted")],
+                                          selection: $config.swipeDirection)
+                            .fixedSize()
+                        Text(config.swipeDirection == .natural
+                             ? "The cards move with your fingers: swipe left for the next workspace."
+                             : "The selection moves with your fingers: swipe left for the one to its left.")
+                            .font(.hyprCaption)
+                            .foregroundStyle(Color.settingsTextMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.top, 4)
+                }
                 if config.swipeBetweenWorkspaces, let note = trackpad.note {
                     VStack(alignment: .leading, spacing: 6) {
                         Label(note, systemImage: "exclamationmark.circle")

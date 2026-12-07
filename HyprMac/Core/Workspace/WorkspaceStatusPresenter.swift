@@ -118,7 +118,7 @@ final class WorkspaceStatusPresenter {
 
     /// The enabled screen that has focus, by the compact badge's rule: the
     /// one just switched on, else the focused window's, else the cursor's.
-    /// The trackpad swipe cycles here. nil only with no enabled screen.
+    /// The trackpad swipe opens the overview here. nil only with no enabled screen.
     func focusedScreen() -> NSScreen? {
         let screens = workspaceManager.enabledScreensLeftToRight()
         let visible = screens.map { workspaceManager.workspaceForScreen($0) }
