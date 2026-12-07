@@ -122,7 +122,7 @@ struct MakeItYoursView: View {
             }
             divider
             choiceRow("Keep floating windows in front", tag: "Recommended",
-                      detail: "Floating windows stay in front of your tiles. Off, they can slip behind the window you're working in.") {
+                      detail: "Floating windows stay in front of your tiles. You don't have to grant this: without it, HyprMac falls back to its older floating windows, which work but aren't as smooth, and a floater can slip behind the window you're working in.") {
                 VStack(alignment: .leading, spacing: 7) {
                     segmented([("On", true), ("Off", false)], selection: keepFloatersInFront.wrappedValue) {
                         keepFloatersInFront.wrappedValue = $0
