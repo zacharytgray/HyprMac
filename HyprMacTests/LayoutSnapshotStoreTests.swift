@@ -57,6 +57,78 @@ final class LayoutSnapshotStoreTests: XCTestCase {
         XCTAssertEqual(LayoutSnapshotStore.displayKey(screens: []), "")
     }
 
+    // MARK: - a display with no name
+
+    // an unplug can list a display with an empty name for a moment
+    func testEmptyNameOnASingleScreenIsUnnamed() {
+        XCTAssertTrue(LayoutSnapshotStore.hasUnnamedDisplay(":1920x1080"))
+        XCTAssertTrue(LayoutSnapshotStore.hasUnnamedDisplay("  :1920x1080"))
+    }
+
+    func testEmptyNameInAMultiDisplayKeyIsUnnamed() {
+        XCTAssertTrue(LayoutSnapshotStore.hasUnnamedDisplay(":1920x1080|Built-in Retina Display:1512x982"))
+        XCTAssertTrue(LayoutSnapshotStore.hasUnnamedDisplay("BL450:1080x1920|:1920x1080|S34C65xT:3440x1440"))
+    }
+
+    func testNamedKeysAreUnaffected() {
+        XCTAssertFalse(LayoutSnapshotStore.hasUnnamedDisplay("Built-in Retina Display:1512x982"))
+        XCTAssertFalse(LayoutSnapshotStore.hasUnnamedDisplay("BL450:1080x1920|S34C65xT:3440x1440"))
+        // a colon in the name is still a name
+        XCTAssertFalse(LayoutSnapshotStore.hasUnnamedDisplay("LG: UltraFine:2560x1440"))
+        // no displays is its own case, not an unnamed one
+        XCTAssertFalse(LayoutSnapshotStore.hasUnnamedDisplay(""))
+    }
+
+    func testAutoSaveUnderAnUnnamedDisplayIsSkipped() throws {
+        let store = LayoutSnapshotStore(fileURL: fileURL)
+        XCTAssertFalse(try store.save(displayKey: ":1920x1080", workspaces: single("com.a"), manual: false))
+        XCTAssertNil(store.snapshot(for: ":1920x1080"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+    }
+
+    func testManualSaveUnderAnUnnamedDisplayIsSkipped() throws {
+        let store = LayoutSnapshotStore(fileURL: fileURL)
+        let key = "BL450:1080x1920|:1920x1080"
+        XCTAssertFalse(try store.save(displayKey: key, workspaces: single("com.a"), manual: true))
+        XCTAssertNil(store.snapshot(for: key))
+    }
+
+    func testNamedSaveStillWorks() throws {
+        let store = LayoutSnapshotStore(fileURL: fileURL)
+        XCTAssertTrue(try store.save(displayKey: "Built-in:1512x982", workspaces: single("com.a"), manual: false))
+        XCTAssertNotNil(LayoutSnapshotStore(fileURL: fileURL).snapshot(for: "Built-in:1512x982"))
+    }
+
+    func testLoadDropsUnnamedEntriesAndPersistsOnce() throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        func snap(_ key: String) -> LayoutSnapshot {
+            LayoutSnapshot(schemaVersion: LayoutSnapshot.currentSchemaVersion, displayKey: key,
+                           timestamp: Date(timeIntervalSince1970: 1_700_000_000),
+                           isManual: false, workspaces: single("com.a"))
+        }
+        let good = "Built-in:1512x982"
+        let bad = [":1920x1080", "BL450:1080x1920|:1920x1080"]
+        var raw = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: encoder.encode([good: snap(good), bad[0]: snap(bad[0]), bad[1]: snap(bad[1])])) as? [String: Any])
+        // an entry this build can't read goes too when its key has no name
+        raw[":800x600"] = ["schemaVersion": LayoutSnapshot.currentSchemaVersion + 1]
+        try JSONSerialization.data(withJSONObject: raw).write(to: fileURL)
+
+        let store = LayoutSnapshotStore(fileURL: fileURL)
+        XCTAssertEqual(Set(store.snapshots.keys), [good])
+        let onDisk = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any])
+        XCTAssertEqual(Set(onDisk.keys), [good])
+
+        // a clean file is not rewritten
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000)],
+                                              ofItemAtPath: fileURL.path)
+        let again = LayoutSnapshotStore(fileURL: fileURL)
+        XCTAssertEqual(Set(again.snapshots.keys), [good])
+        let after = try FileManager.default.attributesOfItem(atPath: fileURL.path)[.modificationDate] as? Date
+        XCTAssertEqual(after, Date(timeIntervalSince1970: 1_000))
+    }
+
     // MARK: - disk round-trip through the real store
 
     func testSaveThenLoadFromDiskRoundTrips() throws {

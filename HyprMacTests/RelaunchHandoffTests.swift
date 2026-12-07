@@ -65,6 +65,13 @@ final class RelaunchHandoffTests: XCTestCase {
         XCTAssertNil(store.take(now: saved.addingTimeInterval(-30), displayKey: "Built-in:1512x982"))
     }
 
+    // the tutorial's desk is put back even while a display has no name;
+    // only the launch refuses a relaunch handoff under such a key
+    func testATutorialDeskUnderAnUnnamedDisplayIsStillTaken() throws {
+        try store.write(handoff(displayKey: ":1920x1080"))
+        XCTAssertNotNil(store.take(now: saved.addingTimeInterval(8), displayKey: ":1920x1080", maxAge: nil))
+    }
+
     func testAHandoffForOtherDisplaysIsDropped() throws {
         try store.write(handoff())
         XCTAssertNil(store.take(now: saved.addingTimeInterval(8),

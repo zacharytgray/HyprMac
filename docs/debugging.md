@@ -2004,6 +2004,33 @@ logs it, `[notice] [workspace]`:
 switch to 3 skipped: no screens
 ```
 
+### A layout saved or restored under a display with no name
+
+While a display is unplugged, macOS can list a display with an empty name
+for a moment. The display key built then reads `:1920x1080`. HyprMac does
+not save, restore or hand off a layout across an update relaunch under such
+a key. The tutorial's desk is still put back. Each skip logs one
+`[notice] [lifecycle]` line:
+
+```
+layout auto-save skipped — a display has no name in ':1920x1080'
+layout save skipped — a display has no name in 'BL450:1080x1920|:1920x1080'
+layout restore ':1920x1080' (auto) skipped — a display has no name
+relaunch handoff not saved — a display has no name in ':1920x1080'
+relaunch handoff: ignored, a display has no name in ':1920x1080'
+```
+
+A manual save or restore also shows the `Couldn't save` or `Couldn't
+restore` HUD. Older builds saved such keys. The first load drops them,
+rewrites `layout-snapshots.json` once, and logs:
+
+```
+layout snapshots: dropped 1 saved under a display with no name: ':1920x1080'
+```
+
+If that rewrite fails, `layout snapshots: cleanup not written: <error>`
+follows at `.warning`.
+
 ### A window vanished for a poll and came back somewhere else
 
 Two kinds of missing window are held rather than judged: kept known, on
