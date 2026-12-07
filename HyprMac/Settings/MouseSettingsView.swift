@@ -62,7 +62,7 @@ struct MouseSettingsView: View {
     private var gesturesCard: some View {
         SettingsCard("Gestures") {
             SettingsRow("Swipe between workspaces", icon: "hand.draw",
-                        subtitle: "Three fingers sideways on the trackpad open the overview on the focused display. A flick moves one workspace; keep sliding to pick another, and lift to switch. A three-finger swipe set up in another app, such as BetterTouchTool, also fires.") {
+                        subtitle: "Three fingers sideways on the trackpad. A quick flick switches to the next workspace on the focused display. A slower swipe opens the overview there: keep sliding to pick another, and lift to switch. A three-finger swipe set up in another app, such as BetterTouchTool, also fires.") {
                 Toggle("", isOn: $config.swipeBetweenWorkspaces)
                     .toggleStyle(HyprToggleStyle())
                     .labelsHidden()
