@@ -917,6 +917,19 @@ struct SavedConfig: Codable {
     var animateFocusIndicator: Bool? = nil
     var focusBorderFlash: Bool? = nil
     var doubleTapHyprTogglesCapsLock: Bool? = nil
+    // custom scratchpads. nil when there are none, so a config without one
+    // is written as before. an older build drops it on save; UserConfig
+    // rebuilds the names from the rules and keybinds (ScratchpadConfig.reconcile)
+    var scratchpads: [ScratchpadDefinition]? = nil
+    // the defaults this config has been offered (Action.defaultKeyName). one
+    // missing from `keybinds` but named here was deleted, and stays deleted.
+    // nil in a file from before 0.30.0, from an older build, and in a
+    // read-only file that is never saved: then every missing default is
+    // added on load, as before
+    var offeredDefaultKeys: [String]? = nil
+    var swipeBetweenWorkspaces: Bool? = nil
+    // nil before the swipe picked in the overview: Inverted
+    var swipeDirection: SwipeDirection? = nil
 }
 
 // MARK: - per-keybind decode tolerance
@@ -953,6 +966,10 @@ extension SavedConfig {
         case animateFocusIndicator
         case focusBorderFlash
         case doubleTapHyprTogglesCapsLock
+        case scratchpads
+        case offeredDefaultKeys
+        case swipeBetweenWorkspaces
+        case swipeDirection
     }
 
     init(from decoder: Decoder) throws {
@@ -1029,6 +1046,36 @@ extension SavedConfig {
         self.animateFocusIndicator = Self.tolerant(c, .animateFocusIndicator)
         self.focusBorderFlash = Self.tolerant(c, .focusBorderFlash)
         self.doubleTapHyprTogglesCapsLock = Self.tolerant(c, .doubleTapHyprTogglesCapsLock)
+        self.scratchpads = Self.tolerantScratchpads(c)
+        self.offeredDefaultKeys = Self.tolerant(c, .offeredDefaultKeys)
+        self.swipeBetweenWorkspaces = Self.tolerant(c, .swipeBetweenWorkspaces)
+        self.swipeDirection = Self.tolerant(c, .swipeDirection)
+    }
+
+    // per element too. dropped: an id that is no custom scratchpad, and a
+    // second definition of one id. an empty name saves as "Scratchpad"
+    private static func tolerantScratchpads(_ c: KeyedDecodingContainer<CodingKeys>) -> [ScratchpadDefinition]? {
+        guard c.contains(.scratchpads), (try? c.decodeNil(forKey: .scratchpads)) == false else { return nil }
+        guard var arr = try? c.nestedUnkeyedContainer(forKey: .scratchpads) else {
+            hyprLog(.notice, .config, "config.json has a scratchpads value this build can't read; using none")
+            return nil
+        }
+        var kept: [ScratchpadDefinition] = []
+        while !arr.isAtEnd {
+            if (try? arr.decodeNil()) == true { continue }
+            guard let element = try? arr.decode(FailableScratchpadDefinition.self) else { break }
+            guard let definition = element.definition else { continue }
+            guard definition.id >= ScratchpadID.firstCustom else {
+                hyprLog(.warning, .config, "skipping scratchpad with id \(definition.id), below \(ScratchpadID.firstCustom)")
+                continue
+            }
+            guard !kept.contains(where: { $0.id == definition.id }) else {
+                hyprLog(.warning, .config, "skipping second scratchpad with id \(definition.id)")
+                continue
+            }
+            kept.append(ScratchpadDefinition(id: definition.id, name: ScratchpadDefinition.savedName(definition.name)))
+        }
+        return kept
     }
 
     // keys "1"…"10" with a non-empty name; anything else is dropped, so a
@@ -1131,6 +1178,20 @@ private struct FailableFloatingRule: Decodable {
         } catch {
             rule = nil
             hyprLog(.warning, .config, "skipping malformed float or tile rule")
+        }
+    }
+}
+
+// one custom scratchpad, or nil when it doesn't decode.
+private struct FailableScratchpadDefinition: Decodable {
+    let definition: ScratchpadDefinition?
+
+    init(from decoder: Decoder) throws {
+        do {
+            definition = try ScratchpadDefinition(from: decoder)
+        } catch {
+            definition = nil
+            hyprLog(.warning, .config, "skipping malformed scratchpad")
         }
     }
 }

@@ -21,6 +21,8 @@ class DisplayManager {
     private(set) var primaryScreenHeight: CGFloat = 0
 
     private let screenSource: () -> [NSScreen]
+    /// the cursor in NS coordinates. tests stand in a fixed point
+    var mouseLocation: () -> NSPoint = { NSEvent.mouseLocation }
     private var fingerprintUsableBounds: [String: CGRect] = [:]
 
     init(screenSource: @escaping () -> [NSScreen] = { NSScreen.screens }) {
@@ -102,10 +104,10 @@ class DisplayManager {
     /// The screen under the mouse cursor. Focused-window-based detection is
     /// unreliable right after a workspace switch, since the focused window can
     /// still belong to the previous screen, so the cursor is the signal.
-    func screenUnderCursor() -> NSScreen {
-        screen(at: flippedY(NSEvent.mouseLocation))
-            ?? screens.first
-            ?? NSScreen.main!
+    /// nil only with no screens at all (every display off or unplugged);
+    /// callers then do nothing.
+    func screenUnderCursor() -> NSScreen? {
+        screen(at: flippedY(mouseLocation())) ?? screens.first
     }
 
     /// Full physical display bounds in Core Graphics coordinates.

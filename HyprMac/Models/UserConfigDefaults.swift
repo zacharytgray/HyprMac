@@ -38,6 +38,11 @@ enum UserConfigDefaults {
     static let enabled: Bool = true
     static let focusFollowsMouse: Bool = true
     static let keepCursorOnWorkspaceSwitch: Bool = false
+    // on for everyone, configs from before it included. a macOS gesture
+    // on three fingers gets a one-time notice (SwipeConflictNotice)
+    static let swipeBetweenWorkspaces: Bool = true
+    // the selection moves with the fingers
+    static let swipeDirection: SwipeDirection = .inverted
     // a stand-in panel keeps a covered floater visible over the tiles
     static let keepFloatingWindowsInFront: Bool = false
     // a saved config without the key predates double tap, so it stays off.

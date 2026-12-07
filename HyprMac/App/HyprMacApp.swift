@@ -28,6 +28,13 @@ struct HyprMacApp: App {
         defaults.set(style.rawValue, forKey: UserConfig.menuBarStyleKey)
     }
 
+    // Numbers is the only Full strip now, so the old Squares/Numbers choice
+    // goes. a hosted test run leaves the real app's defaults alone
+    private static func dropRetiredGlyphStyle() {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        UserDefaults.standard.removeObject(forKey: UserConfig.retiredMenuBarGlyphStyleKey)
+    }
+
     // macOS sets this false when the user ⌘-drags the item out of the bar
     private var menuBarInserted: Binding<Bool> {
         Binding(get: { menuBarStyle != .hidden }, set: { inserted in
@@ -46,6 +53,7 @@ struct HyprMacApp: App {
         SingleInstance.claimOrExit()
         // before the scene's storage is built, so it reads the migrated value
         Self.migrateMenuBarStyle()
+        Self.dropRetiredGlyphStyle()
         _menuBarStyle = AppStorage(wrappedValue: .full, UserConfig.menuBarStyleKey)
         #if !HYPRMAC_DEBUG_VARIANT
         // the first touch of the shared controller starts the updater

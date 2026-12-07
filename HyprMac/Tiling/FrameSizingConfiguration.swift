@@ -63,6 +63,16 @@ struct FrameSizingConfiguration {
     /// target. Issue #43: a parked Ghostty window moved to a bottom slot hung
     /// below every screen and ignored both size writes.
     var stagingOrigins: [CGWindowID: CGPoint] = [:]
+    /// Position-first windows that stand on a screen and are longer on some
+    /// axis than their target. Each is sized to this first, where it
+    /// stands, so it carries no more than its target across the edge. The
+    /// move then puts it wholly inside its target, on its new screen, and
+    /// its settle comes before the size that grows it. macOS 27 judges a
+    /// size by the screen holding most of the window: a 3424-wide window
+    /// staged at the portrait's left edge was still mostly on the
+    /// ultrawide, was sized there to 1096x1429 against a 1064x1874 target,
+    /// and every swap onto the portrait was refused.
+    var crossingSizes: [CGWindowID: CGSize] = [:]
     /// Windows that stay on their screen and are sized in the default
     /// order, but from here: each moves to this origin first, with no
     /// settle, so that its target size does not hang off the screen and get
@@ -120,4 +130,11 @@ struct FrameSizingConfiguration {
         relaxed.perCallTimeout = max(perCallTimeout, 0.25)
         return relaxed
     }
+
+    /// How long a timed-out pass waits before its one retry. An app that
+    /// timed out is often still busy: live, Orca refused a write at 101 ms
+    /// and the rollback that went out at once timed out at 250 ms, then
+    /// answered 36 ms later (swap-retry.log). Retried at once, the retry
+    /// times out on the same busy app.
+    static let timeoutRetryPause: TimeInterval = 0.15
 }

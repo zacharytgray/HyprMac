@@ -76,7 +76,7 @@ final class InterfaceSnapshotTests: XCTestCase {
         let pinsWere = UserConfig.shared.windowRules
         UserConfig.shared.workspaceNames = ["1": "web", "2": "code", "9": "music"]
         UserConfig.shared.windowRules = [WindowRule(bundleID: "com.apple.Safari", workspace: 1),
-                                         WindowRule(bundleID: "com.apple.Music", workspace: WindowRule.scratchpad)]
+                                         WindowRule(bundleID: "com.apple.Music", workspace: ScratchpadID.main.workspace)]
         for dark in [true, false] {
             try render("redesign-workspaces-filled-\(dark ? "dark" : "light")",
                        tab(WorkspacesSettingsView()), dark: dark)
@@ -128,6 +128,37 @@ final class InterfaceSnapshotTests: XCTestCase {
         #if HYPRMAC_DEBUG_VARIANT
         try render("menu-bar-dark", MenuBarView(appDelegate: AppDelegate()), width: 320)
         #endif
+    }
+
+    // the Full strip at 4x: nothing parked, windows parked, the scratchpad
+    // up, full screen, and the menu panel's marks, dark and light
+    func testRenderMenuBarStrip() throws {
+        let entries = MenuBarPresentation.workspaceNumberEntries(active: [2], occupied: [1, 2, 4, 10])
+        let cases: [(String, NSImage?)] = [
+            ("no scratchpad", MenuBarPresentation.numbersImage(entries)),
+            ("parked", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true)),
+            ("up", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true, scratchpadVisible: true)),
+            ("full screen", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true, fullscreen: true)),
+            ("panel, parked", MenuBarPresentation.scratchpadMarkImage(visible: false)),
+            ("panel, up", MenuBarPresentation.scratchpadMarkImage(visible: true)),
+        ]
+        let strip = VStack(alignment: .leading, spacing: 16) {
+            ForEach(Array(cases.enumerated()), id: \.offset) { _, item in
+                HStack(spacing: 16) {
+                    Text(item.0).font(.system(size: 13)).frame(width: 110, alignment: .leading)
+                    if let image = item.1 {
+                        Image(nsImage: image).renderingMode(.template).resizable()
+                            .frame(width: image.size.width * 4, height: image.size.height * 4)
+                    }
+                }
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        for dark in [true, false] {
+            try render("menu-bar-strip-\(dark ? "dark" : "light")",
+                       strip.background(Color(nsColor: .windowBackgroundColor)), width: 560, dark: dark)
+        }
     }
 
     // the full-screen hypr key lesson at its three points, plus double-tap off
@@ -647,14 +678,14 @@ final class InterfaceSnapshotTests: XCTestCase {
     }
 
     func testRenderWorkspaceOverview() throws {
-        func window(_ id: Int, _ name: String, _ frame: CGRect, floating: Bool) -> WorkspaceWindowSnapshot {
+        func window(_ id: Int, _ name: String, _ frame: CGRect) -> WorkspaceWindowSnapshot {
             WorkspaceWindowSnapshot(id: CGWindowID(id), title: name, bundleID: nil, appName: name,
-                                    normalizedFrame: frame, isFloating: floating)
+                                    normalizedFrame: frame)
         }
         let snapshots: [WorkspaceSnapshot] = (1...10).map { id in
             let windows: [WorkspaceWindowSnapshot] = id > 3 ? [] : [
-                window(id * 10, "Notes", CGRect(x: 0, y: 0, width: 0.5, height: 1), floating: false),
-                window(id * 10 + 1, "Terminal", CGRect(x: 0.5, y: 0.2, width: 0.4, height: 0.6), floating: id == 2),
+                window(id * 10, "Notes", CGRect(x: 0, y: 0, width: 0.5, height: 1)),
+                window(id * 10 + 1, "Terminal", CGRect(x: 0.5, y: 0.2, width: 0.4, height: 0.6)),
             ]
             return WorkspaceSnapshot(id: id, monitorID: 1, monitorName: "Built-in", isActive: id == 2,
                                      windows: windows)

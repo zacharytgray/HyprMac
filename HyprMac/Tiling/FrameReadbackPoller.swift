@@ -21,6 +21,9 @@ struct FrameReadbackPoller {
         /// the crossing's, so it stays this window's and never becomes the
         /// app's hint (issue #43)
         var positionFirst = false
+        /// the size the window stood at before the pass wrote it, when the
+        /// caller handed the originals over. diagnostic only
+        var preWriteSize: CGSize?
     }
 
     /// One window's evidence that it keeps its own size on an axis: it moved
@@ -95,6 +98,10 @@ struct FrameReadbackPoller {
     /// across passes spends the same time they do.
     var now: TimeInterval { ioFactory([:], generation).now() }
 
+    /// Wait on the io's own clock, so a budget measured across passes
+    /// counts the wait.
+    func pause(_ interval: TimeInterval) { ioFactory([:], generation).sleep(interval) }
+
     /// The same poller with its deadline capped at `remaining`, what is
     /// left of the attempt's whole budget. Every budget this pass may grow
     /// by stays under the cap too.
@@ -123,6 +130,7 @@ struct FrameReadbackPoller {
                               positionFirstWindowIDs: Set<CGWindowID>,
                               firstReadWindowIDs: Set<CGWindowID> = [],
                               stagingOrigins: [CGWindowID: CGPoint] = [:],
+                              crossingSizes: [CGWindowID: CGSize] = [:],
                               inPlaceStagingOrigins: [CGWindowID: CGPoint] = [:],
                               usableFrame: CGRect, gap: CGFloat,
                               generation requestedGeneration: UInt64,
@@ -131,15 +139,27 @@ struct FrameReadbackPoller {
         revealConfiguration.positionSettleWindowIDs = positionFirstWindowIDs
         revealConfiguration.positionSettleFirstReadWindowIDs = firstReadWindowIDs
         revealConfiguration.stagingOrigins = stagingOrigins
+        revealConfiguration.crossingSizes = crossingSizes
         revealConfiguration.inPlaceStagingOrigins = inPlaceStagingOrigins
         return applyLayout(layouts, usableFrame: usableFrame, gap: gap,
                            generation: requestedGeneration, configuration: revealConfiguration,
                            phase: .candidate, originalFrames: originalFrames)
     }
 
+    /// `positionFirstWindowIDs`, `stagingOrigins`, `crossingSizes` and
+    /// `inPlaceStagingOrigins` are windows going back to another screen, written the way a crossing
+    /// candidate is: see `applyWorkspaceReveal`.
     func applyRestoration(_ layouts: [(HyprWindow, CGRect)], usableFrame: CGRect,
-                          gap: CGFloat, generation requestedGeneration: UInt64) -> Result {
+                          gap: CGFloat, generation requestedGeneration: UInt64,
+                          positionFirstWindowIDs: Set<CGWindowID> = [],
+                          stagingOrigins: [CGWindowID: CGPoint] = [:],
+                          crossingSizes: [CGWindowID: CGSize] = [:],
+                          inPlaceStagingOrigins: [CGWindowID: CGPoint] = [:]) -> Result {
         var strictConfiguration = configuration.restorationStrict
+        strictConfiguration.positionSettleWindowIDs = positionFirstWindowIDs
+        strictConfiguration.stagingOrigins = stagingOrigins
+        strictConfiguration.crossingSizes = crossingSizes
+        strictConfiguration.inPlaceStagingOrigins = inPlaceStagingOrigins
         // the rollback is the safety net: a refused candidate is undone by
         // it, and a rollback that fails leaves the candidate's frames under
         // the old tree. it returns as soon as its frames read back stable,
@@ -199,7 +219,12 @@ struct FrameReadbackPoller {
                              phase: FrameSizingPhase,
                              originalFrames: [CGWindowID: CGRect]? = nil) -> Result {
         let ids = layouts.map { $0.0.windowID }
+        // a staged position-first window settles twice: see the writes
         let positionFirst = ids.filter { baseConfiguration.positionSettleWindowIDs.contains($0) }.count
+            + ids.filter {
+                baseConfiguration.positionSettleWindowIDs.contains($0)
+                    && baseConfiguration.stagingOrigins[$0] != nil
+            }.count
         let configuration = Self.scaled(baseConfiguration, for: layouts.count,
                                         positionFirst: positionFirst)
         let unstarted = FrameSizingAttempt.Progress(phase: phase, generation: requestedGeneration,
@@ -347,7 +372,8 @@ struct FrameReadbackPoller {
                                                         heightConflict: learnHeight,
                                                         positionFirst: configuration
                                                             .positionSettleWindowIDs
-                                                            .contains(window.windowID)))
+                                                            .contains(window.windowID),
+                                                        preWriteSize: originalFrames[window.windowID]?.size))
                     }
                 }
                 hyprLog(.debug, .tiling, "min evidence: wid=\(window.windowID) "
@@ -410,6 +436,17 @@ struct FrameReadbackPoller {
         if kept(original.height, target.height, actual.height),
            abs(actual.width - target.width) <= tolerance { return .height }
         return nil
+    }
+
+    /// The refused axes whose readback is, within a point, the size the
+    /// window had before the write: the same rule `fixedAxis` uses. A floor
+    /// taught on such an axis may be the old size and not the app's.
+    /// Diagnostic only.
+    static func keptPreWriteAxes(before: CGSize?, actual: CGSize, widthConflict: Bool,
+                                 heightConflict: Bool) -> (width: Bool, height: Bool) {
+        guard let before else { return (false, false) }
+        return (widthConflict && abs(actual.width - before.width) <= 1,
+                heightConflict && abs(actual.height - before.height) <= 1)
     }
 
     static func fixedAxis(original: CGSize, target: CGSize, actual: CGSize,

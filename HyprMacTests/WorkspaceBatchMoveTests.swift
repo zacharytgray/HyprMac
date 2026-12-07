@@ -177,6 +177,78 @@ final class WorkspaceBatchMoveTests: XCTestCase {
         rig.assertNoHalfMoves()
     }
 
+    /// a layout restore moves windows through this batch path. it is
+    /// automatic, so its outlook stays leaf-only, never the user policy:
+    /// tenants with a user pin and stale learned floors still take the
+    /// arrival, as before
+    func testARestoreMoveOntoTenantsWithLearnedFloorsStillLands() throws {
+        let rig = BatchMoveRig()
+        let visible = rig.visible(on: 0)
+        let hidden = rig.hidden(on: 0)
+        let tenants = rig.fill(visible, [1001, 1002])
+        rig.fill(hidden, [2001])
+        let root = try XCTUnwrap(rig.engine.existingTree(forWorkspace: visible, screen: rig.screens[0])?.root)
+        root.splitOverride = .horizontal
+        root.splitOverrideIsAutomatic = false
+        for (window, floor) in zip(tenants, [CGSize(width: 1350, height: 1100), CGSize(width: 900, height: 600)]) {
+            window.observedMinSize = floor
+            window.minSizeProvenance = .observed
+        }
+        rig.engine.primeMinimumSizes(tenants)
+
+        let result = rig.orchestrator.moveWindows([(rig.window(2001), visible)])
+
+        XCTAssertEqual(result.moved, [2001: visible])
+        XCTAssertEqual(rig.treeIDs(visible), [1001, 1002, 2001])
+        rig.assertNoHalfMoves()
+    }
+
+    /// the same restore onto a hidden workspace. the tenants' learned
+    /// floors are set aside for the outlook and the retest waits for the
+    /// reveal, which writes those tenants anyway. the window moves, and no
+    /// tenant is written now (reviewer probe)
+    func testARestoreMoveOntoHiddenTenantsWithLearnedFloorsMoves() throws {
+        let rig = BatchMoveRig()
+        let visible = rig.visible(on: 0)
+        let hidden = rig.hidden(on: 0)
+        rig.fill(visible, [1001, 1003])
+        let tenants = rig.fill(hidden, [2001, 2002])
+        let root = try XCTUnwrap(rig.engine.existingTree(forWorkspace: hidden, screen: rig.screens[0])?.root)
+        root.splitOverride = .horizontal
+        root.splitOverrideIsAutomatic = false
+        for (window, floor) in zip(tenants, [CGSize(width: 1350, height: 1100), CGSize(width: 900, height: 600)]) {
+            window.observedMinSize = floor
+            window.minSizeProvenance = .observed
+        }
+        rig.engine.primeMinimumSizes(tenants)
+        let tenantFrames = tenants.map { rig.frames[$0.windowID] }
+
+        let result = rig.orchestrator.moveWindows([(rig.window(1001), hidden)])
+
+        XCTAssertEqual(result.moved, [1001: hidden])
+        XCTAssertEqual(tenants.map { rig.frames[$0.windowID] }, tenantFrames, "no tenant written to test it")
+        rig.assertNoHalfMoves()
+    }
+
+    /// one hidden tenant whose stale learned floor is larger than any half.
+    /// d224eb5's case on one display, where every move targets a hidden
+    /// workspace: the move still goes through (reviewer probe)
+    func testARestoreMoveOntoAHiddenTenantWithAStaleFloorMoves() {
+        let rig = BatchMoveRig()
+        let visible = rig.visible(on: 0)
+        let hidden = rig.hidden(on: 0)
+        rig.fill(visible, [1001, 1003])
+        let tenants = rig.fill(hidden, [2001])
+        tenants[0].observedMinSize = CGSize(width: 2300, height: 1500)
+        tenants[0].minSizeProvenance = .observed
+        rig.engine.primeMinimumSizes(tenants)
+
+        let result = rig.orchestrator.moveWindows([(rig.window(1001), hidden)])
+
+        XCTAssertEqual(result.moved, [1001: hidden])
+        rig.assertNoHalfMoves()
+    }
+
     /// the destination holds a member whose app did not answer the walk
     /// the move runs over. the engine owns the hold, so the move's pass
     /// keeps that member's leaf and writes it nothing, as the retile does
@@ -392,20 +464,36 @@ final class WorkspaceBatchMoveTests: XCTestCase {
         rig.assertNoHalfMoves()
     }
 
+    // twin: a custom scratchpad's number is refused the same way
+    func testACustomScratchpadIsNeverInvolved() {
+        let custom = ScratchpadID.firstCustom
+        let rig = BatchMoveRig()
+        let visible = rig.visible(on: 0)
+        rig.fill(visible, [1001, 1002])
+        rig.fill(rig.hidden(on: 0), [2001])
+        rig.workspaceManager.moveWindow(2001, toWorkspace: custom)
+
+        let result = rig.orchestrator.moveWindows([(rig.window(1001), custom), (rig.window(2001), visible)])
+
+        XCTAssertEqual(result.refused, [1001: .scratchpad, 2001: .scratchpad])
+        XCTAssertEqual(rig.workspace(of: 1001), visible)
+        XCTAssertEqual(rig.workspace(of: 2001), custom)
+    }
+
     func testScratchpadIsNeverInvolved() {
         let rig = BatchMoveRig()
         let visible = rig.visible(on: 0)
         rig.fill(visible, [1001, 1002])
         rig.fill(rig.hidden(on: 0), [2001])
-        rig.workspaceManager.moveWindow(2001, toWorkspace: TilingEngine.scratchpadWorkspace)
+        rig.workspaceManager.moveWindow(2001, toWorkspace: ScratchpadID.main.workspace)
 
         let result = rig.orchestrator.moveWindows([
-            (rig.window(1001), TilingEngine.scratchpadWorkspace), (rig.window(2001), visible),
+            (rig.window(1001), ScratchpadID.main.workspace), (rig.window(2001), visible),
         ])
 
         XCTAssertEqual(result.refused, [1001: .scratchpad, 2001: .scratchpad])
         XCTAssertEqual(rig.workspace(of: 1001), visible)
-        XCTAssertEqual(rig.workspace(of: 2001), TilingEngine.scratchpadWorkspace)
+        XCTAssertEqual(rig.workspace(of: 2001), ScratchpadID.main.workspace)
     }
 
     // homes are drawn from enabled screens only, so a workspace that lived

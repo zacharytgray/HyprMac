@@ -68,7 +68,11 @@ is added at load when your `keybinds` leave that chord free.
 [Config key reference](keybinds-and-actions.md#config-key-reference) for every key. The module adds
 `version = 2`, `keybinds = [ ]`, `gapSize = 8`, `outerPadding = 8` and
 `enabled = true` for any you leave out. Set `settings.version` to override the
-schema version. Missing built-in keybinds are added at load, as for any config.
+schema version. Missing built-in keybinds are added at load on free chords.
+A config HyprMac can save remembers which defaults it offered, so one you
+delete stays deleted. A read-only Nix config is never saved, so every load
+adds any default missing from `keybinds`. To drop one, bind its chord to
+something else.
 
 `showDockIcon`, `menuBarStyle` and `updatesManagedExternally` are per-Mac
 preferences, not config keys. Nix sets them on every switch, so a change in

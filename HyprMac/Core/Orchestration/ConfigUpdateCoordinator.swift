@@ -30,6 +30,11 @@ struct RuntimeConfigState: Equatable {
     let scratchpadTileByDefault: Bool
     let scratchpadRegionInset: CGFloat
     let doubleTapHyprTogglesCapsLock: Bool
+    /// apps that live in a custom scratchpad: bundle ID → scratchpad id.
+    /// empty for a user with none, so main pins never reach the runtime
+    let scratchpadHomes: [String: Int]
+    /// the custom scratchpads that exist
+    let customScratchpadIDs: Set<Int>
 
     init(
         enabled: Bool, keybinds: [Keybind], hyprKey: HyprKey,
@@ -49,7 +54,9 @@ struct RuntimeConfigState: Equatable {
         dimInactiveWindows: Bool, dimIntensity: Double, chromeFadeDurationSec: Double,
         windowCornerRadius: CGFloat, scratchpadTileByDefault: Bool,
         scratchpadRegionInset: CGFloat,
-        doubleTapHyprTogglesCapsLock: Bool = UserConfigDefaults.doubleTapHyprTogglesCapsLock
+        doubleTapHyprTogglesCapsLock: Bool = UserConfigDefaults.doubleTapHyprTogglesCapsLock,
+        scratchpadHomes: [String: Int] = [:],
+        customScratchpadIDs: Set<Int> = []
     ) {
         self.enabled = enabled
         self.keybinds = keybinds
@@ -78,6 +85,8 @@ struct RuntimeConfigState: Equatable {
         self.scratchpadTileByDefault = scratchpadTileByDefault
         self.scratchpadRegionInset = scratchpadRegionInset
         self.doubleTapHyprTogglesCapsLock = doubleTapHyprTogglesCapsLock
+        self.scratchpadHomes = scratchpadHomes
+        self.customScratchpadIDs = customScratchpadIDs
     }
 
     init(_ config: UserConfig) {
@@ -105,7 +114,20 @@ struct RuntimeConfigState: Equatable {
             windowCornerRadius: config.windowCornerRadius,
             scratchpadTileByDefault: config.scratchpadTileByDefault,
             scratchpadRegionInset: config.scratchpadRegionInset,
-            doubleTapHyprTogglesCapsLock: config.doubleTapHyprTogglesCapsLock)
+            doubleTapHyprTogglesCapsLock: config.doubleTapHyprTogglesCapsLock,
+            scratchpadHomes: Self.customHomes(config.windowRules),
+            customScratchpadIDs: Set(config.scratchpads.map(\.id)))
+    }
+
+    /// Bundle ID → custom scratchpad id, from the rules. The first rule for
+    /// an app wins, as it does at placement.
+    static func customHomes(_ rules: [WindowRule]) -> [String: Int] {
+        var homes: [String: Int] = [:]
+        var seen = Set<String>()
+        for rule in rules where seen.insert(rule.bundleID).inserted {
+            if case .scratchpad(let id)? = rule.home, id.ownsWholeApps { homes[rule.bundleID] = id.workspace }
+        }
+        return homes
     }
 }
 
@@ -150,6 +172,9 @@ final class ConfigUpdateCoordinator {
     var onScratchpadRegion: (CGFloat) -> Void = { _ in }
     var onScratchpadEntryMode: (Bool) -> Void = { _ in }
     var onDoubleTapCapsLock: (Bool) -> Void = { _ in }
+    // an app joined, left or moved between custom scratchpads, or one was
+    // added or deleted
+    var onScratchpadHomes: () -> Void = {}
 
     private var current: RuntimeConfigState
     private var observation: AnyCancellable?
@@ -228,6 +253,10 @@ final class ConfigUpdateCoordinator {
         }
         if next.doubleTapHyprTogglesCapsLock != previous.doubleTapHyprTogglesCapsLock {
             onDoubleTapCapsLock(next.doubleTapHyprTogglesCapsLock)
+        }
+        if next.scratchpadHomes != previous.scratchpadHomes
+            || next.customScratchpadIDs != previous.customScratchpadIDs {
+            onScratchpadHomes()
         }
     }
 }

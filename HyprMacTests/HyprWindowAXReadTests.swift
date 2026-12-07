@@ -158,6 +158,74 @@ final class OnScreenFrameTests: XCTestCase {
         XCTAssertNotEqual(live?.origin, staleAX.offsetBy(dx: -300, dy: 20).origin)
     }
 
+    private final class CountingWindow: HyprWindow {
+        var ax: CGRect?
+        var server: CGRect?
+        var axReads = 0
+        var serverReads = 0
+
+        override func readPosition() -> (AXError, CGPoint?) { axReads += 1; return (.success, ax?.origin) }
+        override func readSize() -> (AXError, CGSize?) { axReads += 1; return (.success, ax?.size) }
+        override var windowServerFrame: CGRect? { serverReads += 1; return server }
+    }
+
+    private func counting(_ id: CGWindowID, ax: CGRect?, server: CGRect?) -> CountingWindow {
+        let w = CountingWindow(element: AXUIElementCreateApplication(0), windowID: id, ownerPID: 0)
+        w.ax = ax
+        w.server = server
+        return w
+    }
+
+    func testAListedFrameAsksAXNothing() {
+        // hover focus and the switch warp call this right after activating the app
+        let w = counting(70001, ax: staleAX, server: drawn)
+        XCTAssertEqual(w.onScreenFrame(), drawn)
+        XCTAssertEqual(w.onScreenCenter, CGPoint(x: drawn.midX, y: drawn.midY))
+        XCTAssertEqual(w.onScreenFrame(listed: [70001: drawn]), drawn)
+        XCTAssertEqual(w.axReads, 0)
+        // the snapshot answered, so the server was asked only without one
+        XCTAssertEqual(w.serverReads, 2)
+    }
+
+    func testNoUsableListFrameFallsBackToAX() {
+        let w = counting(70002, ax: staleAX, server: nil)
+        XCTAssertEqual(w.onScreenFrame(), staleAX)
+        XCTAssertEqual(w.axReads, 2)
+        w.axReads = 0
+        w.server = .zero
+        XCTAssertEqual(w.onScreenFrame(), staleAX)
+        XCTAssertEqual(w.axReads, 2)
+        w.axReads = 0
+        w.server = drawn
+        // a snapshot without the window means AX, not a server query
+        XCTAssertEqual(w.onScreenFrame(listed: [:]), staleAX)
+        XCTAssertEqual(w.axReads, 2)
+        w.axReads = 0
+        XCTAssertEqual(w.onScreenFrame(listed: [70002: CGRect(x: 5, y: 5, width: 1, height: 400)]), staleAX)
+        XCTAssertEqual(w.axReads, 2)
+    }
+
+    func testFloaterFramesFromTheListAskAXNothing() {
+        let listedFloater = counting(70003, ax: staleAX, server: nil)
+        let unlistedFloater = counting(70004, ax: CGRect(x: 100, y: 100, width: 230, height: 400), server: nil)
+        let frames = WindowManager.floatingFrames(
+            from: [listedFloater, unlistedFloater], floatingIDs: [70003, 70004],
+            isVisible: { _ in true }, listed: [70003: drawn])
+        XCTAssertEqual(frames[70003], drawn)
+        XCTAssertEqual(frames[70004], CGRect(x: 100, y: 100, width: 230, height: 400))
+        XCTAssertEqual(listedFloater.axReads, 0)
+        XCTAssertEqual(unlistedFloater.axReads, 2)
+    }
+
+    func testTheDisagreementSampleIsOncePerWindowPerInterval() {
+        let interval = HyprWindow.frameDisagreementLogInterval
+        XCTAssertTrue(HyprWindow.frameDisagreementSampleDue(70005, now: 1_000))
+        XCTAssertFalse(HyprWindow.frameDisagreementSampleDue(70005, now: 1_000 + interval - 1))
+        // another window has its own clock
+        XCTAssertTrue(HyprWindow.frameDisagreementSampleDue(70006, now: 1_001))
+        XCTAssertTrue(HyprWindow.frameDisagreementSampleDue(70005, now: 1_000 + interval))
+    }
+
     func testDisagreementNeedsMoreThanAFewPoints() {
         let base = CGRect(x: 100, y: 100, width: 500, height: 400)
         XCTAssertFalse(HyprWindow.framesDisagree(base, base.offsetBy(dx: 3, dy: -4)))

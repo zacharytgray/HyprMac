@@ -28,21 +28,43 @@ final class WindowRuleTests: XCTestCase {
 
     // a hand-edited config can name a workspace that doesn't exist
     func testAScratchpadPinIsNotAWorkspacePin() {
-        let pins = rules(("com.apple.Music", WindowRule.scratchpad))
-        XCTAssertTrue(WindowRule.isPinnedToScratchpad(bundleID: "com.apple.Music", in: pins))
-        XCTAssertFalse(WindowRule.isPinnedToScratchpad(bundleID: "com.apple.Terminal", in: pins))
-        XCTAssertFalse(WindowRule.isPinnedToScratchpad(bundleID: nil, in: pins))
+        let pins = rules(("com.apple.Music", ScratchpadID.main.workspace))
+        XCTAssertEqual(WindowRule.home(forBundleID: "com.apple.Music", in: pins), .scratchpad(.main))
+        XCTAssertNil(WindowRule.home(forBundleID: "com.apple.Terminal", in: pins))
+        XCTAssertNil(WindowRule.home(forBundleID: nil, in: pins))
         XCTAssertNil(WindowRule.pinnedWorkspace(forBundleID: "com.apple.Music", in: pins))
-        XCTAssertFalse(WindowRule.isPinnedToScratchpad(
-            bundleID: "com.apple.Terminal", in: rules(("com.apple.Terminal", 2))))
+        XCTAssertEqual(WindowRule.home(forBundleID: "com.apple.Terminal", in: rules(("com.apple.Terminal", 2))),
+                       .workspace(2))
     }
 
     func testAQuickLookPreviewIsNeverPinnedToTheScratchpad() {
-        let pins = rules(("com.apple.finder", WindowRule.scratchpad))
-        XCTAssertTrue(ActionDispatcher.isPinnedToScratchpad(bundleID: "com.apple.finder",
-                                                            isQuickLookPanel: false, rules: pins))
-        XCTAssertFalse(ActionDispatcher.isPinnedToScratchpad(bundleID: "com.apple.finder",
-                                                             isQuickLookPanel: true, rules: pins))
+        let pins = rules(("com.apple.finder", ScratchpadID.main.workspace))
+        XCTAssertEqual(ActionDispatcher.home(bundleID: "com.apple.finder", isQuickLookPanel: false, rules: pins),
+                       .scratchpad(.main))
+        XCTAssertNil(ActionDispatcher.home(bundleID: "com.apple.finder", isQuickLookPanel: true, rules: pins))
+    }
+
+    // every number a rule can hold
+    func testTheHomeOfEveryWorkspaceNumber() {
+        let custom = ScratchpadID(workspace: 101)!
+        let table: [(Int, AppHome?)] = [(0, .scratchpad(.main)), (1, .workspace(1)), (10, .workspace(10)),
+                                        (11, nil), (100, nil), (101, .scratchpad(custom)), (-1, nil)]
+        for (workspace, expected) in table {
+            XCTAssertEqual(WindowRule(bundleID: "com.apple.Terminal", workspace: workspace).home, expected,
+                           "workspace \(workspace)")
+            XCTAssertEqual(WindowRule.home(forBundleID: "com.apple.Terminal",
+                                           in: rules(("com.apple.Terminal", workspace))), expected)
+        }
+    }
+
+    // a custom scratchpad's app lives there: its windows are adopted into it
+    func testARuleForACustomScratchpadIsItsAppsHome() {
+        let pins = rules(("com.apple.Terminal", 101))
+        XCTAssertEqual(ActionDispatcher.home(bundleID: "com.apple.Terminal", isQuickLookPanel: false, rules: pins),
+                       .scratchpad(ScratchpadID(workspace: 101)!))
+        XCTAssertNil(ActionDispatcher.home(bundleID: "com.apple.Terminal", isQuickLookPanel: true, rules: pins),
+                     "a preview belongs to no scratchpad")
+        XCTAssertNil(WindowRule.pinnedWorkspace(forBundleID: "com.apple.Terminal", in: pins))
     }
 
     func testWorkspaceOutsideOneToTenPinsNothing() {
@@ -87,10 +109,9 @@ final class WindowRuleTests: XCTestCase {
     // not drag every Quick Look panel along
     func testQuickLookPreviewIsNeverPinned() {
         let pins = rules(("com.apple.finder", 4))
-        XCTAssertNil(ActionDispatcher.pinnedWorkspace(bundleID: "com.apple.finder",
-                                                      isQuickLookPanel: true, rules: pins))
-        XCTAssertEqual(ActionDispatcher.pinnedWorkspace(bundleID: "com.apple.finder",
-                                                        isQuickLookPanel: false, rules: pins), 4)
+        XCTAssertNil(ActionDispatcher.home(bundleID: "com.apple.finder", isQuickLookPanel: true, rules: pins))
+        XCTAssertEqual(ActionDispatcher.home(bundleID: "com.apple.finder", isQuickLookPanel: false, rules: pins),
+                       .workspace(4))
     }
 
     // MARK: - follow
@@ -166,7 +187,7 @@ final class WindowRuleTests: XCTestCase {
     }
 
     func testOnlyFloatersAwayFromTheirPinMove() {
-        let current: [CGWindowID: Int] = [1: 1, 2: 4, 3: 1, 4: ScratchpadController.workspace]
+        let current: [CGWindowID: Int] = [1: 1, 2: 4, 3: 1, 4: ScratchpadID.main.workspace]
         let pins: [CGWindowID: Int] = [1: 4, 2: 4, 4: 4, 5: 4]
         let moves = RetileAllPlanner.pinnedFloaterMoves(
             floatingWindowIDs: [3, 1, 2, 4, 5],
@@ -381,10 +402,13 @@ final class WindowRuleTests: XCTestCase {
     }
 
     func testAReopenPinnedToTheScratchpadIsAdopted() {
-        let h = ReopenHarness(rules: rules(("com.mimestream.Mimestream", WindowRule.scratchpad)),
+        let h = ReopenHarness(rules: rules(("com.mimestream.Mimestream", ScratchpadID.main.workspace)),
                               visibleWorkspace: 4)
         var adopted: [CGWindowID] = []
-        h.dispatcher.adoptPinnedToScratchpad = { adopted.append($0.windowID) }
+        h.dispatcher.adoptPinnedToScratchpad = { w, target in
+            XCTAssertEqual(target, .main)
+            adopted.append(w.windowID)
+        }
         let w = h.window(74, bundleID: "com.mimestream.Mimestream")
 
         h.returnWindow(w, recordedOn: 1, reopened: true)

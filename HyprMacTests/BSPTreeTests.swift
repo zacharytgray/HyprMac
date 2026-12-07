@@ -272,6 +272,38 @@ final class BSPTreeTests: XCTestCase {
         XCTAssertEqual(rectB, layoutB)
     }
 
+    func testRectForNodeMatchesLayoutForEveryNodeOfADeepTree() {
+        let tree = BSPTree()
+        for id in 1...12 { tree.insert(makeWindow(id: CGWindowID(id))) }
+        // pins and odd ratios, so each step down the path matters
+        tree.root.splitRatio = 0.3
+        tree.root.right?.splitOverride = .horizontal
+        tree.root.right?.right?.splitRatio = 0.7
+        let layout = tree.layout(in: defaultRect, gap: defaultGap, padding: defaultPadding)
+        XCTAssertEqual(layout.count, 12)
+        for (window, rect) in layout {
+            let leaf = tree.root.find(window)!
+            XCTAssertEqual(tree.rectForNode(leaf, in: defaultRect, gap: defaultGap, padding: defaultPadding), rect)
+        }
+    }
+
+    func testRectForNodeIsNilForANodeOutsideTheTree() {
+        let tree = BSPTree()
+        tree.insert(makeWindow(id: 1))
+        tree.insert(makeWindow(id: 2))
+        XCTAssertNil(tree.rectForNode(BSPNode(window: makeWindow(id: 3)), in: defaultRect,
+                                      gap: defaultGap, padding: defaultPadding))
+        // a node of another tree
+        let other = tree.deepClone()
+        XCTAssertNil(tree.rectForNode(other.root.left!, in: defaultRect, gap: defaultGap, padding: defaultPadding))
+        // a node whose parent no longer holds it
+        let attached = tree.root.left!
+        let stranger = BSPNode(window: makeWindow(id: 4))
+        stranger.parent = tree.root
+        XCTAssertNil(tree.rectForNode(stranger, in: defaultRect, gap: defaultGap, padding: defaultPadding))
+        XCTAssertNotNil(tree.rectForNode(attached, in: defaultRect, gap: defaultGap, padding: defaultPadding))
+    }
+
     // MARK: - layout
 
     func testLayoutOnEmptyTreeIsEmpty() {

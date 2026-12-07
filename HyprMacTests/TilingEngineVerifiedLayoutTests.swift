@@ -40,6 +40,102 @@ final class TilingEngineVerifiedLayoutTests: XCTestCase {
         XCTAssertEqual(writes, ["position", "size", "size"])
     }
 
+    // MacBook 15:28:06: Todoist revealed from the corner onto the portrait
+    // took the move, kept its 1064 width and taught a 1064 floor. this pins
+    // today's behavior so a later fix changes it on purpose
+    func testParkedRevealThatKeepsItsOldWidthStillRecordsAnObservedFloor() {
+        let todoist = makeWindow(id: 35441)
+        let messages = makeWindow(id: 58541)
+        let tree = BSPTree()
+        XCTAssertTrue(tree.insert(todoist, maxDepth: 2))
+        XCTAssertTrue(tree.insert(messages, maxDepth: 2))
+        let usable = CGRect(x: -1080, y: 845, width: 1080, height: 949)
+        let originals: [CGWindowID: CGRect] = [
+            35441: CGRect(x: 3439, y: 1341, width: 1064, height: 933),
+            58541: CGRect(x: 3439, y: 1341, width: 1064, height: 933),
+        ]
+        let targets = Dictionary(uniqueKeysWithValues: tree.layout(
+            in: usable, gap: TilingConfig.defaultGap,
+            padding: TilingConfig.defaultOuterPadding).map { ($0.0.windowID, $0.1) })
+        XCTAssertEqual(targets[35441], CGRect(x: -1072, y: 853, width: 528, height: 933))
+        var frames = originals
+        var moved = Set<CGWindowID>()
+        var now: TimeInterval = 0
+        // every original is on no screen, so both windows move first
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [] }),
+                                  frameSizingIOFactory: { _, generation in
+            FrameSizingIO(
+                setMessagingTimeout: { _, _ in .success },
+                writeSize: { id, size, _ in
+                    // todoist ignores a size once it has moved
+                    if !(id == 35441 && moved.contains(id)) { frames[id]?.size = size }
+                    return .success
+                },
+                writePosition: { id, position, _ in
+                    frames[id]?.origin = position; moved.insert(id); return .success
+                },
+                readPosition: { id, _ in (.success, frames[id]?.origin) },
+                readSize: { id, _ in (.success, frames[id]?.size) },
+                now: { now }, sleep: { now += $0 },
+                currentGeneration: generation)
+        })
+
+        _ = engine.applyVerifiedLayout(tree, in: usable, generation: engine.beginLayoutGeneration(),
+                                       originalFrames: originals)
+
+        let entry = engine.knownMinimumSizes[35441]
+        XCTAssertEqual(entry?.provenance, .observed)
+        XCTAssertEqual(entry?.size.width, 1064)
+    }
+
+    // MARK: - the fit gate, user policy
+
+    /// two windows side by side in 1000x600 whose floors hold in no shape:
+    /// side by side too wide, stacked too tall
+    private func gateFixture(floors: [CGWindowID: CGSize], standing: Bool = false)
+        -> (engine: TilingEngine, tree: BSPTree, rect: CGRect, frames: () -> [CGWindowID: CGRect],
+            writes: () -> Int) {
+        let windows = [makeWindow(id: 71), makeWindow(id: 72)]
+        let tree = BSPTree()
+        for window in windows { XCTAssertTrue(tree.insert(window, maxDepth: 2)) }
+        let rect = CGRect(x: 0, y: 0, width: 1000, height: 600)
+        let plain = tree.layout(in: rect, gap: TilingConfig.defaultGap, padding: TilingConfig.defaultOuterPadding)
+        var frames = Dictionary(uniqueKeysWithValues: plain.map { window, frame in
+            (window.windowID, standing ? frame : CGRect(x: frame.minX + 40, y: frame.minY + 40,
+                                                        width: 300, height: 300))
+        })
+        var writes = 0
+        var now: TimeInterval = 0
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [] }),
+                                  frameSizingIOFactory: { _, generation in
+            FrameSizingIO(
+                setMessagingTimeout: { _, _ in .success },
+                writeSize: { id, size, _ in writes += 1; frames[id]?.size = size; return .success },
+                writePosition: { id, position, _ in writes += 1; frames[id]?.origin = position; return .success },
+                readPosition: { id, _ in (.success, frames[id]?.origin) },
+                readSize: { id, _ in (.success, frames[id]?.size) },
+                now: { now }, sleep: { now += $0 },
+                currentGeneration: generation)
+        })
+        for window in windows {
+            guard let floor = floors[window.windowID] else { continue }
+            window.observedMinSize = floor
+            window.minSizeProvenance = .observed
+        }
+        engine.primeMinimumSizes(windows)
+        return (engine, tree, rect, { frames }, { writes })
+    }
+
+    /// neither stacked nor side by side holds both floors, so the judge
+    /// would drop an incumbent. the pass still writes
+    func testAnAutomaticPassThatWouldDropAnIncumbentStillWrites() {
+        let f = gateFixture(floors: [71: CGSize(width: 600, height: 400), 72: CGSize(width: 600, height: 400)])
+
+        _ = f.engine.applyVerifiedLayout(f.tree, in: f.rect, generation: f.engine.beginLayoutGeneration())
+
+        XCTAssertGreaterThan(f.writes(), 0)
+    }
+
     func testTimeoutShapedReadFailureRecoversExactLayoutAfterVerifiedRollback() {
         let fixture = timeoutRecoveryFixture(mode: .readTimeout)
 
@@ -549,7 +645,7 @@ final class TilingEngineVerifiedLayoutTests: XCTestCase {
             case .tileWindows:
                 engine.tileWindows([first, second], onWorkspace: 1, screen: screen)
             case .tileScratchpad:
-                _ = engine.tileScratchpad([first, second], screen: screen, in: rect)
+                _ = engine.tileScratchpad([first, second], id: .main, screen: screen, in: rect)
             case .tileWindowsWithNewcomer:
                 let third = makeWindow(id: entryPoint.baseID + 2)
                 trace.frames[third.windowID] = CGRect(x: 100, y: 100, width: 300, height: 300)
@@ -689,6 +785,483 @@ final class TilingEngineVerifiedLayoutTests: XCTestCase {
                       "the candidate writes stay visible")
     }
 
+    // MARK: - the no-fit outcome
+
+    /// three parked tiles revealed side by side, where 1 and 2 cannot share
+    /// the screen any way. the refusals teach the floors, the follow-up
+    /// leaves out the fewest, and the tiles left do not overlap
+    func testParkedRevealWhereNothingFitsDropsOneAndLeavesNoTileOverlap() {
+        let rig = ParkedRevealRig([1: CGSize(width: 600, height: 500), 2: CGSize(width: 600, height: 500),
+                                   3: CGSize(width: 200, height: 150)])
+
+        _ = rig.reveal()
+
+        let kept = rig.treeIDs
+        XCTAssertEqual(kept.count, 2, "one window left out: \(kept)")
+        XCTAssertTrue(kept.contains(3))
+        XCTAssertFalse(kept.contains(1) && kept.contains(2), "1 and 2 never share the screen")
+        XCTAssertTrue(rig.tileOverlaps().isEmpty, "no two tiles overlap: \(rig.tileFrames)")
+    }
+
+    /// side by side is refused, then the stacked re-ask is refused on 1's
+    /// height. the parked originals refuse the rollback, and the follow-up
+    /// asks again with that height: the stack it writes lands
+    func testParkedRefusalReasksAndStacksWithinTheBudget() {
+        let rig = ParkedRevealRig([1: CGSize(width: 600, height: 400), 2: CGSize(width: 600, height: 200)])
+
+        var lines: [String] = []
+        lines = loggedLines { _ = rig.reveal() }
+
+        XCTAssertEqual(rig.treeIDs, [1, 2], "nothing dropped")
+        XCTAssertTrue(rig.engine.unverifiedLayouts.isEmpty, "the follow-up's stack was accepted")
+        XCTAssertEqual(rig.tree?.root.direction(for: rig.rect), .vertical)
+        XCTAssertTrue(rig.tileOverlaps().isEmpty, "no two tiles overlap: \(rig.tileFrames)")
+        XCTAssertTrue(lines.contains { $0.contains("source=parkedFollowUp") }, "the follow-up asked")
+    }
+
+    /// side by side is refused, and the stacked re-ask spends the budget
+    /// on its last size write, so it times out unread. a timeout teaches
+    /// nothing, so the follow-up does as next: nothing dropped, the key
+    /// stays unverified, and the next pass fixes the frames
+    func testParkedFollowUpAfterATimeoutDropsNothing() {
+        let rig = ParkedRevealRig([1: CGSize(width: 600, height: 400), 2: CGSize(width: 600, height: 200)])
+        rig.spendBudgetAfterSizeWrites = 8
+
+        var lines: [String] = []
+        lines = loggedLines { _ = rig.reveal() }
+
+        XCTAssertEqual(rig.treeIDs, [1, 2], "nothing left out")
+        XCTAssertFalse(rig.engine.unverifiedLayouts.isEmpty, "the key stays unverified for the next pass")
+        XCTAssertFalse(lines.contains { $0.contains("source=parkedFollowUp") },
+                       "the follow-up did not act: \(lines.filter { $0.hasPrefix("layout fit:") })")
+    }
+
+    /// the timeout above leaves the key unverified with both tiles. the
+    /// next pass, with a budget to spend, writes a layout where no two
+    /// tiles overlap and verifies it
+    func testThePassAfterATimedOutFollowUpLeavesNoOverlap() {
+        let rig = ParkedRevealRig([1: CGSize(width: 600, height: 400), 2: CGSize(width: 600, height: 200)])
+        rig.spendBudgetAfterSizeWrites = 8
+        _ = rig.reveal()
+        XCTAssertFalse(rig.engine.unverifiedLayouts.isEmpty, "precondition: the timeout left it unverified")
+        XCTAssertEqual(rig.treeIDs, [1, 2])
+
+        rig.spendBudgetAfterSizeWrites = nil
+        rig.sizesWritten = []
+        _ = rig.reveal()
+
+        XCTAssertFalse(rig.sizesWritten.isEmpty, "the next pass wrote the tiles")
+        XCTAssertEqual(rig.treeIDs, [1, 2], "nothing left out")
+        XCTAssertTrue(rig.tileOverlaps().isEmpty, "no two tiles overlap: \(rig.tileFrames)")
+        XCTAssertTrue(rig.engine.unverifiedLayouts.isEmpty, "the next pass verified it")
+    }
+
+    /// side by side is refused and teaches the widths. the stacked re-ask
+    /// fits every floor, but 1 lands 60 pt low wherever it is put, so the
+    /// stack overlaps. the floors are not why, so the follow-up drops
+    /// nothing and ends degraded, as next
+    func testAParkedFollowUpDropsNothingForATileThatLandedInTheWrongSpot() {
+        let rig = ParkedRevealRig([1: CGSize(width: 600, height: 400), 2: CGSize(width: 600, height: 200)])
+        rig.landPosition = { id, p in id == 1 ? CGPoint(x: p.x, y: p.y + 60) : p }
+
+        var lines: [String] = []
+        lines = loggedLines { _ = rig.reveal() }
+
+        XCTAssertFalse(rig.tileOverlaps().isEmpty, "precondition: the mis-land overlaps: \(rig.tileFrames)")
+        XCTAssertEqual(rig.treeIDs, [1, 2], "nothing left out")
+        XCTAssertFalse(lines.contains { $0.contains("source=parkedFollowUp verdict=cannotFit") },
+                       "no drop: \(lines.filter { $0.hasPrefix("layout fit") })")
+        XCTAssertFalse(rig.engine.unverifiedLayouts.isEmpty, "degraded, as next")
+    }
+
+    /// the recovery floats a dropped window 250 ms after its pass. a retile
+    /// in between leaves it out and writes it nothing
+    func testRetileWithin250msDoesNotWriteTheDroppedWindow() {
+        let rig = ParkedRevealRig([1: CGSize(width: 600, height: 500), 2: CGSize(width: 600, height: 500),
+                                   3: CGSize(width: 200, height: 150)])
+        _ = rig.reveal()
+        let dropped = Set(rig.windows.map(\.windowID)).subtracting(rig.treeIDs)
+        XCTAssertEqual(dropped.count, 1, "precondition: the follow-up dropped one")
+        rig.engine.pendingRecoverySource = { dropped }
+        rig.sizesWritten = []
+
+        _ = rig.reveal()
+
+        XCTAssertTrue(rig.treeIDs.isDisjoint(with: dropped), "still out of the tree")
+        XCTAssertFalse(rig.sizesWritten.contains { dropped.contains($0.0) },
+                       "no write to the dropped window: \(rig.sizesWritten)")
+    }
+
+    /// 3 is maximized over 1 / 2 / 3, then the workspace is shown from the
+    /// hide corner. 1 and 2 can't share the screen and nothing lands, so
+    /// the parked follow-up drops one of them by its overlaps, still in the
+    /// tree the pass holds. 3, now capped, refuses the full frame. the
+    /// maximize-end pass lays out the rest without the drop and never
+    /// writes it, and the drop goes to the admission recovery and floats
+    func testAMaximizeEndAfterAParkedDropNeverWritesTheDroppedWindow() throws {
+        let rig = ParkedRevealRig([1: CGSize(width: 600, height: 500), 2: CGSize(width: 600, height: 500),
+                                   3: CGSize(width: 200, height: 150)])
+        let three = try XCTUnwrap(rig.windows.first { $0.windowID == 3 })
+        let parked = rig.frames
+        XCTAssertEqual(rig.engine.maximize(three, onWorkspace: 1, screen: rig.screen), .maximized)
+        rig.frames = parked
+        rig.caps[3] = CGSize(width: 300, height: 300)
+        // 1's floor is known, so once 2 teaches its own the floors are why
+        // nothing fits and the follow-up may drop
+        rig.knowFloor(1, width: 600, height: 500)
+        // 1 lands 30 pt right wherever it is put, over 2, so the follow-up's
+        // re-ask is not accepted either: its drop stays in the tree the
+        // pass holds
+        rig.landPosition = { id, p in id == 1 ? CGPoint(x: p.x + 30, y: p.y) : p }
+        rig.sizesWritten = []
+
+        var lines: [String] = []
+        lines = loggedLines { _ = rig.reveal() }
+
+        XCTAssertTrue(lines.contains { $0.contains("source=parkedFollowUp verdict=cannotFit") },
+                      "the follow-up dropped: \(lines.filter { $0.hasPrefix("layout fit") })")
+        XCTAssertTrue(lines.contains { $0.contains("maximize ended: 3 refused the full frame") },
+                      "reached the maximize end: \(lines.filter { $0.contains("maximize") })")
+        let dropped = Set(rig.windows.map(\.windowID)).subtracting(rig.treeIDs)
+        XCTAssertEqual(dropped.count, 1, "one of 1 and 2 left out: \(rig.treeIDs)")
+        XCTAssertFalse(dropped.contains(3))
+        // the end pass's writes follow 3's last full-frame write
+        let fill = rig.rect.insetBy(dx: rig.engine.outerPadding, dy: rig.engine.outerPadding).size
+        let start = try XCTUnwrap(rig.sizesWritten.lastIndex { $0.0 == 3 && $0.1 == fill },
+                                  "3 was asked for the full frame: \(rig.sizesWritten)")
+        let endPass = rig.sizesWritten[(start + 1)...]
+        XCTAssertFalse(endPass.isEmpty, "the end pass wrote the rest")
+        XCTAssertFalse(endPass.contains { dropped.contains($0.0) }, "no write to the drop: \(Array(endPass))")
+        XCTAssertNil(rig.engine.maximizedWindowID(onWorkspace: 1, screen: rig.screen))
+
+        // the drop reaches the admission recovery, which floats it in place
+        let recovery = AdmissionRecovery()
+        var scheduled: [() -> Void] = []
+        var floated: [(CGWindowID, String)] = []
+        let live = Dictionary(uniqueKeysWithValues: rig.windows.map { ($0.windowID, $0) })
+        recovery.schedule = { _, body in scheduled.append(body) }
+        recovery.liveWindow = { live[$0] }
+        recovery.workspaceFor = { live[$0] != nil ? 1 : nil }
+        recovery.homeScreenForWorkspace = { [screen = rig.screen] _ in screen }
+        recovery.isWorkspaceVisible = { _ in true }
+        recovery.isReadable = { _ in true }
+        recovery.isTiled = { id in rig.treeIDs.contains(id) }
+        recovery.floatInPlace = { window, reason in floated.append((window.windowID, reason)) }
+        recovery.noteDropped(rig.engine.takeFitDrops())
+        scheduled.forEach { $0() }
+        XCTAssertEqual(floated.map(\.0), Array(dropped))
+        XCTAssertEqual(floated.map(\.1), [AdmissionRecovery.fitDropCause])
+    }
+
+    // MARK: - the gate's drops on every exit
+
+    /// the gate drops 3, whose known floor is wider than the screen, before
+    /// the first write. 1 lands 5 pt off wherever it is put, so nothing
+    /// overlaps, and the parked originals refuse the rollback. 3 leaves the
+    /// tree all the same instead of staying tiled in the hide corner
+    func testAGateDropLeavesTheTreeWhenTheParkedFollowUpFindsNoOverlap() {
+        let rig = ParkedRevealRig([1: .zero, 2: .zero, 3: .zero])
+        rig.knowFloor(3, width: 1200)
+        rig.landPosition = { id, p in id == 1 ? CGPoint(x: p.x + 5, y: p.y) : p }
+
+        let result = rig.reveal()
+
+        XCTAssertFalse(rig.treeIDs.contains(3), "3 left the tree: \(rig.treeIDs)")
+        XCTAssertTrue(result.droppedIDs.contains(3), "and the caller hears of it: \(result.droppedIDs)")
+        XCTAssertFalse(rig.sizesWritten.contains { $0.0 == 3 }, "3 was never written")
+    }
+
+    /// whichever way the attempt ends, the window the gate dropped before
+    /// the first write is out of the tree, reported as dropped and never
+    /// written. each case checks it reached the exit it names
+    func testTheGatesDropIsAppliedOnEveryExitOfTheAttempt() {
+        for exit in AttemptExit.allCases {
+            let rig = ParkedRevealRig([1: .zero, 2: .zero, 3: .zero])
+            rig.knowFloor(3, width: 1200)
+            let standing: [CGWindowID: CGPoint] = [1: CGPoint(x: 100, y: 100), 2: CGPoint(x: 500, y: 100)]
+            switch exit {
+            case .accepted:
+                break
+            case .rejectedRestored:
+                // on screen, and only the candidate's spot is off
+                for (id, origin) in standing { rig.frames[id] = CGRect(origin: origin, size: CGSize(width: 300, height: 200)) }
+                rig.landPosition = { id, p in
+                    id == 1 && p != standing[1] ? CGPoint(x: p.x + 5, y: p.y) : p
+                }
+            case .degraded:
+                // on screen, and the rollback lands off too
+                for (id, origin) in standing { rig.frames[id] = CGRect(origin: origin, size: CGSize(width: 300, height: 200)) }
+                rig.landPosition = { id, p in id == 1 ? CGPoint(x: p.x + 5, y: p.y) : p }
+            case .parkedRefused:
+                rig.landPosition = { id, p in id == 1 ? CGPoint(x: p.x + 5, y: p.y) : p }
+            case .parkedDeadline:
+                rig.spendBudgetAfterSizeWrites = 1
+            case .superseded:
+                rig.afterSizeWrite = { [unowned rig] count in
+                    if count == 1 { _ = rig.engine.beginLayoutGeneration() }
+                }
+            case .keptUnverified:
+                rig.jitter = [1]
+            case .axRetryAccepted:
+                rig.busyWrites = [1: 1]
+            case .axRetryRefused:
+                rig.busyWrites = [1: 1000]
+            case .adjustedAccepted:
+                // 2 needs 600 wide, which nobody knew
+                rig.floors[2] = CGSize(width: 600, height: 0)
+            case .reaskAccepted:
+                // 2 needs 950 wide: no side by side holds it, stacked does
+                rig.floors[2] = CGSize(width: 950, height: 300)
+            case .parkedFollowUpAccepted:
+                rig.floors[1] = CGSize(width: 600, height: 400)
+                rig.floors[2] = CGSize(width: 600, height: 200)
+            }
+
+            var result: TilingEngine.AdmissionResult?
+            let lines = loggedLines {
+                result = exit == .keptUnverified
+                    ? rig.engine.retryAdmission(rig.windows, onWorkspace: rig.workspace, screen: rig.screen,
+                                                bypassingMinimaBefore: [:], keepingUnverifiedOnTimeout: true)
+                    : rig.reveal()
+            }
+
+            XCTAssertTrue(exit.reached(lines, rig.engine), "\(exit) reached: \(lines.filter { $0.contains("verified layout") })")
+            XCTAssertFalse(rig.treeIDs.contains(3), "\(exit): 3 left the tree: \(rig.treeIDs)")
+            XCTAssertTrue(result?.droppedIDs.contains(3) == true, "\(exit): 3 reported dropped: \(result?.droppedIDs ?? [])")
+            XCTAssertFalse(rig.sizesWritten.contains { $0.0 == 3 }, "\(exit): 3 never written")
+            XCTAssertFalse(lines.contains { $0.hasPrefix("layout unplaced:") }, "\(exit): \(lines.filter { $0.hasPrefix("layout unplaced:") })")
+            XCTAssertFalse(lines.contains { $0.hasPrefix("layout write of a fit drop refused") }, "\(exit)")
+        }
+    }
+
+    /// the gate drops 3 on known floors. the first pass then teaches that
+    /// 2 needs 950, and the re-ask judges again. it judges the gate's rest,
+    /// so it can never keep 3, write it and then lose it again
+    func testAReaskNeverBringsBackAGateDrop() {
+        let rig = ParkedRevealRig([1: .zero, 2: .zero, 3: .zero])
+        rig.knowFloor(2, width: 450, height: 400, real: CGSize(width: 950, height: 400))
+        rig.knowFloor(3, width: 600, height: 400)
+        rig.knowFloor(1, width: 0, height: 400)
+
+        var result: TilingEngine.AdmissionResult?
+        let lines = loggedLines { result = rig.reveal() }
+
+        XCTAssertTrue(lines.contains { $0.contains("source=tile verdict=cannotFit drop=[3]") },
+                      "precondition: the gate dropped 3: \(lines.filter { $0.hasPrefix("layout fit") })")
+        XCTAssertFalse(rig.sizesWritten.contains { $0.0 == 3 }, "3 never written: \(rig.sizesWritten)")
+        XCTAssertFalse(rig.treeIDs.contains(3))
+        // the gate's drop of 3 is final; the write then teaches 2's real floor and the
+        // re-ask drops 2 as well. fewest holds per judgment, not per pass
+        XCTAssertEqual(result?.droppedIDs, [2, 3])
+        XCTAssertEqual(rig.treeIDs, [1])
+        XCTAssertTrue(rig.treeIDs.isDisjoint(with: result?.droppedIDs ?? []), "a drop is out of the tree")
+        XCTAssertFalse(lines.contains { $0.contains("source=reask") && $0.contains("kept=[1, 3]") },
+                       "the re-ask never sees 3")
+        XCTAssertTrue(rig.tileOverlaps().isEmpty, "no two tiles overlap: \(rig.tileFrames)")
+        XCTAssertFalse(lines.contains { $0.hasPrefix("layout write of a fit drop refused") })
+    }
+
+    // MARK: - the unplaced-member notice
+
+    /// a plain accepted reveal places every member: no notice
+    func testAnAcceptedPassLogsNoUnplacedMember() {
+        let rig = ParkedRevealRig([1: .zero, 2: .zero])
+
+        let lines = loggedLines { _ = rig.reveal() }
+
+        XCTAssertTrue(rig.engine.unverifiedLayouts.isEmpty, "precondition: accepted")
+        XCTAssertFalse(lines.contains { $0.hasPrefix("layout unplaced:") }, "\(lines)")
+    }
+
+    /// a pass that could not read its originals wrote nothing: no notice
+    func testAnAttemptThatWroteNothingLogsNoUnplacedMember() {
+        let rig = ParkedRevealRig([1: .zero, 2: .zero])
+        rig.frames[2] = nil
+
+        let lines = loggedLines { _ = rig.reveal() }
+
+        XCTAssertTrue(rig.sizesWritten.isEmpty, "precondition: nothing written")
+        XCTAssertTrue(lines.contains { $0.hasPrefix("verified layout degraded") }, "precondition: \(lines)")
+        XCTAssertFalse(lines.contains { $0.hasPrefix("layout unplaced:") }, "\(lines)")
+    }
+
+    /// a member that joins the tree mid-attempt is in the tree when the
+    /// attempt ends, but no layout of it placed the member: one notice
+    /// names the source and the id
+    func testAMemberNoLayoutPlacedIsNamedOnce() {
+        let rig = ParkedRevealRig([1: .zero, 2: .zero])
+        let tree = BSPTree()
+        for window in rig.windows { _ = tree.insert(window) }
+        let late = makeWindow(id: 9)
+        rig.afterSizeWrite = { count in if count == 1 { _ = tree.insert(late) } }
+
+        let lines = loggedLines {
+            _ = rig.engine.applyVerifiedLayout(tree, in: rig.rect, generation: rig.engine.beginLayoutGeneration(),
+                                               fitSource: "probe", fitScope: "ws=1 key=test")
+        }
+
+        let notices = lines.filter { $0.hasPrefix("layout unplaced:") }
+        XCTAssertEqual(notices.count, 1, "\(lines)")
+        XCTAssertTrue(notices.first?.contains("ws=1 key=test source=probe") == true, "\(notices)")
+        XCTAssertTrue(notices.first?.contains("ids=[9]") == true, "\(notices)")
+    }
+
+
+    // MARK: - the fit gate, automatic policy
+
+    /// known floors on the engine side, as earlier passes taught them
+    private func knownFloors(_ floors: [CGWindowID: CGFloat], in tree: BSPTree, engine: TilingEngine,
+                             provenance: MinSizeProvenance = .observed) {
+        for window in tree.allWindows {
+            guard let width = floors[window.windowID] else { continue }
+            window.observedMinSize = CGSize(width: width, height: 0)
+            window.minSizeProvenance = provenance
+        }
+        engine.primeMinimumSizes(tree.allWindows)
+    }
+
+    /// the bug's 15:58 shape: a parked pair revealed side by side, whose
+    /// known floors only fit stacked. the gate stacks it before the first
+    /// write, so no side-by-side frame ever goes out and nothing degrades
+    func testRevealOfAKnownInfeasibleSplitStacksBeforeAnyWrite() throws {
+        let floors: [CGWindowID: CGFloat] = [401: 400, 402: 600]
+        let fixture = hiddenOriginalFixture(mode: .floors(floors))
+        knownFloors(floors, in: fixture.tree, engine: fixture.engine)
+        let inner = fixture.usable.insetBy(dx: fixture.engine.outerPadding, dy: fixture.engine.outerPadding)
+
+        let outcome = fixture.engine.applyVerifiedLayout(fixture.tree, in: fixture.usable,
+                                                         generation: fixture.generation)
+
+        guard case .accepted = outcome else { return XCTFail("expected the stacked reveal to land, got \(outcome)") }
+        XCTAssertFalse(fixture.trace.sizesWritten.isEmpty)
+        XCTAssertTrue(fixture.trace.sizesWritten.allSatisfy { abs($0.1.width - inner.width) < 0.5 },
+                      "every size written is already stacked: \(fixture.trace.sizesWritten)")
+        XCTAssertEqual(fixture.tree.root.splitOverride, .vertical)
+        XCTAssertTrue(fixture.tree.root.splitOverrideIsAutomatic)
+        XCTAssertEqual(fixture.tree.lastLayoutRect, fixture.usable, "the pin was chosen for this rect")
+        XCTAssertTrue(fixture.trace.hiddenPositionWrites.isEmpty)
+    }
+
+    /// seeded guesses never reshape: the saved side-by-side shape goes out
+    /// as it is
+    func testRevealWithOnlySeededFloorsWritesTheSavedShape() {
+        let fixture = hiddenOriginalFixture(mode: .success)
+        knownFloors([401: 400, 402: 600], in: fixture.tree, engine: fixture.engine, provenance: .seeded)
+        let before = fixture.tree.structuralFingerprint()
+
+        let outcome = fixture.engine.applyVerifiedLayout(fixture.tree, in: fixture.usable,
+                                                         generation: fixture.generation)
+
+        guard case .accepted = outcome else { return XCTFail("expected the saved shape to land, got \(outcome)") }
+        XCTAssertEqual(fixture.trace.frames, fixture.targets)
+        XCTAssertEqual(fixture.tree.structuralFingerprint(), before, "the shape and ratios are unchanged")
+    }
+
+    /// nothing is known before the reveal. the side-by-side candidate is
+    /// refused and teaches both floors, the adjusted pass cannot hold them,
+    /// and the re-ask stacks the pair. its later pass lands, and the tree
+    /// takes the stacked root
+    func testRefusalReaskReshapesAnIncumbentTree() throws {
+        let fixture = hiddenOriginalFixture(mode: .floors([401: 600, 402: 600]))
+        XCTAssertTrue(fixture.engine.knownMinimumSizes.isEmpty, "precondition: no floor known")
+        let inner = fixture.usable.insetBy(dx: fixture.engine.outerPadding, dy: fixture.engine.outerPadding)
+        let rootBefore = fixture.tree.root
+
+        let outcome = fixture.engine.applyVerifiedLayout(fixture.tree, in: fixture.usable,
+                                                         generation: fixture.generation)
+
+        guard case .accepted = outcome else { return XCTFail("expected the re-ask to land, got \(outcome)") }
+        XCTAssertTrue(fixture.trace.sizesWritten.contains { $0.1.width < 600 }, "the first pass went out side by side")
+        XCTAssertEqual(fixture.engine.knownMinimumSizes[401]?.size.width, 600)
+        XCTAssertEqual(fixture.engine.knownMinimumSizes[402]?.size.width, 600)
+        XCTAssertFalse(fixture.tree.root === rootBefore, "the tree took the re-ask's root")
+        XCTAssertEqual(fixture.tree.root.splitOverride, .vertical)
+        XCTAssertTrue(fixture.tree.root.splitOverrideIsAutomatic)
+        for id in [CGWindowID(401), 402] {
+            XCTAssertEqual(fixture.trace.frames[id]?.width ?? 0, inner.width, accuracy: 0.5, "\(id)")
+        }
+    }
+
+    /// 951's known floor rules out side by side, so the gate stacks the
+    /// pair. 952's first move times out once. the root the gate judged is
+    /// what the tree keeps, whichever retry lands it
+    private func reshapedTimeoutFixture(arriving: Bool)
+        -> (engine: TilingEngine, tree: BSPTree, usable: CGRect, originals: [CGWindowID: CGRect],
+            frames: () -> [CGWindowID: CGRect], timedOut: () -> Bool) {
+        let left = makeWindow(id: 951)
+        let right = makeWindow(id: 952)
+        let tree = BSPTree()
+        XCTAssertTrue(tree.insert(left, maxDepth: 3))
+        XCTAssertTrue(tree.insert(right, maxDepth: 3))
+        let usable = CGRect(x: 0, y: 0, width: 1600, height: 1000)
+        // arriving: 952 stands off the rect, on the screen it came from
+        let originals: [CGWindowID: CGRect] = [
+            951: CGRect(x: 8, y: 8, width: 700, height: 900),
+            952: CGRect(x: arriving ? 1700 : 800, y: 8, width: 700, height: 900)
+        ]
+        var frames = originals
+        var now: TimeInterval = 0
+        var timedOut = false
+        let engine = TilingEngine(displayManager: DisplayManager(screenSource: { [] }),
+                                  frameSizingIOFactory: { _, generation in
+            FrameSizingIO(
+                setMessagingTimeout: { _, _ in .success },
+                writeSize: { id, size, _ in frames[id]?.size = size; return .success },
+                writePosition: { id, position, timeout in
+                    if id == 952, position != originals[952]!.origin, !timedOut {
+                        timedOut = true
+                        now += timeout * 0.95
+                        return .cannotComplete
+                    }
+                    frames[id]?.origin = position
+                    return .success
+                },
+                readPosition: { id, _ in (.success, frames[id]?.origin) },
+                readSize: { id, _ in (.success, frames[id]?.size) },
+                now: { now }, sleep: { now += $0 }, currentGeneration: generation)
+        })
+        left.observedMinSize = CGSize(width: 1400, height: 0)
+        left.minSizeProvenance = .observed
+        engine.primeMinimumSizes([left, right])
+        return (engine, tree, usable, originals, { frames }, { timedOut })
+    }
+
+    private func assertTookTheStackedRoot(_ tree: BSPTree, usable: CGRect, actual: [CGWindowID: CGRect],
+                                          file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(tree.root.splitOverride, .vertical, file: file, line: line)
+        XCTAssertTrue(tree.root.splitOverrideIsAutomatic, file: file, line: line)
+        let published = Dictionary(uniqueKeysWithValues: tree.layout(
+            in: usable, gap: TilingConfig.defaultGap, padding: TilingConfig.defaultOuterPadding
+        ).map { ($0.0.windowID, $0.1) })
+        XCTAssertEqual(published, actual, "the tree describes what landed", file: file, line: line)
+    }
+
+    /// 952 stands on the rect: the rollback runs, then the timeout
+    /// recovery writes the stacked layout again and it lands
+    func testReshapeSwapsTheRootOnTheTimeoutRecovery() {
+        let f = reshapedTimeoutFixture(arriving: false)
+
+        let outcome = f.engine.applyVerifiedLayout(f.tree, in: f.usable, generation: f.engine.beginLayoutGeneration(),
+                                                   originalFrames: f.originals)
+
+        guard case let .accepted(actual, _) = outcome else { return XCTFail("expected the recovery to land, got \(outcome)") }
+        XCTAssertTrue(f.timedOut())
+        assertTookTheStackedRoot(f.tree, usable: f.usable, actual: actual)
+    }
+
+    /// 952 arrives from off the rect: it is written again before any
+    /// rollback, and that lands
+    func testReshapeSwapsTheRootOnTheTimeoutRetry() {
+        let f = reshapedTimeoutFixture(arriving: true)
+
+        let outcome = f.engine.applyVerifiedLayout(f.tree, in: f.usable, generation: f.engine.beginLayoutGeneration(),
+                                                   originalFrames: f.originals)
+
+        guard case let .accepted(actual, _) = outcome else { return XCTFail("expected the retry to land, got \(outcome)") }
+        XCTAssertTrue(f.timedOut())
+        assertTookTheStackedRoot(f.tree, usable: f.usable, actual: actual)
+    }
+
     func testHiddenOriginalsCanCompleteVerifiedReveal() {
         let fixture = hiddenOriginalFixture(mode: .success)
 
@@ -826,6 +1399,159 @@ private enum OrdinaryEntryPoint: CaseIterable {
         case .tileWindowsWithNewcomer: 121
         case .swapWindows: 131
         }
+    }
+}
+
+/// pairs whose frames share more than a point each way
+private func overlappingPairs(_ frames: [CGWindowID: CGRect]) -> [(CGWindowID, CGWindowID)] {
+    let ids = frames.keys.sorted()
+    var pairs: [(CGWindowID, CGWindowID)] = []
+    for (i, a) in ids.enumerated() {
+        for b in ids[(i + 1)...] {
+            let shared = frames[a]!.intersection(frames[b]!)
+            if !shared.isNull, shared.width > 1, shared.height > 1 { pairs.append((a, b)) }
+        }
+    }
+    return pairs
+}
+
+/// how a verified-layout attempt ended, and how a test sees that it did
+private enum AttemptExit: CaseIterable {
+    case accepted, rejectedRestored, degraded, parkedRefused, parkedDeadline, superseded
+    case keptUnverified, axRetryAccepted, axRetryRefused
+    case adjustedAccepted, reaskAccepted, parkedFollowUpAccepted
+
+    func reached(_ lines: [String], _ engine: TilingEngine) -> Bool {
+        let verdicts = lines.filter { $0.hasPrefix("verified layout") }
+        let accepted = engine.unverifiedLayouts.isEmpty
+        switch self {
+        case .accepted:
+            return verdicts.isEmpty && accepted && !lines.contains { $0.contains("phase=adjusted") }
+        case .keptUnverified: return verdicts.contains { $0.hasPrefix("verified layout kept unverified") }
+        case .axRetryAccepted:
+            return verdicts.contains { $0.hasPrefix("verified layout AX timeout retry accepted") } && accepted
+        case .axRetryRefused: return verdicts.contains { $0.hasPrefix("verified layout AX timeout retry refused") }
+        case .adjustedAccepted:
+            return accepted && lines.contains { $0.contains("phase=adjusted") && $0.contains("verdict=accepted") }
+                && !lines.contains { $0.contains("source=reask") }
+        case .reaskAccepted: return accepted && lines.contains { $0.hasPrefix("layout fit re-ask accepted") }
+        case .parkedFollowUpAccepted:
+            return accepted && lines.contains { $0.hasPrefix("layout fit parked follow-up accepted") }
+        case .rejectedRestored: return verdicts.contains { $0.hasPrefix("verified layout rejected and restored") }
+        case .degraded: return verdicts.contains { $0.contains("degraded") && $0.contains("attempted=true") }
+        case .parkedRefused:
+            return verdicts.contains { $0.contains("restoration=outsideUsableFrame") && $0.contains("attempted=false") }
+        case .parkedDeadline: return verdicts.contains { $0.contains("degraded: candidate=deadlineExceeded") }
+        case .superseded: return verdicts.contains { $0.contains("superseded") }
+        }
+    }
+}
+
+private final class ParkedRevealScreen: SyntheticScreen {
+    override var frame: NSRect { NSRect(x: 0, y: 0, width: 1000, height: 700) }
+    override var visibleFrame: NSRect { frame }
+}
+
+/// A workspace shown from the hide corner: its tiles, seeded in a tree on
+/// a 1000x700 screen, stand parked past the screen's far corner. Every
+/// write lands, but a size under a window's floor reads back at the floor,
+/// as a real app keeps it. Nothing is known about the floors beforehand.
+private final class ParkedRevealRig {
+    let screen = ParkedRevealScreen()
+    let engine: TilingEngine
+    let windows: [HyprWindow]
+    let workspace = 1
+    var frames: [CGWindowID: CGRect] = [:]
+    var floors: [CGWindowID: CGSize]
+    /// the largest size a window takes, as an app with a maximum keeps it
+    var caps: [CGWindowID: CGSize] = [:]
+    var sizesWritten: [(CGWindowID, CGSize)] = []
+    /// after this many size writes the clock jumps past the pass budget
+    var spendBudgetAfterSizeWrites: Int?
+    /// where a position write lands instead, as an app that nudges itself
+    var landPosition: ((CGWindowID, CGPoint) -> CGPoint)?
+    /// runs after every size write, with the count so far
+    var afterSizeWrite: ((Int) -> Void)?
+    /// how many more writes to a window time out, as a busy app's do
+    var busyWrites: [CGWindowID: Int] = [:]
+    /// windows whose position never reads the same twice
+    var jitter: Set<CGWindowID> = []
+    private var jitterFlip = false
+    private var now: TimeInterval = 0
+
+    init(_ floors: [CGWindowID: CGSize]) {
+        self.floors = floors
+        windows = floors.keys.sorted().map { makeWindow(id: $0) }
+        var io: ((@escaping () -> UInt64) -> FrameSizingIO)?
+        let screen = self.screen
+        engine = TilingEngine(displayManager: DisplayManager(screenSource: { [screen] }),
+                              frameSizingIOFactory: { _, generation in io!(generation) })
+        for window in windows {
+            frames[window.windowID] = CGRect(x: 999, y: 699, width: 480, height: 400)
+        }
+        io = { [unowned self] generation in
+            FrameSizingIO(
+                setMessagingTimeout: { _, _ in .success },
+                writeSize: { [unowned self] id, size, timeout in
+                    if busy(id, timeout) { return .cannotComplete }
+                    sizesWritten.append((id, size))
+                    let floor = self.floors[id] ?? .zero
+                    let cap = caps[id] ?? CGSize(width: CGFloat.greatestFiniteMagnitude,
+                                                 height: CGFloat.greatestFiniteMagnitude)
+                    frames[id]?.size = CGSize(width: min(max(size.width, floor.width), cap.width),
+                                              height: min(max(size.height, floor.height), cap.height))
+                    if let spend = spendBudgetAfterSizeWrites, sizesWritten.count == spend {
+                        now += PassBudget.total - PassBudget.floor / 2
+                    }
+                    afterSizeWrite?(sizesWritten.count)
+                    return .success
+                },
+                writePosition: { [unowned self] id, position, timeout in
+                    if busy(id, timeout) { return .cannotComplete }
+                    frames[id]?.origin = landPosition?(id, position) ?? position
+                    return .success
+                },
+                readPosition: { [unowned self] id, _ in
+                    guard jitter.contains(id), let origin = frames[id]?.origin else { return (.success, frames[id]?.origin) }
+                    jitterFlip.toggle()
+                    return (.success, CGPoint(x: origin.x + (jitterFlip ? 3 : 0), y: origin.y))
+                },
+                readSize: { [unowned self] id, _ in (.success, frames[id]?.size) },
+                now: { [unowned self] in now },
+                sleep: { [unowned self] in now += $0 },
+                currentGeneration: generation)
+        }
+        _ = engine.seedTree(windows, onWorkspace: workspace, screen: screen)
+    }
+
+    /// a write to a busy window spends its whole timeout and fails
+    private func busy(_ id: CGWindowID, _ timeout: TimeInterval) -> Bool {
+        guard let left = busyWrites[id], left > 0 else { return false }
+        busyWrites[id] = left - 1
+        now += timeout
+        return true
+    }
+
+    var rect: CGRect { engine.displayManager.cgRect(for: screen) }
+    var tree: BSPTree? { engine.existingTree(forWorkspace: workspace, screen: screen) }
+    var treeIDs: Set<CGWindowID> { Set(tree?.allWindows.map(\.windowID) ?? []) }
+    /// where each window of the tree stands now
+    var tileFrames: [CGWindowID: CGRect] { frames.filter { treeIDs.contains($0.key) } }
+
+    func reveal() -> TilingEngine.AdmissionResult {
+        engine.tileWindows(windows, onWorkspace: workspace, screen: screen)
+    }
+
+    func tileOverlaps() -> [(CGWindowID, CGWindowID)] { overlappingPairs(tileFrames) }
+
+    /// a floor an earlier pass taught the engine, so the gate knows it.
+    /// `real` is what the app holds, when the engine's floor is stale
+    func knowFloor(_ id: CGWindowID, width: CGFloat, height: CGFloat = 0, real: CGSize? = nil) {
+        floors[id] = real ?? CGSize(width: width, height: max(height, floors[id]?.height ?? 0))
+        let window = windows.first { $0.windowID == id }!
+        window.observedMinSize = CGSize(width: width, height: height)
+        window.minSizeProvenance = .observed
+        engine.primeMinimumSizes(windows)
     }
 }
 
@@ -1190,12 +1916,16 @@ private final class HiddenOriginalTrace {
         case unknownRead
         case deadline
         case positionRefusal
+        /// every write lands, but a width under a window's floor reads back
+        /// at the floor, as a real app keeps it
+        case floors([CGWindowID: CGFloat])
     }
 
     var frames: [CGWindowID: CGRect]
     var hiddenPositionWrites: [(CGWindowID, CGPoint)] = []
     private var now: TimeInterval = 0
     private(set) var sizeWriteCount = 0
+    private(set) var sizesWritten: [(CGWindowID, CGSize)] = []
     private var failedRead = false
     private let hiddenFrames: [CGWindowID: CGRect]
     private let mode: Mode
@@ -1211,8 +1941,10 @@ private final class HiddenOriginalTrace {
             setMessagingTimeout: { _, _ in .success },
             writeSize: { [self] id, size, _ in
                 sizeWriteCount += 1
+                sizesWritten.append((id, size))
                 var frame = frames[id] ?? .zero
                 frame.size = size
+                if case let .floors(floors) = mode { frame.size.width = max(size.width, floors[id] ?? 0) }
                 frames[id] = frame
                 if mode == .deadline, sizeWriteCount == 4 { now = 1 }
                 return .success

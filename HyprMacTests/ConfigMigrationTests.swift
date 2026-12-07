@@ -163,7 +163,11 @@ final class ConfigMigrationTests: XCTestCase {
         workspaceNames: ["4": "term"],
         keepFloatingWindowsInFront: true,
         focusBorderFlash: false,
-        doubleTapHyprTogglesCapsLock: true)
+        doubleTapHyprTogglesCapsLock: true,
+        offeredDefaultKeys: ["toggleMaximize"],
+        // both differ from the defaults
+        swipeBetweenWorkspaces: false,
+        swipeDirection: .natural)
 
     private let tolerantFields = [
         "focusFollowsMouse", "hyprKey", "excludedBundleIDs", "showMenuBarIndicator",
@@ -173,7 +177,8 @@ final class ConfigMigrationTests: XCTestCase {
         "dimInactiveWindows", "dimIntensity", "mouseHoverPollHz", "chromeFadeDurationSec",
         "windowCornerRadius", "scratchpadTileByDefault", "scratchpadRegionInset",
         "restoreLayoutOnLaunch", "windowRules", "workspaceNames", "focusBorderFlash",
-        "doubleTapHyprTogglesCapsLock", "keepFloatingWindowsInFront",
+        "doubleTapHyprTogglesCapsLock", "keepFloatingWindowsInFront", "offeredDefaultKeys",
+        "swipeBetweenWorkspaces", "swipeDirection",
     ]
 
     private func jsonObject(_ saved: SavedConfig) throws -> [String: Any] {
@@ -432,6 +437,255 @@ final class ConfigMigrationTests: XCTestCase {
                                                  fromVersion: ConfigMigration.schemaVersion(of: saved))
         XCTAssertEqual(merged.filter { $0.keyCode == 3 && $0.modifiers == .hypr }, [newHyprF])
         XCTAssertFalse(merged.contains { $0.action == .moveToNextEmptyWorkspace })
+    }
+
+    // MARK: - offered defaults: added once, a deleted one stays deleted
+
+    private let focusNext = Keybind(keyCode: 30, modifiers: .hypr, action: .cycleWindowFocus(1))
+    private let focusPrevious = Keybind(keyCode: 33, modifiers: .hypr, action: .cycleWindowFocus(-1))
+    private let windowRules = Keybind(keyCode: 34, modifiers: .hypr, action: .showWindowRules)
+
+    private func cycleBinds(_ binds: [Keybind]) -> [Keybind] {
+        binds.filter { if case .cycleWindowFocus = $0.action { return true }; return false }
+    }
+
+    // every default except the two cycle keys: what a config from before them holds
+    private var olderDefaults: [Keybind] { Keybind.defaults.filter { cycleBinds([$0]).isEmpty } }
+    private var olderOffered: Set<String> {
+        Keybind.defaultKeyNames.subtracting(["cycleWindowFocus(1)", "cycleWindowFocus(-1)"])
+    }
+
+    private func tempStore() throws -> (ConfigStore, URL, () -> Void) {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("OfferedDefaults-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let local = dir.appendingPathComponent("config.json")
+        let store = ConfigStore(localConfigURL: local,
+                                monitorConfigURL: dir.appendingPathComponent("monitor-config.json"),
+                                iCloudRootURL: dir.appendingPathComponent("cloud", isDirectory: true))
+        return (store, local, { try? fm.removeItem(at: dir) })
+    }
+
+    private func load(_ store: ConfigStore) -> UserConfig {
+        let config = UserConfig(store: store, iCloudSyncEnabled: false, repairsOnLaunch: false)
+        store.stopFileWatcher()
+        return config
+    }
+
+    // the names are config.json data, so they follow the frozen wire keys
+    func testDefaultKeyNamesComeFromTheWireFormatAndAreUnique() {
+        XCTAssertEqual(Keybind.defaultKeyNames.count, Keybind.defaults.count)
+        XCTAssertEqual(Action.cycleWindowFocus(-1).defaultKeyName, "cycleWindowFocus(-1)")
+        // legacy wire keys, not case names
+        XCTAssertEqual(Action.switchWorkspace(10).defaultKeyName, "switchDesktop(10)")
+        XCTAssertEqual(Action.focusDirection(.left).defaultKeyName, "focusDirection(left)")
+        XCTAssertEqual(Action.moveWindowToMonitor(.up).defaultKeyName, "moveWorkspaceToMonitor(up)")
+        XCTAssertEqual(Action.launchApp(bundleID: "com.apple.Terminal").defaultKeyName,
+                       "launchApp(com.apple.Terminal)")
+        XCTAssertEqual(Action.toggleMaximize.defaultKeyName, "toggleMaximize")
+    }
+
+    func testFreshInstallLoadsWithBothCycleKeys() throws {
+        let (store, _, cleanup) = try tempStore()
+        defer { cleanup() }
+        let config = load(store)
+        XCTAssertEqual(config.keybinds, Keybind.defaults)
+        XCTAssertEqual(cycleBinds(config.keybinds), [focusNext, focusPrevious])
+    }
+
+    // MARK: - the trackpad swipe: on and Inverted unless the file says otherwise
+
+    func testFreshInstallHasTheSwipeOnAndInverted() throws {
+        let (store, _, cleanup) = try tempStore()
+        defer { cleanup() }
+        let config = load(store)
+        XCTAssertTrue(config.swipeBetweenWorkspaces)
+        XCTAssertEqual(config.swipeDirection, .inverted)
+    }
+
+    // every config from before the swipe has neither key: upgraders get it on
+    func testAConfigFromBeforeTheSwipeLoadsWithItOnAndInverted() throws {
+        let (store, local, cleanup) = try tempStore()
+        defer { cleanup() }
+        try Data(#"{"keybinds":[],"gapSize":8,"outerPadding":8,"enabled":true}"#.utf8).write(to: local)
+        let config = load(store)
+        XCTAssertTrue(config.swipeBetweenWorkspaces)
+        XCTAssertEqual(config.swipeDirection, .inverted)
+    }
+
+    func testASavedSwipeChoiceStaysAndTheMouseResetPutsTheDefaultsBack() throws {
+        let (store, local, cleanup) = try tempStore()
+        defer { cleanup() }
+        try Data(#"{"keybinds":[],"gapSize":8,"outerPadding":8,"enabled":true,"swipeBetweenWorkspaces":false,"swipeDirection":"natural"}"#.utf8)
+            .write(to: local)
+        let config = load(store)
+        XCTAssertFalse(config.swipeBetweenWorkspaces)
+        XCTAssertEqual(config.swipeDirection, .natural)
+        config.resetToDefaults(.mouse)
+        XCTAssertTrue(config.swipeBetweenWorkspaces)
+        XCTAssertEqual(config.swipeDirection, .inverted)
+    }
+
+    // a file from before the list: the same keybinds an older build would
+    // load, plus the new cycle keys
+    func testOldConfigMigratesWithNoVisibleChange() {
+        let custom = Keybind(keyCode: 16, modifiers: .command, action: .toggleSplit)
+        let saved = olderDefaults.filter { $0 != windowRules } + [custom]
+        let merged = UserConfig.mergeDefaults(saved: saved, offered: nil)
+        // a deleted default comes back on this first load, as it always has
+        XCTAssertEqual(merged, saved + [focusNext, focusPrevious, windowRules])
+        XCTAssertEqual(merged, UserConfig.mergeNewDefaults(saved: saved))
+    }
+
+    func testNewDefaultArrivesOnce() {
+        let first = UserConfig.mergeDefaults(saved: olderDefaults, offered: olderOffered)
+        XCTAssertEqual(cycleBinds(first), [focusNext, focusPrevious])
+        let all = Keybind.defaultKeyNames
+        XCTAssertEqual(UserConfig.mergeDefaults(saved: first, offered: all), first)
+        // deleted afterward: offered already, so it stays out
+        let deleted = first.filter { $0 != focusNext }
+        XCTAssertEqual(cycleBinds(UserConfig.mergeDefaults(saved: deleted, offered: all)), [focusPrevious])
+    }
+
+    func testDeletedOlderDefaultStaysDeleted() {
+        let saved = Keybind.defaults.filter { $0 != windowRules }
+        XCTAssertEqual(UserConfig.mergeDefaults(saved: saved, offered: Keybind.defaultKeyNames), saved)
+    }
+
+    // binds that all failed to decode leave an empty list. better every
+    // default than none
+    func testEmptyKeybindsGetEveryDefaultEvenWithAList() {
+        XCTAssertEqual(UserConfig.mergeDefaults(saved: [], offered: Keybind.defaultKeyNames), Keybind.defaults)
+    }
+
+    // never take a chord the user bound to something else, and don't come
+    // back for it later when the chord frees up
+    func testNewDefaultOnATakenChordIsSkippedOnce() {
+        let holder = Keybind(keyCode: 30, modifiers: .hypr, action: .retileAll)
+        let saved = olderDefaults + [holder]
+        let merged = UserConfig.mergeDefaults(saved: saved, offered: olderOffered)
+        XCTAssertEqual(merged.filter { $0.id == holder.id }, [holder])
+        XCTAssertEqual(cycleBinds(merged), [focusPrevious])
+        // the next load reads the saved list, which names it
+        let freed = merged.filter { $0 != holder }
+        XCTAssertEqual(cycleBinds(UserConfig.mergeDefaults(saved: freed, offered: Keybind.defaultKeyNames)),
+                       [focusPrevious])
+    }
+
+    func testNewDefaultTheUserAlreadyBoundStaysOnTheirChord() {
+        let custom = Keybind(keyCode: 126, modifiers: [.hypr, .option], action: .cycleWindowFocus(1))
+        let merged = UserConfig.mergeDefaults(saved: olderDefaults + [custom], offered: olderOffered)
+        XCTAssertEqual(cycleBinds(merged), [custom, focusPrevious])
+    }
+
+    // an unknown name, from a newer build, changes nothing here. the save
+    // writes only this build's defaults, so the newer build offers its new
+    // ones again after an older build dropped their binds
+    func testSavedListIsThisBuildsDefaults() throws {
+        XCTAssertEqual(UserConfig.mergeDefaults(saved: Keybind.defaults,
+                                                offered: Keybind.defaultKeyNames.union(["someFutureAction"])),
+                       Keybind.defaults)
+        let (store, local, cleanup) = try tempStore()
+        defer { cleanup() }
+        let config = load(store)
+        config.gapSize = 10
+        let written = try JSONDecoder().decode(SavedConfig.self, from: Data(contentsOf: local))
+        XCTAssertEqual(written.offeredDefaultKeys, Keybind.defaultKeyNames.sorted())
+    }
+
+    func testDeletedDefaultStaysDeletedAfterARelaunch() throws {
+        let (store, local, cleanup) = try tempStore()
+        defer { cleanup() }
+        // a config from before the list and the cycle keys
+        let old = SavedConfig(version: 2, keybinds: olderDefaults, gapSize: 8, outerPadding: 8, enabled: true,
+                              focusFollowsMouse: nil, hyprKey: nil, excludedBundleIDs: nil,
+                              showMenuBarIndicator: nil, maxSplitsPerMonitor: nil, disabledMonitors: nil,
+                              showFocusBorder: nil, focusBorderColorHex: nil, floatingBorderColorHex: nil,
+                              focusBracketStyle: nil, focusBracketColorHex: nil, focusBracketRadius: nil,
+                              focusBracketThickness: nil, dimInactiveWindows: nil, dimIntensity: nil,
+                              mouseHoverPollHz: nil, chromeFadeDurationSec: nil, windowCornerRadius: nil,
+                              scratchpadTileByDefault: nil, scratchpadRegionInset: nil)
+        try JSONEncoder().encode(old).write(to: local)
+
+        let first = load(store)
+        XCTAssertEqual(cycleBinds(first.keybinds), [focusNext, focusPrevious])
+        first.keybinds = first.keybinds.removingBind(focusNext).removingBind(windowRules)
+
+        let written = try JSONDecoder().decode(SavedConfig.self, from: Data(contentsOf: local))
+        XCTAssertEqual(written.offeredDefaultKeys.map(Set.init), Keybind.defaultKeyNames)
+        XCTAssertEqual(written.version, ConfigMigration.currentVersion)
+
+        let dir = local.deletingLastPathComponent()
+        let second = load(ConfigStore(localConfigURL: local,
+                                      monitorConfigURL: dir.appendingPathComponent("monitor-config.json"),
+                                      iCloudRootURL: dir.appendingPathComponent("cloud", isDirectory: true)))
+        XCTAssertEqual(cycleBinds(second.keybinds), [focusPrevious])
+        XCTAssertFalse(second.keybinds.contains(windowRules))
+        XCTAssertEqual(second.keybinds, first.keybinds)
+    }
+
+    // MARK: - Restore Default Keys
+
+    func testRestoreAddsMissingDefaultsAndKeepsTheUsersBinds() {
+        let launcher = Keybind(keyCode: 0, modifiers: [.hypr, .option], action: .launchApp(bundleID: "com.apple.Safari"))
+        let binds = Keybind.defaults.filter { $0 != windowRules && $0 != focusPrevious } + [launcher]
+        let plan = UserConfig.restoreDefaultKeysPlan(for: binds)
+        XCTAssertEqual(plan.added, [focusPrevious, windowRules].sorted { a, b in
+            Keybind.defaults.firstIndex(of: a)! < Keybind.defaults.firstIndex(of: b)! })
+        XCTAssertTrue(plan.blocked.isEmpty)
+        XCTAssertTrue(plan.changesAnything)
+        XCTAssertEqual(plan.resultText, "Added 2 default keys.")
+        XCTAssertEqual(plan.addedList, "Focus Previous Window (Hypr+[), Show Window Rules (Hypr+I)")
+        let many = UserConfig.restoreDefaultKeysPlan(for: [launcher])
+        XCTAssertEqual(many.added, Keybind.defaults)
+        XCTAssertTrue(many.addedList.hasSuffix(" and \(Keybind.defaults.count - 4) more"), many.addedList)
+    }
+
+    func testRestoreReportsADefaultWhoseChordIsInUse() {
+        let holder = Keybind(keyCode: 30, modifiers: .hypr, action: .retileAll)
+        let binds = Keybind.defaults.filter { $0 != focusNext && $0 != windowRules } + [holder]
+        let plan = UserConfig.restoreDefaultKeysPlan(for: binds)
+        XCTAssertEqual(plan.added, [windowRules])
+        XCTAssertEqual(plan.blocked, [.init(bind: focusNext, holder: holder)])
+        XCTAssertEqual(plan.blockedText, "Focus Next Window wasn't added: Hypr+] is used by Retile All Spaces.")
+        XCTAssertEqual(plan.resultText,
+                       "Added 1 default key. Focus Next Window wasn't added: Hypr+] is used by Retile All Spaces.")
+    }
+
+    func testRestoreWithNothingToAddSaysSo() {
+        XCTAssertFalse(UserConfig.restoreDefaultKeysPlan(for: Keybind.defaults).changesAnything)
+        XCTAssertEqual(UserConfig.restoreDefaultKeysPlan(for: Keybind.defaults).resultText,
+                       "Every default key is already here.")
+        let holder = Keybind(keyCode: 30, modifiers: .hypr, action: .retileAll)
+        let onlyBlocked = UserConfig.restoreDefaultKeysPlan(
+            for: Keybind.defaults.filter { $0 != focusNext } + [holder])
+        XCTAssertFalse(onlyBlocked.changesAnything)
+        XCTAssertEqual(onlyBlocked.resultText,
+                       "No default keys were added. Focus Next Window wasn't added: Hypr+] is used by Retile All Spaces.")
+    }
+
+    func testRestoreAppliesAndSaves() throws {
+        let (store, local, cleanup) = try tempStore()
+        defer { cleanup() }
+        let config = load(store)
+        config.keybinds = config.keybinds.removingBind(windowRules)
+        let done = config.restoreDefaultKeys()
+        XCTAssertEqual(done.added, [windowRules])
+        XCTAssertTrue(config.keybinds.contains(windowRules))
+        let written = try JSONDecoder().decode(SavedConfig.self, from: Data(contentsOf: local))
+        XCTAssertTrue(written.keybinds.contains(windowRules))
+    }
+
+    // an older build (0.29.1) skips keys it doesn't know. the list is one more
+    // optional key, and a value this build can't read only costs the list
+    func testOfferedListIsOptionalAndTolerant() throws {
+        var object = try jsonObject(fullConfig)
+        XCTAssertEqual(object["offeredDefaultKeys"] as? [String], ["toggleMaximize"])
+        object["offeredDefaultKeys"] = 42
+        XCTAssertNil(try decode(object).offeredDefaultKeys)
+        XCTAssertEqual(try decode(object).gapSize, 12)
+        object.removeValue(forKey: "offeredDefaultKeys")
+        XCTAssertNil(try decode(object).offeredDefaultKeys)
     }
 
     func testWorkspaceTenDefaultsPreserveOccupiedChordsAndCustomBindings() {

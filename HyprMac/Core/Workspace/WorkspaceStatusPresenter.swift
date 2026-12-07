@@ -59,18 +59,6 @@ final class WorkspaceStatusPresenter {
             .map { workspaceManager.workspaceForScreen($0) }
     }
 
-    /// Workspaces that hold at least one live floating window.
-    private func workspacesWithFloatingWindows() -> Set<Int> {
-        var result = Set<Int>()
-        let liveFloating = stateCache.floatingWindowIDs.subtracting(stateCache.hiddenWindowIDs)
-        for workspace in Constants.workspaceRange {
-            if !workspaceManager.windowIDs(onWorkspace: workspace).isDisjoint(with: liveFloating) {
-                result.insert(workspace)
-            }
-        }
-        return result
-    }
-
     /// Workspaces with a window filling the display, tiled or floating.
     private func workspacesWithMaximizedWindow() -> Set<Int> {
         let floaters = maximizedFloaterIDs().subtracting(stateCache.hiddenWindowIDs)
@@ -78,15 +66,14 @@ final class WorkspaceStatusPresenter {
             .union(floaters.compactMap { workspaceManager.workspaceFor($0) })
     }
 
-    /// Publish workspace glyphs and monitor snapshots for the menu.
+    /// Publish the workspace numbers and monitor snapshots for the menu.
     func updateMenuBarState() {
         let active = Set(activeWorkspaces())
         let maximized = workspacesWithMaximizedWindow()
         let isFullscreen = !active.isDisjoint(with: maximized)
         let occupied = occupiedWorkspaces()
-        let floating = workspacesWithFloatingWindows()
-        let labelText = MenuBarPresentation.workspaceGlyphs(
-            active: active, occupied: occupied, floating: floating)
+        let numbersText = MenuBarPresentation.workspaceNumbers(active: active, occupied: occupied)
+        let numberEntries = MenuBarPresentation.workspaceNumberEntries(active: active, occupied: occupied)
         let enabledScreens = workspaceManager.enabledScreensLeftToRight()
         let monitors = enabledScreens.enumerated().map {
             index, screen in
@@ -101,44 +88,63 @@ final class WorkspaceStatusPresenter {
                         MenuBarWorkspaceBadge(
                             id: workspace,
                             isActive: active.contains(workspace),
-                            isOccupied: occupied.contains(workspace),
-                            hasFloatingWindows: floating.contains(workspace))
+                            isOccupied: occupied.contains(workspace))
                     })
             }
-        let cursorID = workspaceManager.screenID(for: displayManager.screenUnderCursor())
         let visible = monitors.map(\.currentWorkspace)
-        let focusedIndex = StatusSnapshot.focusedScreenIndex(
-            visibleWorkspaces: visible,
-            assigned: workspaceManager.regularWorkspaceWindowIDs(),
-            hidden: stateCache.hiddenWindowIDs,
-            focusedWindowID: focusController.lastFocusedID,
-            cursorScreenIndex: enabledScreens.firstIndex { workspaceManager.screenID(for: $0) == cursorID },
-            switchedTo: lastSwitchedWorkspace)
+        let focusedIndex = focusedScreenIndex(enabledScreens, visible: visible)
         let compactWorkspace = focusedIndex.map { visible[$0] }.map { workspace in
             MenuBarCompactWorkspace(
                 id: workspace,
-                hasFloatingWindows: floating.contains(workspace),
                 isMaximized: maximized.contains(workspace))
         }
-        let scratchpadCount = scratchpad.members.count
-        let scratchpadVisible = scratchpad.isVisible
+        let scratchpadHasWindows = !scratchpad.members(of: .main).isEmpty
+        // the menu bar box means main only
+        let scratchpadVisible = scratchpad.activeID == .main
 
         // focus changes call this in bursts; an unchanged value must not redraw the label
         DispatchQueue.main.async {
             let state = MenuBarState.shared
-            if state.labelText != labelText { state.labelText = labelText }
+            if state.numbersText != numbersText { state.numbersText = numbersText }
+            if state.numberEntries != numberEntries { state.numberEntries = numberEntries }
             if state.isFullscreen != isFullscreen { state.isFullscreen = isFullscreen }
             if state.monitors != monitors { state.monitors = monitors }
             if state.compactWorkspace != compactWorkspace { state.compactWorkspace = compactWorkspace }
-            if state.scratchpadCount != scratchpadCount { state.scratchpadCount = scratchpadCount }
+            if state.scratchpadHasWindows != scratchpadHasWindows { state.scratchpadHasWindows = scratchpadHasWindows }
             if state.scratchpadVisible != scratchpadVisible { state.scratchpadVisible = scratchpadVisible }
             if !state.hasData { state.hasData = true }
         }
     }
 
+    /// The enabled screen that has focus, by the compact badge's rule: the
+    /// one just switched on, else the focused window's, else the cursor's.
+    /// The trackpad swipe opens the overview here. nil only with no enabled screen.
+    func focusedScreen() -> NSScreen? {
+        let screens = workspaceManager.enabledScreensLeftToRight()
+        let visible = screens.map { workspaceManager.workspaceForScreen($0) }
+        return focusedScreenIndex(screens, visible: visible).map { screens[$0] }
+    }
+
+    private func focusedScreenIndex(_ screens: [NSScreen], visible: [Int]) -> Int? {
+        let cursorID = displayManager.screenUnderCursor().map(workspaceManager.screenID(for:))
+        return StatusSnapshot.focusedScreenIndex(
+            visibleWorkspaces: visible,
+            assigned: workspaceManager.regularWorkspaceWindowIDs(),
+            hidden: stateCache.hiddenWindowIDs,
+            focusedWindowID: focusController.lastFocusedID,
+            cursorScreenIndex: screens.firstIndex { workspaceManager.screenID(for: $0) == cursorID },
+            switchedTo: lastSwitchedWorkspace)
+    }
+
     /// Read-only. `windows` is a snapshot the caller already walked, so a
     /// refresh from a poll or a retile doesn't walk AX a second time.
-    func workspaceOverviewSnapshots(windows: [HyprWindow]? = nil) -> (workspaces: [WorkspaceSnapshot], scratchpad: [WorkspaceWindowSnapshot]) {
+    /// The overview's cards in the order it shows them, without building
+    /// them: every workspace with a home display. A trackpad flick walks it.
+    func workspaceOverviewRing() -> [Int] {
+        Constants.workspaceRange.filter { workspaceManager.homeScreenForWorkspace($0) != nil }
+    }
+
+    func workspaceOverviewSnapshots(windows: [HyprWindow]? = nil) -> WorkspaceOverviewContent {
         let active = Set(activeWorkspaces())
         let currentWindows = Dictionary((windows ?? accessibility.getAllWindows()).map { ($0.windowID, $0) },
                                         uniquingKeysWith: { first, _ in first })
@@ -163,8 +169,7 @@ final class WorkspaceStatusPresenter {
                 title: window?.title ?? appName,
                 bundleID: bundleID,
                 appName: appName,
-                normalizedFrame: WorkspaceOverviewPresentation.normalized(frame, in: screenFrame),
-                isFloating: isFloating)
+                normalizedFrame: WorkspaceOverviewPresentation.normalized(frame, in: screenFrame))
         }
 
         let workspaces = Constants.workspaceRange.compactMap { workspace -> WorkspaceSnapshot? in
@@ -187,23 +192,36 @@ final class WorkspaceStatusPresenter {
                 windows: windows)
         }
         let scratchFrame = displayManager.screens.first.map { displayManager.cgRect(for: $0) } ?? .zero
-        let scratchIDs = WorkspaceOverviewPresentation.displayedWindowIDs(
-            assigned: scratchpad.members,
-            current: currentWindowIDs,
-            knownOrCached: knownOrCachedWindowIDs,
-            hidden: hiddenWindowIDs,
-            reservedHidden: reservedHidden)
-        let scratchWindows = scratchIDs.map { snapshot($0, screenFrame: scratchFrame) }
-        return (workspaces, scratchWindows)
+        func scratchWindows(_ id: ScratchpadID) -> [WorkspaceWindowSnapshot] {
+            WorkspaceOverviewPresentation.displayedWindowIDs(
+                assigned: scratchpad.members(of: id),
+                current: currentWindowIDs,
+                knownOrCached: knownOrCachedWindowIDs,
+                hidden: hiddenWindowIDs,
+                reservedHidden: reservedHidden).map { snapshot($0, screenFrame: scratchFrame) }
+        }
+        // a custom scratchpad with no window has no group
+        let custom = config.scratchpads.compactMap { definition -> ScratchpadOverviewGroup? in
+            guard let id = ScratchpadID(workspace: definition.id) else { return nil }
+            let windows = scratchWindows(id)
+            return windows.isEmpty ? nil : ScratchpadOverviewGroup(id: definition.id, name: definition.name, windows: windows)
+        }
+        return WorkspaceOverviewContent(workspaces: workspaces, scratchpad: scratchWindows(.main),
+                                        customScratchpads: custom)
     }
 
     /// Read-only, no AX walk: workspace state plus app names from the owners.
     func statusSnapshot() -> StatusSnapshot {
         let assigned = workspaceManager.regularWorkspaceWindowIDs()
-        let members = scratchpad.members
+        let members = scratchpad.members(of: .main)
+        let custom = config.scratchpads.compactMap { definition -> StatusSnapshot.Input.Custom? in
+            guard let id = ScratchpadID(workspace: definition.id) else { return nil }
+            return .init(id: definition.id, name: definition.name, members: scratchpad.members(of: id))
+        }
         let hidden = stateCache.hiddenWindowIDs
         var apps: [CGWindowID: StatusSnapshot.Input.App] = [:]
-        for id in assigned.values.reduce(members, { $0.union($1) }).subtracting(hidden) {
+        let everyone = custom.reduce(assigned.values.reduce(members, { $0.union($1) })) { $0.union($1.members) }
+        for id in everyone.subtracting(hidden) {
             let window = stateCache.cachedWindows[id]
             let app = (stateCache.windowOwners[id] ?? window?.ownerPID)
                 .flatMap { NSRunningApplication(processIdentifier: $0) }
@@ -218,11 +236,13 @@ final class WorkspaceStatusPresenter {
             }),
             assigned: assigned,
             scratchpad: members,
-            scratchpadVisible: scratchpad.isVisible,
+            scratchpadVisible: scratchpad.activeID == .main,
+            customScratchpads: custom,
+            visibleCustomScratchpad: scratchpad.activeID.flatMap { $0.ownsWholeApps ? $0.workspace : nil },
             hidden: hidden,
             floating: stateCache.floatingWindowIDs,
             focusedWindowID: focusController.lastFocusedID,
-            cursorScreen: screens.isEmpty ? nil : displayManager.screenUnderCursor().localizedName,
+            cursorScreen: displayManager.screenUnderCursor()?.localizedName,
             apps: apps,
             names: config.workspaceNames,
             switchedTo: lastSwitchedWorkspace))
@@ -257,7 +277,9 @@ final class WorkspaceStatusPresenter {
             reserved: stateCache.reservedHiddenWindowIDs,
             floating: stateCache.floatingWindowIDs,
             trees: trees,
-            scratchpad: scratchpad.members,
+            scratchpad: scratchpad.members(of: .main),
+            customScratchpads: config.scratchpads.map(\.id),
+            visibleScratchpad: scratchpad.activeID?.workspace,
             knownCount: stateCache.knownWindowIDs.count,
             minima: tilingEngine.knownMinimumSizes,
             fixedSizes: tilingEngine.knownFixedSizeApps,

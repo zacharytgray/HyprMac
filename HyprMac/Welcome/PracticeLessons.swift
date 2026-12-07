@@ -179,7 +179,7 @@ struct WorkspacesLessonBar: View {
         if displayCount > 1, let chord = model.chordText({ $0 == .moveWindowToMonitor(.right) }) {
             return "\(chord) sends one to your other display."
         }
-        return "The menu bar shows each: \(HyprGlyph.workspaceShown) on screen, \(HyprGlyph.workspaceWaiting) windows waiting."
+        return "The menu bar shows each in use by number. The one on screen is filled."
     }
 }
 

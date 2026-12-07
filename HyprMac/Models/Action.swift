@@ -48,12 +48,21 @@ enum Action: Equatable {
     /// Cycle through occupied workspaces on the current monitor.
     /// `+1` advances to the next occupied workspace; `-1` rewinds.
     case cycleWorkspace(Int)
+    /// Focus the next (`+1`, clockwise) or previous (`-1`, counterclockwise)
+    /// tile on the focused workspace, going around the tiling area from the
+    /// top-left tile and wrapping at the ends. Floating windows are not in
+    /// the cycle.
+    case cycleWindowFocus(Int)
     /// Toggle the scratchpad layer — summon all scratchpad windows over a
     /// scrim, or park them back.
     case toggleScratchpad
     /// Send the focused window to the scratchpad (or put a summoned
     /// scratchpad window away — the key is symmetric).
     case moveToScratchpad
+    /// Show or put away the custom scratchpad with this ID
+    /// (`ScratchpadID.workspace`, 101 and up). Its name lives in
+    /// `config.scratchpads`. Main keeps `toggleScratchpad`.
+    case toggleCustomScratchpad(Int)
     /// Resize the focused window by moving the nearest matching-axis split
     /// boundary in the BSP tree one step in that direction.
     case resizeDirection(Direction)
@@ -114,8 +123,10 @@ extension Action: Codable {
         case toggleMaximize
         case closeWindow
         case cycleWorkspace
+        case cycleWindowFocus
         case toggleScratchpad
         case moveToScratchpad
+        case toggleCustomScratchpad
         case resizeDirection
         case toggleTiling
         case runCommand
@@ -175,6 +186,11 @@ extension Action: Codable {
             self = .moveToWorkspaceAndFollow(try inner.decode(Int.self, forKey: ._0))
         case .cycleWorkspace:
             self = .cycleWorkspace(try inner.decode(Int.self, forKey: ._0))
+        case .cycleWindowFocus:
+            // a hand-edited step keeps its sign. 0 or a bigger number still
+            // means one window
+            let step = try inner.decode(Int.self, forKey: ._0)
+            self = .cycleWindowFocus(step < 0 ? -1 : 1)
         case .launchApp:
             self = .launchApp(bundleID: try inner.decode(String.self, forKey: .bundleID))
         case .toggleFloating: self = .toggleFloating
@@ -188,6 +204,16 @@ extension Action: Codable {
         case .closeWindow:    self = .closeWindow
         case .toggleScratchpad: self = .toggleScratchpad
         case .moveToScratchpad: self = .moveToScratchpad
+        case .toggleCustomScratchpad:
+            // only a custom ID. 0 would be a second main toggle, and an older
+            // build reads none of it anyway
+            let id = try inner.decode(Int.self, forKey: ._0)
+            guard id >= ScratchpadID.firstCustom else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: ._0, in: inner,
+                    debugDescription: "toggleCustomScratchpad: \(id) is not a custom scratchpad")
+            }
+            self = .toggleCustomScratchpad(id)
         case .toggleTiling: self = .toggleTiling
         case .runCommand:
             // command is required (same as launchApp's bundleID); a missing
@@ -240,6 +266,9 @@ extension Action: Codable {
         case .cycleWorkspace(let n):
             var p = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .cycleWorkspace)
             try p.encode(n, forKey: ._0)
+        case .cycleWindowFocus(let n):
+            var p = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .cycleWindowFocus)
+            try p.encode(n, forKey: ._0)
         case .launchApp(let b):
             var p = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .launchApp)
             try p.encode(b, forKey: .bundleID)
@@ -265,6 +294,9 @@ extension Action: Codable {
             _ = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .toggleScratchpad)
         case .moveToScratchpad:
             _ = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .moveToScratchpad)
+        case .toggleCustomScratchpad(let id):
+            var p = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .toggleCustomScratchpad)
+            try p.encode(id, forKey: ._0)
         case .resizeDirection(let d):
             var p = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .resizeDirection)
             try p.encode(d.rawValue, forKey: ._0)

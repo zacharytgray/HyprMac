@@ -283,6 +283,40 @@ final class CrossMonitorArrivalEngineTests: XCTestCase {
         }
     }
 
+    /// two tenants side by side learn floors that only fit stacked. the
+    /// retry's gate stacks them, one never settles, and the last retry keeps
+    /// the timeout. the tree keeps the root the gate judged, so it describes
+    /// the stacked frames that went out
+    func testAKeptTimeoutTakesTheReshapedRoot() throws {
+        let second = rig.window(116, on: rig.dellRect, workspace: 1)
+        XCTAssertTrue(rig.engine.tileWindows([incumbent, second], onWorkspace: 1, screen: rig.dell).published)
+        XCTAssertNotEqual(rig.engine.existingTree(forWorkspace: 1, screen: rig.dell)?.root.splitOverride, .vertical,
+                          "precondition: side by side")
+        for window in [incumbent!, second] {
+            window.observedMinSize = CGSize(width: 2000, height: 0)
+            window.minSizeProvenance = .observed
+        }
+        rig.engine.primeMinimumSizes([incumbent, second])
+        // off their slots, so the retry writes instead of taking the layout
+        // as it stands
+        for id in [CGWindowID(115), 116] {
+            rig.trace.frames[id] = CGRect(x: rig.dellRect.minX + 40, y: rig.dellRect.minY + 40, width: 600, height: 500)
+        }
+        rig.trace.jitter = [116]
+
+        let kept = rig.engine.retryAdmission([incumbent, second], onWorkspace: 1, screen: rig.dell,
+                                             bypassingMinimaBefore: [:],
+                                             keepingUnverifiedOnTimeout: true)
+
+        XCTAssertEqual(kept.failure.map(\.isTimeout), true, "\(String(describing: kept.failure))")
+        let tree = try XCTUnwrap(rig.engine.existingTree(forWorkspace: 1, screen: rig.dell))
+        XCTAssertEqual(tree.root.splitOverride, .vertical)
+        XCTAssertTrue(tree.root.splitOverrideIsAutomatic)
+        for (window, tile) in tree.layout(in: rig.dellRect, gap: rig.engine.gapSize, padding: rig.engine.outerPadding) {
+            XCTAssertEqual(rig.trace.frames[window.windowID], tile, "\(window.windowID) stands where the tree says")
+        }
+    }
+
     func testAnOrdinaryRetryStillRollsBackATimeout() {
         rig.trace.hopShortfall = [:]
         rig.trace.jitter = [74]
@@ -723,8 +757,14 @@ final class CrossScreenWriteOrderTests: XCTestCase {
         let result = engine.tileWindows([window], onWorkspace: 3, screen: ultrawide)
 
         XCTAssertTrue(result.published, "\(String(describing: result.failure))")
-        XCTAssertEqual(trace.writes.map(\.label), ["position", "size", "size"],
+        // its old height is taller than the ultrawide, so it shrinks to the
+        // target's height on the portrait first, then moves wholly inside
+        // its target and is sized there: macOS would have pushed it up to
+        // the menu bar from the target origin and left it 8 pt high
+        XCTAssertEqual(trace.writes.map(\.label), ["size", "position", "size", "position", "size"],
                        "a 3424-wide target does not fit the 1080-wide portrait")
+        XCTAssertEqual(trace.writes.first?.frame.height, usable(ultrawide).height - 16,
+                       "it shrinks to its target's height before it leaves the portrait")
     }
 
     func testAnUltrawideWindowSentToThePortraitMovesFirstWhenItIsTooTallForTheSource() {

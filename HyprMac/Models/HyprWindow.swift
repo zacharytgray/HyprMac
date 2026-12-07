@@ -77,6 +77,98 @@ class HyprWindow: Equatable, Hashable {
     /// it and always floats (`FloatingAdmissionPolicy`).
     var isQuickLookPanel = false
 
+    /// What `WindowAdmissionFilter` read off a pop-up: a dialog, alert,
+    /// palette, or any window of an app that is not regular. A pop-up always
+    /// floats and never tiles by a rule.
+    struct PopUp: Equatable {
+        let subrole: String?
+        /// `AXModal` at admission. A modal window holds its app: macOS keeps
+        /// it key over the app's other windows until it closes
+        let isModal: Bool
+        /// the CG layer it was admitted from
+        let layer: Int
+
+        /// a palette or modal dialog: above the normal layer while its app
+        /// is active
+        var staysAbove: Bool {
+            isModal || layer != 0 || subrole == "AXFloatingWindow" || subrole == "AXSystemFloatingWindow"
+        }
+    }
+
+    /// Set by the walk for a window admitted as a pop-up; nil for a
+    /// standard window and a Quick Look panel.
+    var popUp: PopUp?
+    var isPopUpWindow: Bool { popUp != nil }
+
+    /// Whether AX still calls this window modal. One read; a closed window
+    /// answers no.
+    var isStillModal: Bool {
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(element, kAXModalAttribute as CFString, &value) == .success else {
+            return false
+        }
+        return (value as? NSNumber)?.boolValue ?? false
+    }
+
+    /// The modal pop-up that holds this window's app, if one is up. Set once
+    /// by `WindowManager`. While one is up macOS gives the keyboard to it
+    /// and to no other window of the app, so HyprMac writes no focus, main
+    /// or raise to the others: an AX raise there makes the other window
+    /// main and key under the modal session.
+    static var modalHolder: ((HyprWindow) -> HyprWindow?)?
+
+    /// Leave a focus of this window to macOS when its app's modal pop-up
+    /// holds it: activate the app when it is not active, as a click on the
+    /// window would, and macOS puts its modal window in front.
+    /// - Returns: true when the caller must do nothing more.
+    private func leftToModal(_ what: String) -> Bool {
+        guard let holder = Self.modalHolder?(self) else { return false }
+        let app = NSRunningApplication(processIdentifier: ownerPID)
+        let active = app?.isActive ?? false
+        if !active {
+            Self.activationObserver?(ownerPID)
+            app?.activate(options: [.activateIgnoringOtherApps])
+        }
+        hyprLog(.notice, .focus, "\(what)(\(windowID)) left to macOS: modal \(holder.windowID) holds pid \(ownerPID)"
+                + (active ? "" : "; app activated"))
+        return true
+    }
+
+    /// AppKit's identifiers for `NSOpenPanel` and `NSSavePanel`. They are
+    /// not localized and the panel reports subrole `AXStandardWindow`, so
+    /// this is the only sign a tiled window is the system file panel.
+    static let filePanelIdentifiers: Set<String> = ["open-panel", "save-panel"]
+
+    /// `true` for an app's open or save panel. Read the first time
+    /// something asks, usually admission. Kept once the app has answered.
+    /// A busy app reads as no and is asked again.
+    var isFilePanel: Bool {
+        get {
+            if let filePanelAnswer { return filePanelAnswer }
+            var value: AnyObject?
+            let error = AXUIElementCopyAttributeValue(element, kAXIdentifierAttribute as CFString, &value)
+            let read = Self.filePanelRead(error, value: value)
+            if read.kept { filePanelAnswer = read.answer }
+            return read.answer
+        }
+        set { filePanelAnswer = newValue }
+    }
+    private var filePanelAnswer: Bool?
+
+    /// What an identifier read says about a file panel, and whether the
+    /// answer is kept. Any answer but success, -25205 or -25212 (a busy app
+    /// too) reads as no and is not kept.
+    static func filePanelRead(_ error: AXError, value: AnyObject?) -> (answer: Bool, kept: Bool) {
+        switch AXFault.classify(error, .read) {
+        case .none:
+            return ((value as? String).map(filePanelIdentifiers.contains) ?? false, true)
+        case .unsupported:
+            return (false, true)
+        default:
+            return (false, false)
+        }
+    }
+
     init(element: AXUIElement, windowID: CGWindowID, ownerPID: pid_t) {
         self.element = element
         self.windowID = windowID
@@ -103,6 +195,7 @@ class HyprWindow: Equatable, Hashable {
             minSizeProvenance = old.minSizeProvenance
         }
         if bundleID == nil { bundleID = old.bundleID }
+        if popUp == nil { popUp = old.popUp }
     }
 
     var title: String? {
@@ -114,9 +207,15 @@ class HyprWindow: Equatable, Hashable {
     /// Whether the window has a close button. nil when the app did not answer.
     var hasCloseButton: Bool? {
         var value: AnyObject?
-        switch AXUIElementCopyAttributeValue(element, kAXCloseButtonAttribute as CFString, &value) {
-        case .success: return value != nil
-        case .noValue, .attributeUnsupported: return false
+        let error = AXUIElementCopyAttributeValue(element, kAXCloseButtonAttribute as CFString, &value)
+        return Self.closeButtonAnswer(error, value: value)
+    }
+
+    /// What a close-button read says. nil when the app did not answer.
+    static func closeButtonAnswer(_ error: AXError, value: AnyObject?) -> Bool? {
+        switch AXFault.classify(error, .read) {
+        case .none: return value != nil
+        case .unsupported: return false
         default: return nil
         }
     }
@@ -142,8 +241,14 @@ class HyprWindow: Equatable, Hashable {
     var fullScreenState: Bool? {
         var value: AnyObject?
         let err = AXUIElementCopyAttributeValue(element, "AXFullScreen" as CFString, &value)
-        if err == .cannotComplete { return nil }
-        guard err == .success, let n = value as? NSNumber else { return false }
+        return Self.fullScreenAnswer(err, value: value)
+    }
+
+    /// What an `AXFullScreen` read says. nil when the app did not answer.
+    static func fullScreenAnswer(_ err: AXError, value: AnyObject?) -> Bool? {
+        let fault = AXFault.classify(err, .read)
+        if fault == .busy { return nil }
+        guard fault == .none, let n = value as? NSNumber else { return false }
         return n.boolValue
     }
 
@@ -204,6 +309,21 @@ class HyprWindow: Equatable, Hashable {
         return settable.boolValue
     }
 
+    /// Whether HyprMac can give this window another size: AX lets the
+    /// size be set, and the app did not declare one fixed size
+    /// (`DeclaredSizeLimits.isFixedSize`). nil when AX could not answer.
+    /// Admission, Hypr+T, rules and maximize all ask this one.
+    var isResizable: Bool? {
+        Self.isResizable(sizeSettable: isSizeSettable, declared: { DeclaredSizeLimits.read(windowID) })
+    }
+
+    /// The declared limits are read only when AX says yes, so a window AX
+    /// can't size, or an app that did not answer, costs no SkyLight call.
+    static func isResizable(sizeSettable: Bool?, declared: () -> DeclaredSizeLimits?) -> Bool? {
+        guard sizeSettable == true else { return sizeSettable }
+        return declared()?.isFixedSize != true
+    }
+
     private static let heuristicMinimumSizes: [String: CGSize] = [
         "com.apple.Safari": CGSize(width: 420, height: 300),
         "com.google.Chrome": CGSize(width: 500, height: 340),
@@ -257,7 +377,7 @@ class HyprWindow: Equatable, Hashable {
         let error = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
         // recorded when the answer returns, as a size write's is, so a
         // caller that stops on its deadline cannot lose it
-        if error == .attributeUnsupported {
+        if Self.isRefusedWrite(error) {
             FrameSuspects.shared.mark(FrameSuspects.Key(pid: ownerPID, windowID: windowID))
         }
         return error
@@ -268,10 +388,10 @@ class HyprWindow: Equatable, Hashable {
         // the resend below can hide this answer behind a success code. the
         // window gave it all the same, so it is marked by identity, not on
         // this wrapper: a fresh walk builds another wrapper for the window
-        if error == .attributeUnsupported {
+        if Self.isRefusedWrite(error) {
             FrameSuspects.shared.mark(FrameSuspects.Key(pid: ownerPID, windowID: windowID))
         }
-        guard error == .attributeUnsupported else { return error }
+        guard Self.isRefusedWrite(error) else { return error }
         let resent = Self.resendRefusedSize(size, write: setSize)
         // the one extra read here is the window server's, about 0.2 ms and
         // no call into the app. an AX read would wait on the app again,
@@ -280,6 +400,12 @@ class HyprWindow: Equatable, Hashable {
                 + " size=\(Int(size.width))x\(Int(size.height)) — resent after a 1pt nudge: \(resent.rawValue)"
                 + " server=\(Self.traced(WindowStacking.bounds(of: windowID)))")
         return resent
+    }
+
+    /// A frame write the window turned down: -25205. Dia answers it
+    /// whether or not the write landed.
+    static func isRefusedWrite(_ error: AXError) -> Bool {
+        AXFault.classify(error, .write) == .refused
     }
 
     private static func traced(_ rect: CGRect?) -> String {
@@ -301,7 +427,7 @@ class HyprWindow: Equatable, Hashable {
     /// one too.
     static func resendRefusedSize(_ size: CGSize, write: (CGSize) -> AXError) -> AXError {
         let nudge = write(CGSize(width: max(size.width - 1, 1), height: size.height))
-        guard nudge == .success else { return nudge }
+        guard AXFault.classify(nudge, .write) == .none else { return nudge }
         return write(size)
     }
 
@@ -392,11 +518,16 @@ class HyprWindow: Equatable, Hashable {
     /// top-left CG coordinates, so no conversion. `listed` is a window-list
     /// snapshot by id; nil asks the window server about this one window.
     /// A window the list lacks falls back to AX.
+    ///
+    /// AX is asked only when the list has no usable frame. Hover focus and
+    /// the switch warp call this right after activating the app, when its
+    /// AX answers are slowest. The disagreement log samples AX later, off
+    /// the caller's path (`sampleFrameDisagreement`).
     func onScreenFrame(listed: [CGWindowID: CGRect]? = nil) -> CGRect? {
         let server = listed.map { $0[windowID] } ?? windowServerFrame
-        let ax = frame
-        Self.noteFrameDisagreement(windowID, server: server, ax: ax)
-        return Self.onScreenFrame(server: server, ax: ax)
+        guard Self.isUsableServerFrame(server) else { return frame }
+        sampleFrameDisagreement()
+        return server
     }
 
     var onScreenCenter: CGPoint? {
@@ -411,8 +542,13 @@ class HyprWindow: Equatable, Hashable {
 
     /// The window-list frame when it has one, else the AX frame.
     static func onScreenFrame(server: CGRect?, ax: CGRect?) -> CGRect? {
-        if let server, server.width > 1, server.height > 1 { return server }
-        return ax
+        isUsableServerFrame(server) ? server : ax
+    }
+
+    /// An empty or missing list entry is no frame.
+    static func isUsableServerFrame(_ server: CGRect?) -> Bool {
+        guard let server else { return false }
+        return server.width > 1 && server.height > 1
     }
 
     /// Points either frame may be off by before the two count as apart.
@@ -424,6 +560,29 @@ class HyprWindow: Equatable, Hashable {
         let t = frameDisagreementTolerance
         return abs(a.minX - b.minX) > t || abs(a.minY - b.minY) > t
             || abs(a.width - b.width) > t || abs(a.height - b.height) > t
+    }
+
+    private static var frameDisagreementSampled: [CGWindowID: CFAbsoluteTime] = [:]
+
+    /// Whether `id` is due an AX frame read for the disagreement log: at
+    /// most once per window per log interval.
+    static func frameDisagreementSampleDue(_ id: CGWindowID, now: CFAbsoluteTime) -> Bool {
+        if let last = frameDisagreementSampled[id], now - last < frameDisagreementLogInterval { return false }
+        if frameDisagreementSampled.count > 64 {
+            frameDisagreementSampled = frameDisagreementSampled.filter { now - $0.value < frameDisagreementLogInterval }
+        }
+        frameDisagreementSampled[id] = now
+        return true
+    }
+
+    // diagnostic only. reads both frames on a later main-loop turn, so the
+    // focus or warp that asked never waits on the app
+    private func sampleFrameDisagreement() {
+        guard Self.frameDisagreementSampleDue(windowID, now: CFAbsoluteTimeGetCurrent()) else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            Self.noteFrameDisagreement(self.windowID, server: self.windowServerFrame, ax: self.frame)
+        }
     }
 
     // one line per window per interval, so a stale AX frame shows in the log
@@ -443,6 +602,7 @@ class HyprWindow: Equatable, Hashable {
     /// Used when stacking several windows (scratchpad show) where only
     /// the final one should take focus.
     func raise() {
+        if leftToModal("raise") { return }
         Self.activationObserver?(ownerPID)
         AXUIElementPerformAction(element, kAXRaiseAction as CFString)
     }
@@ -463,6 +623,7 @@ class HyprWindow: Equatable, Hashable {
     /// Make this the app's main window without raising or activating, so
     /// a later activation brings this window forward and not another one.
     func makeMain() {
+        if Self.modalHolder?(self) != nil { return }
         AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
     }
 
@@ -475,6 +636,7 @@ class HyprWindow: Equatable, Hashable {
     /// is unreliable when the app was not already active because the
     /// AX writes can race the activation.
     func focus() {
+        if leftToModal("focus") { return }
         Self.activationObserver?(ownerPID)
         let app = NSRunningApplication(processIdentifier: ownerPID)
         let alreadyActive = app?.isActive ?? false
@@ -525,6 +687,7 @@ class HyprWindow: Equatable, Hashable {
     /// app's main and key windows forward, so a tile covered by a floater
     /// ends up above it.
     func focusWithoutRaise() {
+        if leftToModal("focusWithoutRaise") { return }
         Self.activationObserver?(ownerPID)
         let wid = windowID
 
@@ -561,6 +724,7 @@ class HyprWindow: Equatable, Hashable {
     /// process has no PSN.
     @discardableResult
     func makeFrontAndKeyWithoutRaise() -> String? {
+        if leftToModal("makeFrontAndKey") { return nil }
         guard var psn = processSerialNumber() else { return nil }
         let setFrontRC = _SLPSSetFrontProcessWithOptions(&psn, UInt32(windowID), kCPSUserGenerated)
 
@@ -600,7 +764,12 @@ class HyprWindow: Equatable, Hashable {
     /// title bar — the one thing observed to reliably move keyboard focus on Tahoe.
     /// Title-bar coordinate (`midX`, `minY + 4`) avoids window controls and any
     /// in-content button. A bare down+up does not start a drag.
+    /// the last synthetic focus click, for the missed-Hypr line. main thread
+    static var lastSyntheticClick: (at: TimeInterval, windowID: CGWindowID, pid: pid_t)?
+
     func focusViaSyntheticClick() {
+        // a click on a window a modal holds only beeps
+        if Self.modalHolder?(self) != nil { return }
         Self.activationObserver?(ownerPID)
         // the title bar where it is drawn: a stale AX frame aims the click elsewhere
         guard let frame = onScreenFrame() else {
@@ -622,6 +791,7 @@ class HyprWindow: Equatable, Hashable {
         // postToPid: deliver to the app's queue without touching the global cursor
         down.postToPid(ownerPID)
         up.postToPid(ownerPID)
+        Self.lastSyntheticClick = (ProcessInfo.processInfo.systemUptime, windowID, ownerPID)
         hyprLog(.debug, .focus, "focusViaSyntheticClick(\(windowID)) posted at (\(Int(target.x)),\(Int(target.y)))")
     }
 

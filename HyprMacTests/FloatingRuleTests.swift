@@ -444,6 +444,35 @@ final class FloatingRuleDiscoveryTests: XCTestCase {
         XCTAssertNil(svc.secondsUntilARetryIsDue, "the re-check ends once a rule matched")
     }
 
+    // a window sent to the scratchpad before its title arrived keeps the
+    // scratchpad's choice
+    func testALateTitleLeavesAScratchpadMemberAlone() {
+        lateTitleLeavesItAlone(movedTo: ScratchpadID.main.workspace)
+    }
+
+    private func lateTitleLeavesItAlone(movedTo workspace: Int, file: StaticString = #filePath, line: UInt = #line) {
+        let rule = FloatingRule(bundleID: teams, action: .float, match: .titleContains("Meeting"))
+        var title: String? = ""
+        let (svc, cache, workspaces) = makeService(titles: { _ in title }, bundleID: teams)
+        var clock = Date(timeIntervalSinceReferenceDate: 1000)
+        svc.now = { clock }
+        let w = makeWindow(id: 5, pid: 100)
+        _ = poll(svc, [w], rules: [rule])
+        workspaces.assignWindow(5, toWorkspace: 1)
+        XCTAssertNotNil(svc.secondsUntilARetryIsDue, file: file, line: line)
+        workspaces.moveWindow(5, toWorkspace: workspace)
+        title = "Meeting with Sam"
+        clock += svc.secondsUntilARetryIsDue ?? 100
+        let changes = poll(svc, [w], rules: [rule])
+        XCTAssertTrue(changes.ruleFloated.isEmpty, file: file, line: line)
+        XCTAssertFalse(cache.floatingWindowIDs.contains(5), file: file, line: line)
+        XCTAssertNil(svc.secondsUntilARetryIsDue, "the re-check ends", file: file, line: line)
+    }
+
+    func testALateTitleLeavesACustomScratchpadMemberAlone() {
+        lateTitleLeavesItAlone(movedTo: ScratchpadID.firstCustom)
+    }
+
     func testALateTitleHandsAFloaterToATileRule() {
         let rule = FloatingRule(bundleID: teams, action: .tile, match: .titleContains("Meeting"))
         let (_, cache, _, setTitle, next) = lateTitleFixture(rule: rule, startTitle: nil, excluded: [teams])
@@ -754,7 +783,7 @@ final class ReopenedWindowRuleTests: XCTestCase {
         let tile = FloatingRule(bundleID: mail, action: .tile)
         let float = FloatingRule(bundleID: mail, action: .float)
         let late = FloatingRule(bundleID: mail, action: .float, match: .titleContains("Meeting"))
-        for standing: OffSpaceStanding in [.behindFullScreen, .onOtherDesktop] {
+        for standing: OffSpaceStanding in [.behindFullScreen, .onOtherDesktop, .onHiddenFullScreen] {
             let label = String(describing: standing)
             let (handFloated, r1) = hideAndReturn(.absent, before: [tile], after: [tile],
                                                   floating: true, handChoice: true, offSpace: standing)
@@ -786,7 +815,15 @@ final class ReopenedWindowRuleTests: XCTestCase {
     func testAReopenOnTheScratchpadIsLeftToIt() {
         let rule = FloatingRule(bundleID: mail, action: .float)
         let (changes, r) = hideAndReturn(.absent, before: [], after: [rule],
-                                         workspace: ScratchpadController.workspace)
+                                         workspace: ScratchpadID.main.workspace)
+        XCTAssertTrue(changes.ruleFloated.isEmpty)
+        XCTAssertFalse(r.cache.floatingWindowIDs.contains(5))
+    }
+
+    func testAReopenOnACustomScratchpadIsLeftToIt() {
+        let rule = FloatingRule(bundleID: mail, action: .float)
+        let (changes, r) = hideAndReturn(.absent, before: [], after: [rule],
+                                         workspace: ScratchpadID.firstCustom)
         XCTAssertTrue(changes.ruleFloated.isEmpty)
         XCTAssertFalse(r.cache.floatingWindowIDs.contains(5))
     }
@@ -845,13 +882,26 @@ final class FloatingRuleControllerTests: XCTestCase {
 
         /// `refusing`: every window keeps a 300x200 size, like an app that
         /// won't take its tile
+        /// frame writes that reached the engine's IO, size and position
+        private(set) var frameWrites = 0
+
         init(refusing: Bool = false) {
             let screen = self.screen
             let display = DisplayManager(screenSource: { [screen] })
             workspaces = WorkspaceManager(displayManager: display)
             workspaces.initializeMonitors()
-            engine = TilingEngine(displayManager: display,
-                                  frameSizingIOFactory: refusing ? Self.refusingFactory() : acceptingFrameSizingIOFactory())
+            let factory = refusing ? Self.refusingFactory() : acceptingFrameSizingIOFactory()
+            var countWrite: () -> Void = {}
+            // both factories set only these fields; the rest keep defaults
+            engine = TilingEngine(displayManager: display, frameSizingIOFactory: { windows, generation in
+                let io = factory(windows, generation)
+                return FrameSizingIO(
+                    setMessagingTimeout: io.setMessagingTimeout,
+                    writeSize: { countWrite(); return io.writeSize($0, $1, $2) },
+                    writePosition: { countWrite(); return io.writePosition($0, $1, $2) },
+                    readPosition: io.readPosition, readSize: io.readSize,
+                    now: io.now, sleep: io.sleep, currentGeneration: io.currentGeneration)
+            })
             controller = FloatingWindowController(
                 stateCache: cache, suppressions: SuppressionRegistry(), workspaceManager: workspaces,
                 tilingEngine: engine, displayManager: display, accessibility: AccessibilityManager(),
@@ -861,6 +911,7 @@ final class FloatingRuleControllerTests: XCTestCase {
             controller.floatingRules = { [unowned self] in rules }
             controller.retile = { [unowned self] body in retiles += 1; body() }
             controller.isWindowSizeSettable = { _ in true }
+            countWrite = { [unowned self] in frameWrites += 1 }
         }
 
         var workspace: Int { workspaces.workspaceForScreen(screen) }
@@ -977,6 +1028,74 @@ final class FloatingRuleControllerTests: XCTestCase {
         h.controller.toggle(w, on: h.screen, in: h.workspace)
         XCTAssertFalse(h.cache.floatingWindowIDs.contains(1))
         XCTAssertEqual(writes, 0)
+    }
+
+    // the iOS Simulator's device window: its size can't be set, so no slot
+    // can take it. trying moved it to the slot's corner and churned the tiles
+    func testANotResizableSizeIsRefusedAsATile() {
+        XCTAssertEqual(FloatingAdmissionPolicy.tileRefusal(isQuickLookPanel: false, isSizeSettable: false),
+                       FloatingAdmissionPolicy.notResizableTileMessage)
+        XCTAssertEqual(FloatingAdmissionPolicy.tileRefusal(isQuickLookPanel: true, isSizeSettable: true),
+                       FloatingAdmissionPolicy.quickLookTileMessage)
+        XCTAssertNil(FloatingAdmissionPolicy.tileRefusal(isQuickLookPanel: false, isSizeSettable: true))
+        XCTAssertNil(FloatingAdmissionPolicy.tileRefusal(isQuickLookPanel: false, isSizeSettable: nil),
+                     "an unreadable answer still tries")
+    }
+
+    func testHyprTOnANotResizableFloaterWritesNoFrame() {
+        let h = Harness()
+        var steps: [String] = []
+        h.controller.isWindowSizeSettable = { _ in false }
+        h.controller.willTryTile = { steps.append("clear \($0.windowID)") }
+        h.controller.restoreFrame = { w, _ in steps.append("restore \(w.windowID)") }
+        h.controller.rejectFloatToTile = { w, _ in steps.append("reject \(w.windowID)") }
+        h.controller.refuseFloatToTile = { steps.append("refuse \($0.windowID): \($1)") }
+        _ = h.window(2, bundleID: zoom, title: "Zoom 2", floating: false)
+        let w = h.window(1, bundleID: zoom, title: "Simulator", floating: true)
+        for _ in 0..<3 { h.controller.toggle(w, on: h.screen, in: h.workspace) }
+        XCTAssertEqual(steps, Array(repeating: "refuse 1: \(FloatingAdmissionPolicy.notResizableTileMessage)",
+                                    count: 3))
+        XCTAssertEqual(h.retiles, 0, "the neighbours never move")
+        XCTAssertEqual(h.frameWrites, 0)
+        XCTAssertTrue(h.cache.floatingWindowIDs.contains(1))
+        XCTAssertNil(h.controller.manualChoice(for: 1), "a refused tile is not a choice")
+    }
+
+    func testHyprTOnAResizableFloaterStillTiles() {
+        let h = Harness()
+        var refused = 0
+        h.controller.refuseFloatToTile = { _, _ in refused += 1 }
+        let w = h.window(1, bundleID: zoom, title: "Zoom", floating: true)
+        h.controller.toggle(w, on: h.screen, in: h.workspace)
+        XCTAssertEqual(refused, 0)
+        XCTAssertFalse(h.cache.floatingWindowIDs.contains(1))
+        XCTAssertGreaterThan(h.frameWrites, 0)
+    }
+
+    // the window list lags the attempt's last write: it still reads the old
+    // frame while AX already has the window at the slot's corner
+    func testARefusedHyprTRestoresWhenOnlyTheAXFrameMoved() {
+        let h = Harness(refusing: true)
+        let before = CGRect(x: 737, y: 30, width: 445, height: 950)
+        var writes: [CGRect] = []
+        h.controller.drawnFrame = { _ in before }
+        h.controller.axFrame = { _ in CGRect(x: 8, y: 33, width: 445, height: 950) }
+        h.controller.restoreFrame = { writes.append($1) }
+        let w = h.window(1, bundleID: zoom, title: "Zoom", floating: true)
+        h.controller.toggle(w, on: h.screen, in: h.workspace)
+        XCTAssertTrue(h.cache.floatingWindowIDs.contains(1))
+        XCTAssertEqual(writes, [before])
+    }
+
+    func testTheRestoreCheckReadsBothFrames() {
+        let before = CGRect(x: 10, y: 10, width: 300, height: 200)
+        let away = before.offsetBy(dx: 20, dy: 0)
+        typealias C = FloatingWindowController
+        XCTAssertFalse(C.movedDuringAttempt(from: before, drawn: before, ax: before))
+        XCTAssertFalse(C.movedDuringAttempt(from: before, drawn: before, ax: nil), "no AX read is no evidence")
+        XCTAssertTrue(C.movedDuringAttempt(from: before, drawn: before, ax: away))
+        XCTAssertTrue(C.movedDuringAttempt(from: before, drawn: away, ax: before))
+        XCTAssertTrue(C.movedDuringAttempt(from: before, drawn: nil, ax: before), "unreadable list, as before")
     }
 
     // only a window that can't take a tile still fails, with the shake
@@ -1178,12 +1297,23 @@ final class FloatingRuleControllerTests: XCTestCase {
     func testARuleChangeLeavesScratchpadAndHiddenWindowsAlone() {
         let h = Harness()
         let stashed = h.window(1, bundleID: zoom, title: "Zoom Meeting", floating: false)
-        h.workspaces.moveWindow(1, toWorkspace: ScratchpadController.workspace)
+        h.workspaces.moveWindow(1, toWorkspace: ScratchpadID.main.workspace)
         let ghost = h.window(2, bundleID: zoom, title: "Zoom Meeting", floating: false)
         h.cache.hiddenWindowIDs.insert(2)
         let before = h.controller.ruleBook
         h.rules = [FloatingRule(bundleID: zoom, action: .float, match: .titleIs("Zoom Meeting"))]
         let result = h.controller.applyRuleChange(from: before, windows: [stashed, ghost])
+        XCTAssertEqual(result.floated, [])
+        XCTAssertEqual(h.retiles, 0)
+    }
+
+    func testARuleChangeLeavesACustomScratchpadAlone() {
+        let h = Harness()
+        let stashed = h.window(1, bundleID: zoom, title: "Zoom Meeting", floating: false)
+        h.workspaces.moveWindow(1, toWorkspace: ScratchpadID.firstCustom)
+        let before = h.controller.ruleBook
+        h.rules = [FloatingRule(bundleID: zoom, action: .float, match: .titleIs("Zoom Meeting"))]
+        let result = h.controller.applyRuleChange(from: before, windows: [stashed])
         XCTAssertEqual(result.floated, [])
         XCTAssertEqual(h.retiles, 0)
     }
@@ -1310,4 +1440,154 @@ final class FloatingRuleControllerTests: XCTestCase {
 private final class RuleTestScreen: SyntheticScreen {
     override var frame: NSRect { NSRect(x: 0, y: 0, width: 1920, height: 1080) }
     override var visibleFrame: NSRect { NSRect(x: 0, y: 0, width: 1920, height: 1055) }
+}
+
+// MARK: - Open and Save panels
+
+/// An Open or Save panel that counts its identifier reads.
+private final class FilePanelWindow: HyprWindow {
+    var panel: Bool
+    private(set) var reads = 0
+    init(id: CGWindowID, pid: pid_t = 100, panel: Bool = true) {
+        self.panel = panel
+        super.init(element: AXUIElementCreateApplication(pid), windowID: id, ownerPID: pid)
+    }
+    override var isFilePanel: Bool {
+        get { reads += 1; return panel }
+        set { panel = newValue }
+    }
+}
+
+final class FilePanelPolicyTests: XCTestCase {
+    private let zed = "dev.zed.Zed"
+
+    func testAPanelFloatsUnlessATitleTileRuleNamesIt() {
+        typealias P = FloatingAdmissionPolicy
+        let titleTile = FloatingRule(bundleID: zed, action: .tile, match: .titleIs("Open"))
+        let appTile = FloatingRule(bundleID: zed, action: .tile)
+        let titleFloat = FloatingRule(bundleID: zed, action: .float, match: .titleIs("Open"))
+        XCTAssertEqual(P.reason(rule: nil, isSizeSettable: true, isFilePanel: true), .filePanel)
+        XCTAssertNil(P.reason(rule: nil, isSizeSettable: true, isFilePanel: false), "not a panel: it tiles")
+        XCTAssertNil(P.reason(rule: .tile(titleTile), isSizeSettable: true, isFilePanel: true),
+                     "a title tile rule wins")
+        XCTAssertEqual(P.reason(rule: .tile(appTile), isSizeSettable: true, isFilePanel: true), .filePanel,
+                       "an app tile rule doesn't name the panel")
+        XCTAssertEqual(P.reason(rule: .float(titleFloat), isSizeSettable: true, isFilePanel: true), .floatRule)
+        XCTAssertEqual(P.reason(rule: .float(nil), isSizeSettable: true, isFilePanel: true), .excludedApp)
+        XCTAssertEqual(P.reason(rule: nil, isSizeSettable: false, isFilePanel: true), .filePanel,
+                       "no fixed-size re-check hands it back to tiling")
+        XCTAssertEqual(P.reason(rule: nil, isSizeSettable: true, isQuickLookPanel: true, isFilePanel: true),
+                       .quickLook)
+    }
+
+    // one AX read, and none when a rule already decides
+    func testTheIdentifierIsReadOnlyWhenItCanDecide() {
+        typealias P = FloatingAdmissionPolicy
+        var reads = 0
+        let read = { () -> Bool in reads += 1; return true }
+        let titleTile = FloatingRule(bundleID: zed, action: .tile, match: .titleIs("Open"))
+        XCTAssertFalse(P.floatsAsFilePanel(rule: .tile(titleTile), isFilePanel: read))
+        XCTAssertFalse(P.floatsAsFilePanel(rule: .float(nil), isFilePanel: read))
+        XCTAssertEqual(reads, 0)
+        XCTAssertTrue(P.floatsAsFilePanel(rule: nil, isFilePanel: read))
+        XCTAssertTrue(P.floatsAsFilePanel(rule: .tile(FloatingRule(bundleID: zed, action: .tile)),
+                                          isFilePanel: read))
+        XCTAssertEqual(reads, 2)
+        XCTAssertFalse(P.floatsAsFilePanel(rule: nil, isFilePanel: { false }))
+    }
+}
+
+extension FloatingRuleDiscoveryTests {
+    private var zed: String { "dev.zed.Zed" }
+
+    private func panelService(title: String? = "Open") -> (WindowDiscoveryService, WindowStateCache) {
+        let display = DisplayManager()
+        let cache = WindowStateCache()
+        let service = WindowDiscoveryService(
+            stateCache: cache, accessibility: AccessibilityManager(), displayManager: display,
+            workspaceManager: WorkspaceManager(displayManager: display), bundleIDForPID: { [zed] _ in zed },
+            isWindowSizeSettable: { _ in true }, windowTitle: { _ in title })
+        return (service, cache)
+    }
+
+    private func admit(_ service: WindowDiscoveryService, _ windows: [HyprWindow],
+                       rules: [FloatingRule] = []) {
+        _ = service.computeChanges(snapshot: windows, runningPIDs: [100], excludedBundleIDs: [],
+                                   floatingRules: rules, focusedWindowID: 0)
+    }
+
+    // no setting: every Open and Save panel floats
+    func testAPanelFloatsWithNoSetting() {
+        let (svc, cache) = panelService()
+        let panel = FilePanelWindow(id: 7)
+        admit(svc, [panel, FilePanelWindow(id: 8, panel: false)])
+        XCTAssertTrue(cache.floatingWindowIDs.contains(7))
+        XCTAssertEqual(cache.filePanelWindowIDs, [7])
+        XCTAssertFalse(cache.floatingWindowIDs.contains(8), "an ordinary window still tiles")
+        XCTAssertNil(svc.secondsUntilARetryIsDue, "no re-check hands it back to tiling")
+        admit(svc, [panel])
+        XCTAssertEqual(panel.reads, 1, "read once, at admission")
+    }
+
+    func testATitleTileRuleTilesThePanel() {
+        let (svc, cache) = panelService()
+        let panel = FilePanelWindow(id: 7)
+        admit(svc, [panel], rules: [FloatingRule(bundleID: zed, action: .tile, match: .titleIs("Open"))])
+        XCTAssertFalse(cache.floatingWindowIDs.contains(7))
+        XCTAssertTrue(cache.filePanelWindowIDs.isEmpty)
+        XCTAssertEqual(panel.reads, 0)
+    }
+
+    func testAnAppTileRuleLeavesThePanelFloating() {
+        let (svc, cache) = panelService()
+        admit(svc, [FilePanelWindow(id: 7)], rules: [FloatingRule(bundleID: zed, action: .tile)])
+        XCTAssertTrue(cache.floatingWindowIDs.contains(7))
+    }
+
+    // the title arrives after first sight and meets a tile rule
+    func testALateTitleTileRuleStillTilesThePanel() {
+        var title: String? = ""
+        let display = DisplayManager()
+        let workspaces = WorkspaceManager(displayManager: display)
+        let cache = WindowStateCache()
+        let svc = WindowDiscoveryService(
+            stateCache: cache, accessibility: AccessibilityManager(), displayManager: display,
+            workspaceManager: workspaces, bundleIDForPID: { [zed] _ in zed },
+            isWindowSizeSettable: { _ in true }, windowTitle: { _ in title })
+        var clock = Date(timeIntervalSinceReferenceDate: 1000)
+        svc.now = { clock }
+        let rules = [FloatingRule(bundleID: zed, action: .tile, match: .titleIs("Save"))]
+        let panel = FilePanelWindow(id: 7)
+        admit(svc, [panel], rules: rules)
+        XCTAssertTrue(cache.floatingWindowIDs.contains(7))
+        workspaces.assignWindow(7, toWorkspace: 1)
+        title = "Save"
+        clock += svc.secondsUntilARetryIsDue ?? 100
+        let changes = svc.computeChanges(snapshot: [panel], runningPIDs: [100], excludedBundleIDs: [],
+                                         floatingRules: rules, focusedWindowID: 0)
+        XCTAssertFalse(cache.floatingWindowIDs.contains(7))
+        XCTAssertTrue(changes.needsRetile)
+    }
+
+    func testForgettingAPanelClearsItsMark() {
+        let cache = WindowStateCache()
+        cache.filePanelWindowIDs = [7]
+        cache.forget(7)
+        XCTAssertTrue(cache.filePanelWindowIDs.isEmpty)
+    }
+}
+
+extension FloatingRuleControllerTests {
+    // Retile All keeps a panel floating, and keeps one the user tiled tiled
+    func testRetileAllKeepsAPanelFloatingUntilHyprTTilesIt() {
+        let h = Harness()
+        let panel = h.window(1, bundleID: zoom, title: "Open", floating: true)
+        h.cache.filePanelWindowIDs = [1]
+        XCTAssertEqual(h.controller.autoFloatReason(panel, excludedBundleIDs: []), .filePanel)
+
+        h.controller.toggle(panel, on: h.screen, in: h.workspace)
+        XCTAssertFalse(h.cache.floatingWindowIDs.contains(1), "Hypr+T tiles it as usual")
+        XCTAssertEqual(h.controller.manualChoice(for: 1), false)
+        XCTAssertNil(h.controller.autoFloatReason(panel, excludedBundleIDs: []))
+    }
 }

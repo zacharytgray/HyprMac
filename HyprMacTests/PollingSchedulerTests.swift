@@ -324,6 +324,29 @@ final class PollingSchedulerTests: XCTestCase {
         scheduler.stop()
         XCTAssertFalse(first?.isValid == true)
     }
+
+    // MARK: - window list check
+
+    func testTheListCheckRunsOnItsOwnShortIntervalUntilStop() {
+        var polls = 0
+        var checks = 0
+        let scheduler = PollingScheduler(periodicInterval: 1000, listCheckInterval: 0.05) { polls += 1 }
+        let ran = expectation(description: "list checked twice")
+        scheduler.onListCheck = {
+            checks += 1
+            if checks == 2 { ran.fulfill() }
+        }
+        scheduler.start()
+        wait(for: [ran], timeout: 2)
+        scheduler.stop()
+        let stopped = checks
+        let after = expectation(description: "waited")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { after.fulfill() }
+        wait(for: [after], timeout: 1)
+        XCTAssertEqual(checks, stopped, "stop ends the check")
+        XCTAssertEqual(polls, 0, "the check never polls by itself")
+    }
+
 }
 
 // trailing create polls, fire triggers and suppression wake-ups, on an
@@ -662,4 +685,37 @@ final class PollingSchedulerClockTests: XCTestCase {
         XCTAssertEqual(SwitchHoldAdmission.missingTiledMembers([1, 2], listed: [1], held: [2]), [],
                        "a held member keeps its leaf, so the pass may run")
     }
+
+    /// BetterTouchTool's window sat under the pointer for 8 s while hover
+    /// bailed 315 times: one prompt poll now, and no more for that window
+    func testHoverOverAnUnknownWindowAsksOnePromptPoll() {
+        var watch = UnseenWindowWatch()
+        var follow = DiscoveryFollowUp()
+        let window = StackedWindow(windowID: 64801, ownerPID: 44495,
+                                   bounds: CGRect(x: 818, y: 215, width: 1496, height: 843))
+        var outcomes: [PollingScheduler.ScheduleOutcome] = []
+        func hover() {
+            guard watch.hoverShouldLook(window.windowID, now: queue.elapsed) else { return }
+            let unknown = DiscoveryFollowUp.unknownOnScreen([window], known: [], hidden: [], ownPID: 2)
+            for _ in follow.ask(unknown, reason: "hover", now: queue.elapsed) {
+                outcomes.append(scheduler.schedule(after: 0.05, trigger: .newWindow, trailing: true))
+            }
+        }
+        for _ in 0..<100 {
+            hover()
+            queue.advance(by: 0.012)
+        }
+        XCTAssertEqual(outcomes, [.armed(dueMS: 50)])
+        XCTAssertEqual(fires.map(\.fire.triggers), [[.newWindow]])
+        XCTAssertEqual(fires[0].at, 0.05, accuracy: 0.001)
+        // the poll walked past it without admitting it: the watch retries,
+        // hover asks nothing more
+        _ = follow.afterPoll(admitted: [:], unknown: [44495: [64801]], now: queue.elapsed)
+        for _ in 0..<200 {
+            hover()
+            queue.advance(by: 0.012)
+        }
+        XCTAssertEqual(outcomes.count, 1)
+    }
+
 }

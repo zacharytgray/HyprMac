@@ -36,6 +36,9 @@ class HotkeyManager {
     private var tapThread: Thread?
     private var tapRunLoop: CFRunLoop?
     private var healthCheckTimer: Timer?
+    #if DEBUG
+    private var debugPressObserver: NSObjectProtocol?
+    #endif
     fileprivate let stateLock = NSLock()
     // physical caps lock, for the F18 release macOS sends while it's held
     private let physicalKeys: PhysicalCapsLockReading
@@ -49,16 +52,31 @@ class HotkeyManager {
     private let now: () -> TimeInterval
     private let toggleCapsLock: () -> Void
 
+    // physical presses that never became Hypr. guarded by stateLock
+    private var missWatch = HyprMissWatch()
+    // last key or modifier event the tap saw, for the miss line
+    private var lastKeyEventAt: TimeInterval?
+    private let scheduleMissCheck: (TimeInterval, @escaping () -> Void) -> Void
+
     init(physicalKeys: PhysicalCapsLockReading = PhysicalKeyMonitor(),
          hasKeyboardAccess: @escaping () -> Bool = { PhysicalKeyMonitor.hasAccess },
          now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         toggleCapsLock: @escaping () -> Void = { DispatchQueue.main.async { KeyRemapper.toggleCapsLock() } }) {
+         toggleCapsLock: @escaping () -> Void = { DispatchQueue.main.async { KeyRemapper.toggleCapsLock() } },
+         scheduleMissCheck: @escaping (TimeInterval, @escaping () -> Void) -> Void = { delay, work in
+             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+         }) {
         self.physicalKeys = physicalKeys
         self.hasKeyboardAccess = hasKeyboardAccess
         self.now = now
         self.toggleCapsLock = toggleCapsLock
+        self.scheduleMissCheck = scheduleMissCheck
         physicalKeys.onRelease = { [weak self] in self?.physicalCapsLockReleased() }
+        physicalKeys.onPress = { [weak self] in self?.physicalCapsLockPressed() }
     }
+
+    /// Main thread: a physical Caps Lock press reached no `hypr ↓` (see
+    /// `HyprMissWatch`). The owner reads the rest of the state and logs.
+    var onHyprMiss: ((HyprMissWatch.Miss) -> Void)?
 
     /// Fires for every recognized chord (Hypr + bound key).
     var onAction: ((Action) -> Void)?
@@ -133,11 +151,18 @@ class HotkeyManager {
 
     /// Actions that fire once per physical press. Holding the chord down
     /// must not repeat them — a repeated pause toggle flaps, and a
-    /// repeated command spawns a process per autorepeat tick.
+    /// repeated command spawns a process per autorepeat tick. A window
+    /// move or swap held a little long fired again at the first repeat,
+    /// about 270 ms in: the second swap took the window on past the
+    /// monitor edge while its app was still applying the first, the app
+    /// timed out, and the swap was undone (swap-retry.log). A move without
+    /// follow repeated onto the window focused after it.
     static func ignoresAutorepeat(_ action: Action) -> Bool {
         switch action {
         case .toggleTiling, .moveToNextEmptyWorkspace, .toggleMaximize, .runCommand, .retileAll,
-             .showWindowRules:
+             .showWindowRules, .toggleCustomScratchpad,
+             .swapDirection, .moveWindowToMonitor, .moveToWorkspace, .moveToWorkspaceAndFollow,
+             .toggleFloating, .toggleSplit:
             return true
         default:
             return false
@@ -163,6 +188,7 @@ class HotkeyManager {
         ignoredHyprRelease = false
         pressedModifierKeyCodes.removeAll()
         doubleTap.reset()
+        missWatch.reset()
         stateLock.unlock()
         hyprLog(.debug, .lifecycle, "hypr key set to \(key.displayName)")
         refreshPhysicalKeyMonitor()
@@ -283,6 +309,16 @@ class HotkeyManager {
         // delay a release either
         refreshPhysicalKeyMonitor()
         startTapHealthCheck()
+        #if DEBUG
+        // live checks on a Mac nobody types on: stands in for the keyboard
+        // reader's Caps Lock down. debug builds only
+        debugPressObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.zachgray.HyprMac.debug.capsLockPressed"), object: nil, queue: .main
+        ) { [weak self] _ in
+            hyprLog(.notice, .hotkey, "debug: stand-in physical Caps Lock down")
+            self?.physicalCapsLockPressed()
+        }
+        #endif
         hyprLog(.debug, .lifecycle, "event tap started on dedicated thread, \(keybinds.count) keybinds (\(hyprKey.displayName) = Hypr key)")
     }
 
@@ -291,6 +327,12 @@ class HotkeyManager {
     func stop() {
         healthCheckTimer?.invalidate()
         healthCheckTimer = nil
+        #if DEBUG
+        if let observer = debugPressObserver {
+            DistributedNotificationCenter.default().removeObserver(observer)
+            debugPressObserver = nil
+        }
+        #endif
         physicalKeys.stop()
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
@@ -382,6 +424,66 @@ class HotkeyManager {
         setHyprKeyDown(false, released: true)
     }
 
+    /// A physical Caps Lock went down. Checks after `HyprMissWatch.grace`
+    /// that the tap saw it as Hypr. Runs on the tap thread.
+    private func physicalCapsLockPressed() {
+        stateLock.lock()
+        let pressAt = now()
+        // paused there's no remap, so no F18 to wait for. a key already held
+        // as Hypr makes no new hypr ↓
+        let watch = hyprKey.usesCapsLockRemap && tilingEnabled && !hyprKeyDown
+        stateLock.unlock()
+        guard watch else { return }
+        scheduleMissCheck(HyprMissWatch.grace) { [weak self] in
+            self?.checkMissedPress(at: pressAt)
+        }
+    }
+
+    /// Main thread, `grace` after a physical press.
+    func checkMissedPress(at pressAt: TimeInterval) {
+        stateLock.lock()
+        let miss = hyprKey.usesCapsLockRemap && tilingEnabled
+            ? missWatch.check(pressAt: pressAt, now: now())
+            : nil
+        stateLock.unlock()
+        guard let miss else { return }
+        onHyprMiss?(miss)
+    }
+
+    /// true once per run of misses, for the secure input notice
+    func claimSecureInputNotice() -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return missWatch.claimNotice()
+    }
+
+    /// nil without a tap
+    var isTapEnabled: Bool? {
+        stateLock.lock()
+        let tap = eventTap
+        stateLock.unlock()
+        return tap.map { CGEvent.tapIsEnabled(tap: $0) }
+    }
+
+    /// seconds since the tap saw any key or modifier; nil if never
+    var secondsSinceLastKeyEvent: TimeInterval? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return lastKeyEventAt.map { now() - $0 }
+    }
+
+    /// A miss found the tap off with no disable event. Same as the health
+    /// check, without waiting up to 5 s for it.
+    func reenableTapAfterMiss() {
+        stateLock.lock()
+        let tap = eventTap
+        stateLock.unlock()
+        guard let tap, !CGEvent.tapIsEnabled(tap: tap) else { return }
+        hyprLog(.notice, .hotkey, "missed Hypr press found event tap disabled — re-enabling")
+        CGEvent.tapEnable(tap: tap, enable: true)
+        resetTrackingAfterTapInterruption()
+    }
+
     /// `true` when the Hypr key is known to be down, `false` when it is
     /// known to be up, `nil` when nothing trustworthy can say.
     ///
@@ -400,7 +502,16 @@ class HotkeyManager {
     /// on their keyUp, with the sleep/wake/tap-disabled resets as backstop.
     private func isHyprKeyActuallyDown(eventFlags: CGEventFlags) -> Bool? {
         guard let nativeFlag = hyprKey.nativeModifierFlag else { return nil }
-        return eventFlags.contains(nativeFlag)
+        guard eventFlags.contains(nativeFlag) else { return false }
+        if let deviceMask = HyprKey.deviceModifierMask(for: hyprKey.keyCode),
+           let siblingKeyCode = HyprKey.siblingModifierKeyCode(for: hyprKey.keyCode),
+           let siblingMask = HyprKey.deviceModifierMask(for: siblingKeyCode) {
+            let raw = eventFlags.rawValue
+            if (raw & (deviceMask | siblingMask)) != 0 {
+                return (raw & deviceMask) != 0
+            }
+        }
+        return true
     }
 
     /// Runs on the tap thread, per keystroke. Holds `stateLock` for the
@@ -410,7 +521,8 @@ class HotkeyManager {
         stateLock.lock()
         defer { stateLock.unlock() }
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-        trackModifierState(type, keyCode)
+        lastKeyEventAt = now()
+        trackModifierState(type, event, keyCode)
 
         // track the configured physical key as our logical Hypr modifier
         if keyCode == hyprKey.keyCode {
@@ -443,14 +555,27 @@ class HotkeyManager {
         // and breaks up a double tap
         if type != .keyUp { doubleTap.otherKeyDown() }
 
+        // If a sibling modifier's flagsChanged revealed the native Hypr key is
+        // no longer held (e.g. its release was lost to Secure Input), drop the
+        // stale held state immediately.
+        if type == .flagsChanged, hyprKeyDown, hyprKey.isNativeModifier,
+           !pressedModifierKeyCodes.contains(hyprKey.keyCode) {
+            hyprLog(.notice, .hotkey, "stale hyprKeyDown detected on flagsChanged keyCode=\(keyCode) — HID says \(hyprKey.displayName) is up; clearing")
+            setHyprKeyDown(false)
+        }
+
         // sanity check on every non-Hypr keyDown: if we think Hypr is held
         // but the keyDown's flags say it isn't, our state is stale (dropped
         // keyUp from sleep, lock, modal sheet, etc.). clear before packing
         // flags so this stroke doesn't get routed as a chord. only native
         // modifier Hypr keys can answer; the rest fall back to their keyUp
         // and the sleep/wake/tap-disabled paths.
+        if type == .keyDown {
+            reconcileModifierState(with: event.flags)
+        }
         if type == .keyDown, hyprKeyDown, isHyprKeyActuallyDown(eventFlags: event.flags) == false {
             hyprLog(.notice, .hotkey, "stale hyprKeyDown detected on keyCode=\(keyCode) — HID says \(hyprKey.displayName) is up; clearing")
+            pressedModifierKeyCodes.remove(hyprKey.keyCode)
             setHyprKeyDown(false)
         }
 
@@ -518,6 +643,10 @@ class HotkeyManager {
         }
         if isDown && !wasDown {
             hyprLog(.notice, .hotkey, "hypr ↓")
+            if let back = missWatch.hyprDown(at: now()) {
+                hyprLog(.notice, .hotkey, String(format: "hypr works again after %d missed press(es) over %.1fs",
+                                                 back.misses, back.duration))
+            }
             DispatchQueue.main.async { [weak self] in
                 self?.onHyprKeyDown?()
             }
@@ -542,11 +671,59 @@ class HotkeyManager {
         return flags
     }
 
-    private func trackModifierState(_ type: CGEventType, _ keyCode: UInt16) {
-        guard type == .flagsChanged,
-              HyprKey.isNativeModifierKeyCode(keyCode) else { return }
+    private func reconcileModifierState(with flags: CGEventFlags) {
+        guard !pressedModifierKeyCodes.isEmpty else { return }
+        let raw = flags.rawValue
+        pressedModifierKeyCodes = pressedModifierKeyCodes.filter { code in
+            guard let nativeFlag = HyprKey.nativeModifierFlag(for: code) else { return false }
+            guard flags.contains(nativeFlag) else { return false }
+            if let deviceMask = HyprKey.deviceModifierMask(for: code),
+               let siblingKeyCode = HyprKey.siblingModifierKeyCode(for: code),
+               let siblingMask = HyprKey.deviceModifierMask(for: siblingKeyCode),
+               (raw & (deviceMask | siblingMask)) != 0 {
+                return (raw & deviceMask) != 0
+            }
+            return true
+        }
+    }
 
-        if pressedModifierKeyCodes.contains(keyCode) {
+    private func trackModifierState(_ type: CGEventType, _ event: CGEvent, _ keyCode: UInt16) {
+        guard type == .flagsChanged,
+              let nativeFlag = HyprKey.nativeModifierFlag(for: keyCode),
+              let deviceMask = HyprKey.deviceModifierMask(for: keyCode),
+              let siblingKeyCode = HyprKey.siblingModifierKeyCode(for: keyCode),
+              let siblingDeviceMask = HyprKey.deviceModifierMask(for: siblingKeyCode) else { return }
+
+        let flags = event.flags
+        // When the generic modifier flag is clear, neither side is held.
+        // Deriving state from the event flags prevents a missed flagsChanged
+        // (Secure Input, USB reconnect, sleep) from inverting tracked state.
+        guard flags.contains(nativeFlag) else {
+            pressedModifierKeyCodes.remove(keyCode)
+            pressedModifierKeyCodes.remove(siblingKeyCode)
+            return
+        }
+
+        let raw = flags.rawValue
+        let pairDeviceMask = deviceMask | siblingDeviceMask
+        if (raw & pairDeviceMask) != 0 {
+            if (raw & deviceMask) != 0 {
+                pressedModifierKeyCodes.insert(keyCode)
+            } else {
+                pressedModifierKeyCodes.remove(keyCode)
+            }
+            if (raw & siblingDeviceMask) != 0 {
+                pressedModifierKeyCodes.insert(siblingKeyCode)
+            } else {
+                pressedModifierKeyCodes.remove(siblingKeyCode)
+            }
+        } else if !pressedModifierKeyCodes.contains(siblingKeyCode) {
+            // Synthetic event carrying only the generic flag, with no sibling
+            // tracked as held: this key must be down.
+            pressedModifierKeyCodes.insert(keyCode)
+        } else if pressedModifierKeyCodes.contains(keyCode) {
+            // Synthetic event with both sides tracked and the generic flag
+            // still set: fall back to toggling this side.
             pressedModifierKeyCodes.remove(keyCode)
         } else {
             pressedModifierKeyCodes.insert(keyCode)

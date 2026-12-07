@@ -2,6 +2,8 @@
 
 Status: shipped, then changed. Overflow no longer goes to the scratchpad. See `ScratchpadController.swift` for current behavior.
 
+This predates custom scratchpads (0.30.0). "Named summons" below shipped in a different shape: each custom scratchpad has an ID, a name, a key and its apps. See "Custom scratchpads (config)" in `docs/keybinds-and-actions.md`.
+
 Synthesis of a 4-lens design panel (Hyprland-fidelity, macOS-native, minimal-change,
 blue-sky; 12 concepts, each adversarially judged against the real code). All four
 lenses independently converged on the same shape.

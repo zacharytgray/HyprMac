@@ -387,3 +387,104 @@ final class ErrorFlashFollowTests: XCTestCase {
         border.hide(fade: false)
     }
 }
+
+// the marks draw on the window they mark: a modal dialog on layer 8 gets
+// them one level above it, a window on layer 0 or 3 the floating level
+final class ChromeLevelTests: XCTestCase {
+
+    func testTheLevelFollowsTheWindowsLayer() {
+        XCTAssertEqual(ChromeLevel.normal, .floating)
+        XCTAssertEqual(ChromeLevel.forWindow(layer: 0), .floating)
+        XCTAssertEqual(ChromeLevel.forWindow(layer: 3), .floating, "a palette shares the floating level")
+        XCTAssertEqual(ChromeLevel.forWindow(layer: 8).rawValue, 9, "just above a modal dialog")
+        XCTAssertEqual(ChromeLevel.forWindow(layer: nil), .floating, "unknown layer")
+        // never above menus, the Dock or the menu bar
+        for layer in [19, 20, 24, 25, 101] {
+            XCTAssertEqual(ChromeLevel.forWindow(layer: layer), .floating, "layer \(layer)")
+        }
+    }
+
+    func testThePanelsSitWellBelowMenusAndTheDock() {
+        let top = ChromeLevel.forWindow(layer: WindowAdmissionFilter.modalPanelLayer)
+        XCTAssertLessThan(top.rawValue, NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.utilityWindow))).rawValue)
+        XCTAssertLessThan(top.rawValue, NSWindow.Level.mainMenu.rawValue)
+    }
+}
+
+final class ChromeLevelPanelTests: XCTestCase {
+
+    private let frame = CGRect(x: 100, y: 100, width: 600, height: 400)
+    private var layers: [CGWindowID: Int] = [:]
+
+    override func setUpWithError() throws {
+        if ProcessInfo.processInfo.environment["HYPRMAC_HEADLESS_TESTS"] == "1" {
+            throw XCTSkip("hostless run excludes tests that create AppKit panels")
+        }
+        layers = [10: 0, 30: 3, 80: 8]
+    }
+
+    private func makeBorder() -> FocusBorder {
+        let border = FocusBorder()
+        border.primaryScreenHeight = 1080
+        border.windowLayers = { [unowned self] ids in self.layers.filter { ids.contains($0.key) } }
+        return border
+    }
+
+    func testTheFocusedBorderFollowsTheWindowsLayerAndComesBack() {
+        let border = makeBorder()
+        border.show(around: frame, windowID: 80)
+        XCTAssertEqual(border.currentFocusedPanelLevel?.rawValue, 9, "above the modal dialog, not under it")
+        border.show(around: frame.offsetBy(dx: 700, dy: 0), windowID: 10)
+        XCTAssertEqual(border.currentFocusedPanelLevel, .floating, "a tile takes it back to the normal level")
+        border.show(around: frame, windowID: 30)
+        XCTAssertEqual(border.currentFocusedPanelLevel, .floating)
+        border.hide(fade: false)
+    }
+
+    func testAnUnmovedDialogThatDropsToLayerZeroTakesItsBorderDown() {
+        let border = makeBorder()
+        border.show(around: frame, windowID: 80)
+        XCTAssertEqual(border.currentFocusedPanelLevel?.rawValue, 9)
+        // its app deactivated: same window, same frame, now on layer 0
+        layers[80] = 0
+        border.show(around: frame, windowID: 80)
+        XCTAssertEqual(border.currentFocusedPanelLevel, .floating)
+        border.hide(fade: false)
+    }
+
+    func testTheRedFlashDrawsOnAModalDialog() {
+        let border = makeBorder()
+        border.flashError(around: frame, windowID: 80)
+        XCTAssertEqual(border.currentFocusedPanelLevel?.rawValue, 9)
+        border.hide(fade: false)
+    }
+
+    func testEachFloaterOutlineFollowsItsWindowsLayer() {
+        let border = makeBorder()
+        border.setFloaterMarks(.outline)
+        let frames: [CGWindowID: CGRect] = [10: frame, 30: frame.offsetBy(dx: 700, dy: 0),
+                                            80: frame.offsetBy(dx: 0, dy: 500)]
+        border.updateFloatingBorders(frames, color: NSColor.systemPink.cgColor)
+        XCTAssertEqual(border.currentFloaterPanelLevel(for: 10), .floating)
+        XCTAssertEqual(border.currentFloaterPanelLevel(for: 30), .floating)
+        XCTAssertEqual(border.currentFloaterPanelLevel(for: 80)?.rawValue, 9)
+
+        layers[80] = 0
+        border.updateFloatingBorders(frames, color: NSColor.systemPink.cgColor)
+        XCTAssertEqual(border.currentFloaterPanelLevel(for: 80), .floating, "back with its window")
+        border.hideFloatingBorders()
+    }
+
+    func testTheBracketsFollowTheWindowsLayerAndComeBack() {
+        let brackets = FocusBrackets()
+        brackets.primaryScreenHeight = 1080
+        brackets.windowLayers = { [unowned self] ids in self.layers.filter { ids.contains($0.key) } }
+        brackets.show(around: frame, windowID: 80)
+        XCTAssertEqual(brackets.currentPanelLevel?.rawValue, 9)
+        brackets.show(around: frame.offsetBy(dx: 700, dy: 0), windowID: 10)
+        XCTAssertEqual(brackets.currentPanelLevel, .floating)
+        brackets.show(around: frame, windowID: 30)
+        XCTAssertEqual(brackets.currentPanelLevel, .floating)
+        brackets.hide(fade: false)
+    }
+}

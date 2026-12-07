@@ -11,7 +11,7 @@ extension Action {
     /// the setting (`UserConfig.scratchpadTileByDefault`).
     func showsFloatingMarker(scratchpadTilesSentWindows: Bool) -> Bool {
         switch self {
-        case .toggleFloating, .focusFloating, .toggleScratchpad:
+        case .toggleFloating, .focusFloating, .toggleScratchpad, .toggleCustomScratchpad:
             return true
         case .moveToScratchpad:
             return !scratchpadTilesSentWindows
@@ -37,6 +37,17 @@ extension Keybind {
 
     func badgeLabels() -> [String] {
         Self.modifierLabels(modifiers) + [keyCodeName]
+    }
+
+    /// the chord in words, like "Hypr+Shift+S" or "Ctrl+Opt+Space"
+    var chordText: String {
+        var parts: [String] = []
+        if modifiers.contains(.hypr) { parts.append("Hypr") }
+        if modifiers.contains(.control) { parts.append("Ctrl") }
+        if modifiers.contains(.option) { parts.append("Opt") }
+        if modifiers.contains(.shift) { parts.append("Shift") }
+        if modifiers.contains(.command) { parts.append("Cmd") }
+        return (parts + [keyCodeName]).joined(separator: "+")
     }
 
     var actionIcon: String {
@@ -80,10 +91,14 @@ extension Keybind {
             return "xmark.circle"
         case .cycleWorkspace:
             return "arrow.clockwise.circle"
+        case .cycleWindowFocus(let d):
+            return d > 0 ? "arrow.clockwise" : "arrow.counterclockwise"
         case .toggleScratchpad:
             return "tray"
         case .moveToScratchpad:
             return "tray.and.arrow.down"
+        case .toggleCustomScratchpad:
+            return "tray"
         case .resizeDirection:
             return "arrow.up.left.and.arrow.down.right"
         case .toggleTiling:
@@ -106,7 +121,11 @@ extension Keybind {
         action.showsFloatingMarker(scratchpadTilesSentWindows: scratchpadTilesSentWindows)
     }
 
-    var actionDescription: String {
+    var actionDescription: String { actionDescription(scratchpads: UserConfig.shared.scratchpads) }
+
+    /// The row title. A custom scratchpad's toggle reads "Toggle <Name>"
+    /// from `scratchpads`.
+    func actionDescription(scratchpads: [ScratchpadDefinition]) -> String {
         switch action {
         case .focusDirection(let d):        return "Focus \(d.rawValue.capitalized)"
         case .swapDirection(let d):         return "Swap \(d.rawValue.capitalized)"
@@ -131,8 +150,11 @@ extension Keybind {
         case .toggleMaximize:               return "Maximize window"
         case .closeWindow:                  return "Close Window"
         case .cycleWorkspace(let d):        return d > 0 ? "Next Workspace" : "Previous Workspace"
+        case .cycleWindowFocus(let d):      return d > 0 ? "Focus Next Window" : "Focus Previous Window"
         case .toggleScratchpad:             return "Toggle Scratchpad"
         case .moveToScratchpad:             return "Send to Scratchpad"
+        case .toggleCustomScratchpad(let id):
+            return "Toggle \(ScratchpadSettings.name(of: id, in: scratchpads))"
         case .resizeDirection(let d):       return "Resize \(d.rawValue.capitalized)"
         case .toggleTiling:                 return "Pause / Resume Tiling"
         case .runCommand(let label, let cmd): return Keybind.commandDescription(label: label, command: cmd)

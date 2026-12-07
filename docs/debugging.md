@@ -307,10 +307,25 @@ position settle cut short: wid=<id> phase=candidate after=<n>ms samples=<n> last
 
 A position-first window whose old size, put at its target origin, would hang
 off the destination screen moves first to the nearest origin where that old
-size stands on the screen, is sized there, then moves to its target. Its
-`steps=` then read `position,settle,size,position2,size2`. A min-size refusal read from a
+size stands on the screen, is sized there, then moves to its target. An old
+size longer than the screen stands at that edge. Its
+`steps=` then read `position,settle,size,position2,settle2,size2`: it settles
+again once it crosses. A position-first window that stands on a screen and is
+longer than its target shrinks there first. Its `.debug` line is
+`write order: wid=<id> shrinks first 3424x1296 -> 1064x1296`, and its steps
+read `size0,position,settle,size,position2,size2`. A second settle that is
+cut short logs `step=position2` in its `position settle cut short:` line. A
+size-first window staged on the screen it leaves logs
+`write order: ... staged in place ... crossing`. A rollback that
+carries a window back across screens logs `write order: ... phase=restoration`
+and writes it the same way. A min-size refusal read from a
 position-first window stays that window's: its `min-size record:` line ends in
-`shared=false` and the app hint does not move.
+`shared=false` and the app hint does not move. If its readback is the size it
+had before the write, it also logs `floor from an unchanged size:` (see
+"Declared size limits from WindowServer"). An open or save panel's
+refusal stays the panel's the same way, and its line ends
+`shared=false filePanel=true`. So does a window that declares one fixed size
+(min equal to max), `shared=false fixedSize=true`.
 
 With `defaults write <bundle id> HyprMacFrameWriteTrace -bool YES` (off by
 default in every build, since the reads run inside the write deadline), each
@@ -412,8 +427,16 @@ time since the previous setter to the same window.
 - `min-size app hint: bundle=<id> old=<w>x<h> new=<<w>x<h>|none> from=<id>
   source=accepted` — the same hint coming down: a window of that app took a
   size below it, which is the app saying one window's floor is not the
-  app's. Hints are session-only and move both ways; an empty bundle id
-  never gets one.
+  app's. `from=` may be a window with no `min-size` entry of its own; any
+  accepted pass counts. Hints are session-only and move both ways; an empty
+  bundle id never gets one.
+- `min-size app hint: bundle=<id> old=<w>x<h> kept from=<id> actual=<w>x<h>
+  source=accepted filePanel=true` — an open or save panel took a size below
+  the hint, and the hint stayed: the panel's sizes are its own. A window
+  that declares one fixed size logs `fixedSize=true` here instead.
+- `min-size app hint capped: wid=<id> old=<w>x<h> new=<w>x<h>
+  source=declared` (`.notice`) — the window has declared a floor of its own
+  below the hint it borrowed, so the borrowed entry came down to it.
 - `min-size record: wid=<id> old=<w>x<h> new=<w>x<h> actual=<w>x<h>
   source=own-measurement was=appHint` — an explicit request set the app's
   hint aside, the attempt was accepted, and the entry became this window's
@@ -529,7 +552,8 @@ the request gets one attempt with them set aside. Look for what follows:
 - `adjusted layout skipped: wid=<id> floor=<w>x<h> slot=<w>x<h> — a known
   minimum rules it out` — the adjusted layout would put `wid` in `slot`,
   below a floor an earlier pass already learned, even after one more
-  adjustment. It comes just before the line above or the topology recovery.
+  adjustment. It comes just before the line above, the topology recovery or the
+  layout fit re-ask.
 - An incompatible returning incumbent produces `noFittingSlot(id)` and keeps
   the whole key unverified without writing. It is excluded from recovery
   fallback IDs.
@@ -558,15 +582,105 @@ logs none of them.
 
 Window ids only; no titles.
 
+### The `layout fit:` lines
+
+Every background pass, a move and its retest included, goes through the
+write gate before any write. User actions (toggle split, the keyboard
+resize, swap and its undo, float→tile, the maximize fill) keep next's
+pre-shape and log no `layout fit:` line. The gate logs under `category:
+tiling`:
+
+```
+layout fit: ws=<n> key=sid<screenID> source=<source> verdict=fits next=<plain|preShaped|adjustedPass>
+layout fit: ws=<n> key=sid<screenID> source=<source> — next's tree leaves an evidence floor short, the ladder decides
+layout fit: ws=<n> key=sid<screenID> source=<source> verdict=fits ratios=<kept|moved> took=<µs>µs
+layout fit: ws=<n> key=sid<screenID> source=<source> verdict=reshaped(<flippedAxes|droppedUserPins|rebuilt>) floors=[<id>:<w>x<h>/<observed|appHint>, …]
+```
+
+The first is next's own tree, written unchanged. `next=adjustedPass`
+means the pre-shape leaves a floor short but next's adjusted pass would
+settle it after the refusal, so the pass writes it and that refusal and
+adjusted pass follow, as in next. Only after the second does `LayoutFit`
+judge the tree. `source` is `tile` for most background
+passes (reveal, switch, Retile All, admission and its retry, a move,
+drift, gap and rect changes), `retest` for a move's or a reveal's retest
+pass, `restore`, `scratchpad`, `maximizeEnd`, `removal` or `reask`. A tree
+published without a write logs `displayChange` (a tree migrated to its
+workspace's new home), `collision` (the tree kept when two trees of one
+workspace meet there, judged before the other's windows are placed into
+it and again after), `resume` (the same migration after Pause, a kept
+collision tree included) or `hiddenRestore` (a layout restore on a hidden
+workspace). A visible restore logs `restore` from its pass's gate. The
+parked follow-up logs `parkedFollowUp` (see the re-ask below). A
+background pass or a publish point can also log
+`verdict=cannotFit drop=[<id>, …] kept=[<id>, …] floors=[…]`. With no
+suffix, the windows in `drop` leave the tree: newcomers are refused, and
+incumbents float in place at the next turn with `cause=fitDrop` (see the
+admission recovery lines below). Two suffixes say the drop did not
+happen:
+
+- `— kept as before: only a retile, a reveal, a restore, a display change or a resume drops a window`:
+  a scratchpad tile, the end of a maximize or the retile after a removal.
+  The pass writes the old pre-shaped layout instead, and a scratchpad
+  tree is published unchanged.
+- `— newcomers only: the rollback strands them`: the re-ask. The refused
+  pass already wrote them, so the rollback runs and the admission
+  recovery takes them.
+
+`drop=[]` with `— the last window stays, overflowing` is a lone window
+that fits nowhere alone. The last window of a tree is never dropped, so it
+stays tiled and its key stays unverified.
+
+The `fits` lines and the ladder line are `.debug`, so they show only in
+the file log or a live stream. The others are `.notice`. `ratios=moved`
+means the judge kept the shape but slid a split so a floor fits. `took` is
+how long the judge ran. When next's tree is short but every window
+already stands on its plain layout, the gate accepts in place and the
+judge logs nothing.
+
+The sole-window transfer keeps its own lines and does not go through the
+judge. A maximized member is judged at its tile slot, not the full frame.
+
+An accepted retest can log one more line:
+
+```
+learned floor was stale: wid=<id> floor=<w>x<h>/<observed|appHint> took=<w>x<h> — lowered to what it took
+```
+
+The window took a size more than 10 pt under a floor the retest had set
+aside (`lowerMinSizeAcceptedDeltaPx`), so the floor comes down to it. The `MinSizeMemory` lowering line
+follows it.
+
+After every verified-layout attempt, except one a newer pass superseded or one that wrote nothing (its originals could
+not be read), one check looks for a tree member no layout of the attempt
+placed. It logs at `.notice`:
+
+```
+layout unplaced: ws=<n> key=sid<screenID> source=<source> gen=<generation> ids=[<id>, …] — in the tree, but no layout of this attempt placed them
+```
+
+Held, full-screen and maximized members and the windows the pass dropped
+for fit are not counted. The check is detection only: it changes nothing.
+Such a window stands wherever it was, often still parked in the hide
+corner, while the tree claims it. It should never appear. When it does,
+the lines just before it from the same `source` show how the attempt ended.
+
+A `.fault` line `layout write of a fit drop refused: ids=[…] — dropped for
+fit this pass, yet a layout still held them` means a layout reached a write
+still holding a window the pass dropped for fit. The write skips that
+window. Debug builds stop on an assertion there. It should never appear.
+
 ### Declared size limits from WindowServer
 
 AppKit tells WindowServer each window's min, max and preferred frame size.
 `DeclaredSizeLimits.read` (`PrivateAPI/SkyLightFunctions.swift`) reads it
 with `SLSWindowQueryWindows`, `SLSWindowQueryResultCopyWindows`,
 `SLSWindowIteratorAdvance` and `SLSWindowIteratorGetConstraints`, all looked
-up with `dlsym` at first use. It is logged only, to measure how far the
-declared floor can be trusted. No fit check, layout or `MinSizeMemory`
-reads it. Six `[notice] [tiling]` lines:
+up with `dlsym` at first use. It is logged, to measure how far the
+declared floor can be trusted. Its one use is to cap a hint a window borrows
+from another window of its app (`MinSizeMemory.declaredMinimum`, see
+`docs/tiling-algorithm.md`); it never raises a bound or refuses a slot on
+its own. Six `[notice] [tiling]` lines:
 
 ```
 declared limits: wid=<id> bundle=<id> min=<w>x<h> max=<w>x<h> pref=<w>x<h>
@@ -601,6 +715,46 @@ once per window and declared value. That is the direction that would make
 the declared value refuse slots the app takes: Fantastical declared 838 pt
 wide and took 541.
 
+Next to `declared vs enforced`, one more `[notice] [tiling]` line flags a
+floor that may be false:
+
+```
+floor from an unchanged size: wid=<id> bundle=<id> phase=<phase> positionFirst=<bool> axis=<width|height|width+height> target=<w>x<h> read=<w>x<h> before=<w>x<h> floor=<w>x<h> server=<w>x<h|none> — the readback is the size it had before the write
+```
+
+It comes when a refusal records an observed minimum and, on a refused axis,
+the readback is within 1 pt of the window's size before the write. That
+floor may be the old size and not the app's. The app may have refused the
+size, never taken it, or put the old size back. `floor` is the minimum
+stored after the record. It can be larger than `read` on an axis, since
+the stored floor keeps the larger of the old floor and the readback.
+
+The line is evidence to weigh, not proof of a false floor. It also comes on
+a true floor: a size-first window already at its real minimum, given a
+smaller slot, reads back its old size because it cannot go smaller. Such a
+window logs `positionFirst=false`. Nothing reads the line: the floor is
+recorded as before.
+
+`before` is the frame the candidate pass started from, so the line only
+comes from a candidate pass. The adjusted pass and the layout fit re-ask have
+no such frame. Neither does the timeout retry: it logs `phase=candidate`
+but is not handed the frames it started from, so the line stays silent
+there.
+
+`server` is the window list's size (`WindowStacking.bounds`). It is read
+after the pass has finished polling, not with the readback. If it shows
+the target while `read` shows the old size, either the AX read was stale or
+the app applied the size late. If it shows the old size, the window still
+had it at that moment. Pair it with `HyprMacFrameWriteTrace` to tell these
+apart.
+
+To tell a size the app never took from one it took and undid, turn on
+`HyprMacFrameWriteTrace` (see "Frame write tracing"). Its `frame write
+trace:` line for the same window shows the frame after each setter.
+`size→` already at the old size means the app never took it. `size→` and
+`size2→` on target with the old size in `read` means it took the size and
+undid it. The trace only covers the window the failure names.
+
 Sizes include the title bar. No limit reads as 0x0 or 1x1 for min and
 100000 or `inf` for max. A window that cannot resize reads all zeros.
 
@@ -624,13 +778,16 @@ screen=S34C65xT visible=ws2
 ws1 home=Built-in Retina Display visible=true assigned=[104, 118] hidden=[] reserved=[] floating=[118] tree(Built-in Retina Display)=[104]
 ws2 home=S34C65xT visible=true assigned=[221] hidden=[] reserved=[] floating=[] tree(S34C65xT)=[221]
 scratchpad=[319]
+scratchpad101=[402] visible=false hidden=[] floating=[]
 minima=[104:400x260(seeded), 118:938x0(appHint), 221:1496x841(observed)]
 recovery pending=[] unverified=[221]
 known=4 hidden=0 reserved=0 floating=1
 ```
 
 Screens first, then each workspace 1–10 that has at least one window
-(empty workspaces are omitted), then the scratchpad, then learned
+(empty workspaces are omitted), then the main scratchpad, then a
+`scratchpad<ID>` line for each custom scratchpad (one with no windows
+still gets a line; `visible` is whether its layer is up), then learned
 minima, then recovery state, then cache totals. `tree(...)` is the leaf
 membership of that workspace's BSP tree on its home screen — compare it
 against `assigned` minus `floating` minus `hidden` to spot a window that
@@ -679,14 +836,38 @@ admission recovery held: ids=[26018] ws2 — in no tree, not floated
 admission recovery resolved: 26016 (retry tiled it)
 admission recovery policy routeToFittingWorkspace is not wired — floating 26016 in place instead
 admission recovery fallback: policy=floatInPlace floated 26016 in place on ws2 first=geometryMismatch(21611) retry=geometryMismatch(21611)
+admission fit drop: ids=[26019] ws2 — no layout holds them with the rest, floating in place at the next turn cause=fitDrop
+admission recovery: 26019 stands off screen at (2399.0, 1599.0, 1400.0, 900.0) — centered on its screen before it floats
+admission recovery fallback: policy=floatInPlace floated 26019 in place on ws2 cause=fitDrop
 ```
+
+The `stands off screen` line comes before the float of a window the fit
+check left out (a fit drop, or a newcomer it turned away) when the window
+is mostly off its workspace's screen, such as one still parked in the
+hide corner. Every other recovery float, a fixed size or a newcomer smart
+insert refused, floats where it stands, as in next. A `floating frame write: wid=… reason=recovery float, off screen` line from
+`[floating]` follows with the frame it got.
+
+`cause=fitDrop` is an incumbent dropped because no layout could hold it
+with the rest: a retile, a reveal, a restore, a display change, a
+resume, or a parked follow-up whose tiles overlapped. The `layout fit: … verdict=cannotFit` line
+just before it names the floors that ruled it out. It gets no retry and no
+rule prompt, and it never shakes. It floats where it stands, and the key
+gets one ordinary retile. On a hidden workspace it waits for the reveal
+(`admission recovery pending:`). Until it floats, a retile logs
+`retile: ws<n> leaves out … — dropped for fit, floating at the next turn`
+at `.debug` and writes it nothing.
 
 One stranded window gets one of the first two lines, never both.
 `admission retry scheduled:` names the windows with a bounded retry armed
 about 250 ms out. `admission refusal judged:` names the windows that get no
 retry at all: the pass already judged them with the bounds it was told to
 ignore, so a second attempt would decide the same way. Their next turn floats
-them where they stand.
+them where they stand. A newcomer the fit check turned away (not smart
+insert) from a pass that was otherwise accepted, such as a move settled at
+the reveal, logs `cause=noFittingSlot(<id>)` here and
+`first=noFittingSlot(<id>)` on its float. One smart insert refused logs no
+cause, as in next.
 
 A window that closes or moves away leaves a gap its neighbours grow into. When
 that pass fails on an AX error (a setter, read or cleanup error, or a
@@ -883,6 +1064,56 @@ record after its discovery pass, so the next new window splits it.
 admission recovery: it is drawn over the tiles like a floater but it is
 not floating, so it gets its own tag rather than borrowing
 `syncTracker-floating`.
+`new-pop-up` is the same for a floating pop-up. A switch made for a
+user activation logs what the app reported right before its focus, at
+`.notice`: `switch: ws<n> for the activation of pid=<pid>: its key
+window <id> (listed, alpha 1.0, ws <n>, read in <ms>ms) — pick <id>:
+<decision>`. `pickAlreadyKey` writes no focus, `keep(<id>)` leaves
+another window the app made key alone, and `focusPick` focuses as
+before (#126). A key window with `not listed on screen, ws none` is one
+the app just opened: it is kept, since the window list shows it about
+20 ms after the app makes it key. A kept window logs `switchWorkspace-after-show-kept-key`
+when it is admitted already; otherwise the switch records the pick, and
+the admission's `new-pop-up` moves the record.
+The same switch then logs where it put the cursor: `switch: ws<n>
+cursor for the activation of pid=<pid>: follow(<id>) at (x,y), a window
+it makes key next takes it`. The cursor goes onto the window focus lands
+on: a kept window when it is admitted, else the pick (`follow` for the
+window the caller asked for, `center` for another one, `screenOnly` with
+the keep-cursor setting, which warps onto no window). A window of that
+app that turns key later (`new-pop-up`, `new-window`, or the kept window
+admitted after the switch) logs what happened to the cursor: `new-pop-up
+<id> of pid=<pid>: cursor (x,y) → (x,y), off <id> where the switch put
+it`, or `cursor stays at (x,y): <why>`. `cursor moved since the switch`
+means the user moved it first, and it stays. `cursor already on it`
+means it needs no move. A kept window with `ws none` in the switch line
+is not admitted yet, even when the switch's walk read it, so the switch
+warps onto the pick and the window takes the cursor once it is tiled. The first such window of
+the app spends the switch's claim. Any later switch, or another app
+coming forward (`switch cursor claim for pid=<pid> dropped`), drops it.
+Left on the pick, the cursor sat over the window behind the pop-up, and
+the next small move focused that window by hover (`ffm-topmost`) and
+raised it over the pop-up.
+`user-activation` and `ensureFocus-frontApp` are the user bringing a
+window forward (Cmd-Tab, a Dock click). That focus holds on any screen
+until another window is recorded. A bare Hypr press then logs
+`router focus: wid=<that window> reason=ensureFocus` and no transition,
+never `ensureFocus-tiled` for the tile under the cursor on the other
+monitor.
+
+### Hover focus feels slow
+
+Each hover focus logs its main-thread cost at `.debug`:
+
+```
+ffm <id>: focus 12ms, chrome 9ms
+```
+
+`focus` runs from the hover to the synthetic click going out: the floater
+raise, the focus writes, and the click. `chrome` is the border, outlines and
+dim that follow. Neither waits on an AX frame read when the window list has
+the window (`HyprWindow.onScreenFrame`). The full-screen check still asks the
+front app over AX, with a 0.25 s timeout per read.
 
 ### Focus bounces between two tiles on every click
 
@@ -948,7 +1179,10 @@ before the fix they kept the one on the dead element:
 
 Now the poll that sees the new element swaps the object in both places
 (`WindowManager.adoptRecreatedElements`), and a tile pass does the same for the
-walk it is handed. One notice line per window:
+walk it is handed. Usually the destroy poll of the old element adopts it
+first. A create look that finds the held element dead walks for that reason
+alone (`ax windowCreated pid=<pid>: AX element re-created for
+<id>`), even with nothing new on screen. One notice line per window:
 
 ```
 AX element re-created: wid=<id> bundle=<id> — window object replaced (tree=true cache=true)
@@ -1199,7 +1433,7 @@ Where the switch gets turned on, and what each place shows (`ScreenRecordingAcce
   HyprMac. Picking the tutorial sets `openTutorialAfterReopen` in local defaults, so a
   reopen, ours or macOS's own Quit & Reopen, lands in it.
 - Settings → Tiling shows the state under the switch while it's on.
-- What's New has a Turn On button for upgraders, who never see onboarding.
+- 0.29.0's What's New had a Turn On button for upgraders, who never see onboarding.
 
 The three states are `granted` (this copy reads yes), `notGranted`, and `needsReopen`.
 A running copy can keep reading no after the grant, so on a no HyprMac runs its own
@@ -1318,9 +1552,11 @@ Some windows stop updating their AX frame. CARROT Weather's floating window
 keeps its first centered position after every drag. The chrome (focus border,
 floater outlines, brackets, dim holes), the pointer warp, the synthetic focus
 click and the floater drag follow use the window list instead
-(`HyprWindow.onScreenFrame`). Frame writes and readback stay on AX. When the
-two disagree by more than 4 points, HyprMac logs this once per window every
-30 s:
+(`HyprWindow.onScreenFrame`). Frame writes and readback stay on AX. AX is
+asked only when the list lacks the window. To catch a stale AX frame anyway,
+HyprMac reads it at most once per window every 30 s, on a later main-loop turn
+so the focus or warp does not wait for it. When the two disagree by more than 4
+points, it logs:
 
 ```
 [notice] [border] frame disagreement: wid=<id> ax=(x, y, w, h) windowList=(x, y, w, h); chrome and pointer follow the window list
@@ -1368,11 +1604,23 @@ drawn on the window-list frame and follows the window like the outline does,
 so it stays on the window while it moves and resizes back into place. A
 flash cleared by the next press logs `error feedback cancel: wid=<id>`.
 
-A refused attempt puts the floater back on the frame the window list had for
-it before Hypr+T, past a screen edge too. The verified layout's own rollback
-leaves a newcomer whose original lies off the screen where its slot put it,
-and a later slot try reads that as its original, so without this the floater
-came back resized and moved. The write logs:
+A floater whose size AX can't set (the iOS Simulator's device window) is
+refused before anything moves: no retile, no frame write, and the neighbours
+stay put. The pill says "This window can't be resized, so it stays floating"
+and the log has:
+
+```
+[notice] [floating] float→tile refused up front: <id> (This window can't be resized, so it stays floating)
+```
+
+Any other refused attempt puts the floater back on the frame the window list
+had for it before Hypr+T, past a screen edge too. The verified layout's own
+rollback leaves a newcomer whose original lies off the screen where its slot
+put it, and a later slot try reads that as its original, so without this the
+floater came back resized and moved. The window list can lag the attempt's
+last write, so a fresh AX frame that moved also triggers the restore. The
+rollback writes size before position and stops at a refused size, which left
+a moved window at the slot's corner. The write logs:
 
 ```
 [notice] [floating] floating frame write: wid=<id> reason=float→tile refused, back to its frame before Hypr+T from=… to=…
@@ -1469,6 +1717,13 @@ runs under the scale-change budget. Once the drop's 2.5-second budget is
 spent, the longer try is cut instead: `frame attempt AX timeout recovery
 skipped: phase=<…> reason=<trace> ids=[…] — the drop's time budget is spent`.
 
+A verified layout whose window arriving from another screen times out logs
+`verified layout AX timeout retry: reason=<trace> pause=150ms ids=[…]`, then
+`… retry accepted` or `… retry refused: reason=<trace> off=[…]` before the
+rollback. A rollback that times out logs `verified layout rollback AX
+timeout: reason=<trace> — once more in 150ms`, then `verified layout
+rollback retry accepted` or `… refused: reason=<trace>`.
+
 ### Tab detach followed by a false restoration warning
 
 A tab detach during a drag can fail the release read and the restoration, then
@@ -1554,14 +1809,31 @@ The create-to-admission chain logs at `[notice] [discovery]`, so a Release
 log shows where the time went. A normal window open is two lines:
 
 ```
-ax windowCreated pid=1159: poll due in 200ms
-new-window watch pid=1159 (windowCreated): admitted [4628] 210ms after the event, retries 0, poll (create, waited 200ms)
+ax windowCreated pid=1159: unknown on screen [4628] at +201ms — poll due in 0ms
+new-window watch pid=1159 (windowCreated): admitted [4628] 210ms after the event, retries 0, poll (create, waited 0ms)
 ```
 
-The first line also reads `rides the pending poll (due in 40ms)`,
-`pending poll (due in 10ms) kept, trailing poll due in 200ms` (a poll
-already due runs first and a second one 0.2 s after the create), or
-`pending poll moved up`. `, polls held: workspace transition (900ms left)`
+A create first gets a look, not a walk (`CreatedWalkGate`): 0.2 s after
+the event, and once more 0.3 s later. The first line says why the look
+walks: `unknown on screen [ids]` (a window of the app discovery neither
+knows nor filtered out, on layer 0, 3 or 8), `AX element re-created for
+<id>` (a known window whose held element no longer answers) or `window id
+unread`, and at
+`+Nms` after the event. A create the looks found nothing for logs only at
+`.debug`, and walks nothing:
+
+```
+ax windowCreated pid=1159 wid=4630: look due in 200ms
+ax windowCreated pid=1159 [4630]: nothing new on screen by +502ms — no walk
+```
+
+`rides the pending look` means a second create joined the first's look.
+A window that shows after both looks is the window-list tick's (below).
+
+The poll part of the first line also reads `rides the pending poll (due
+in 40ms)`, `pending poll (due in 10ms) kept, trailing poll due in 0ms` (a
+poll already due runs first and a second one at once), or `pending poll
+moved up`. `, polls held: workspace transition (900ms left)`
 (or `mouse button down`, `tiled drag finishing`) means a suppression holds
 polls at that moment. The `poll (…)` part of the second line names the poll's
 triggers, its wait, and `deferred 900ms by workspace transition (…)` when a
@@ -1571,7 +1843,7 @@ A window opened right after a workspace switch is admitted under the
 switch's hold, once the switch is done, by the admit-only pass:
 
 ```
-ax windowCreated pid=1159: poll due in 200ms, polls held: workspace transition (1490ms left)
+ax windowCreated pid=1159: unknown on screen [4628] at +200ms — poll due in 0ms, polls held: workspace transition (1490ms left)
 admitted [4628] during workspace transition (1290ms left on the hold), create, waited 200ms, admit-only during the switch hold
 discovery retile: new=[4628] (admitted during the workspace transition hold)
 new-window watch pid=1159 (windowCreated): admitted [4628] 210ms after the event, retries 0, poll (create, waited 200ms, admit-only during the switch hold)
@@ -1598,18 +1870,44 @@ new-window watch pid=1159 (windowCreated): nothing admitted after 3 retries, 231
 windows, `unknown on screen` the ones discovery does not know (40 pt or
 larger), and `unreadable` those the walk could not read. `CG` above `AX`
 with the window in `unknown` means AX did not list or answer for it. A
-window that stays in `unknown` after the retries and also has an `AX filter
-dropped` line was rejected on purpose. The last line ends `ax retry still
+window the walk's filter dropped is left out of `unknown`, unless its role
+read did not answer. A window a watch gave up on is no evidence for the
+next watch while it stays on screen, so a later create from the same app
+whose look walks for it gets its blind retry and then `nothing unknown on
+screen`. The last line ends `ax retry still
 due for [4628]` instead of `left to the reconcile` when the walk's own quick
 looks at an unbound or unreadable window are not done yet. A create whose window a focus poll
 already admitted ends with a `.debug` `nothing unknown on screen` line
 after one extra look.
 
 A focus or main-window change that names a known window still polls when
-the app has an unknown window on screen that no poll has seen yet:
+the app has an unknown window on screen that no poll has seen yet. A poll
+has seen a window only when its walk looked at it: the window was in the
+walk's snapshot of the window list and its app answered. A window of a
+stalled or skipped app, or one that showed while the poll ran, is still
+asked for:
 
 ```
 ax axMain pid=1159: window(s) [4628] on screen that no poll has seen — poll due in 150ms
+```
+
+Some apps post no AX event at all when they open a window (BetterTouchTool's
+settings). Two more sources catch those (`UnseenWindowWatch`). Hover asks
+when the window on top under the pointer is one discovery does not know, at
+most once a second per window. A tick every 0.5 s diffs the window server's
+on-screen ids against what discovery holds and asks for a new layer-0
+window of a regular app, or one at least 104.5 pt a side of any app (the
+walk asks an accessory app once it owns such a window). A closed window
+shown again under its old id counts as new for both: BetterTouchTool reuses
+its settings window's id. A minimized or Cmd-H'd window keeps its slot and
+its own return path. Each window logs once, then the usual
+`new-window watch` lines follow. The tick also polls once when a known
+window leaves the screen, for an app that sends no destroy event
+(`window list: known window(s) [<id>] left the screen — poll due in 50ms`):
+
+```
+hover pid=44495: window(s) [64801] on screen that no poll has seen — poll due in 50ms
+window list pid=44495: window(s) [64801, 64810] on screen that no poll has seen — poll due in 50ms
 ```
 
 If the 10 s reconcile timer is what found a window, one line says whether
@@ -1673,6 +1971,66 @@ hold, resets the hotkey state, clears a stuck Dock flag, ends menu tracking
 and hides the scratchpad. So display
 sleep on its own does all of that as well.
 
+A wake or an unplug that moved a workspace's home also migrates its tree,
+and a resume from Pause does the same when the displays changed while
+paused. Each migrated tree is judged on its new screen before it is
+published, with nothing written. A tree whose known floors no longer fit
+(a side-by-side pair on a narrower screen) is published stacked, and a
+split direction you chose gives way when only the other one fits. One
+`[notice] [tiling]` line per reshaped tree:
+
+```
+layout fit: ws=1 key=sid0 source=displayChange verdict=reshaped(flippedAxes) floors=[812:639x480/observed, 4127:1064x520/observed]
+layout fit: ws=1 key=sid0 source=collision verdict=reshaped(flippedAxes) floors=[812:639x480/observed, 4127:1064x520/observed]
+layout fit: ws=1 key=sid0 source=resume verdict=reshaped(droppedUserPins) floors=[812:639x480/observed, 4127:1064x520/observed]
+```
+
+A tree kept when two trees of one workspace meet logs `collision` on a
+display change and `resume` on a resume. `droppedUserPins` is the split
+you chose giving way. A tree that still
+fits logs `verdict=fits` at `.debug` only. The layout restore that often
+follows a display change judges a hidden workspace's saved shape the same
+way, with `source=hiddenRestore`.
+
+### No displays at all
+
+With every display off or unplugged (a closed laptop with nothing attached),
+`DisplayManager.screenUnderCursor()` returns nil and its callers do nothing:
+the focus catch-all after a poll, Hypr+Tab, cycling floaters, new-window
+placement on the cursor's monitor, and workspace switches. Only a switch
+logs it, `[notice] [workspace]`:
+
+```
+switch to 3 skipped: no screens
+```
+
+### A layout saved or restored under a display with no name
+
+While a display is unplugged, macOS can list a display with an empty name
+for a moment. The display key built then reads `:1920x1080`. HyprMac does
+not save, restore or hand off a layout across an update relaunch under such
+a key. The tutorial's desk is still put back. Each skip logs one
+`[notice] [lifecycle]` line:
+
+```
+layout auto-save skipped — a display has no name in ':1920x1080'
+layout save skipped — a display has no name in 'BL450:1080x1920|:1920x1080'
+layout restore ':1920x1080' (auto) skipped — a display has no name
+relaunch handoff not saved — a display has no name in ':1920x1080'
+relaunch handoff: ignored, a display has no name in ':1920x1080'
+```
+
+A manual save or restore also shows the `Couldn't save` or `Couldn't
+restore` HUD. Older builds saved such keys. The first load drops them,
+rewrites `layout-snapshots.json` once, and logs:
+
+```
+layout snapshots: dropped 1 saved under a display with no name: ':1920x1080'
+```
+
+If that rewrite fails, `layout snapshots: cleanup not written: <error>`
+follows at `.warning`.
+
 ### A window vanished for a poll and came back somewhere else
 
 Two kinds of missing window are held rather than judged: kept known, on
@@ -1715,6 +2073,24 @@ window, and a window its app put back on screen was moved with `drift: …
 full screen, macOS pulls its other windows from the park corner onto the
 screen of their Space; on the way back `park repair: '<title>' (<id>) on
 hidden ws<N> reads visible — re-parking` puts each back, which is expected.
+The full-screen window itself, back on the desktop while it stays in full
+screen on its own Space, logs
+
+```
+on their own full-screen Space: [36088] — hidden from the desktop now, not held
+window hidden: 36088 (<bundle>) — on another Space, reserved
+```
+
+in the poll that shows the desktop again. It keeps its workspace and comes
+back as `window returned` (no reopen) when its Space is shown, with
+`slot restored: … back beside […]`, while the desktop tiles are held and
+written nothing. Before this, it was held five seconds as `leaving native
+full screen` on every return to the desktop. Its leaf kept a slot, so the
+`held windows readable again — retiling` pass wrote the tile beside it
+(often the focused one) at half size, and that tile grew back when the hold
+ran out. The window server tells the two apart: a window really leaving
+full screen is on no hidden Space, while one still in full screen is on a
+full-screen Space (type 4) the display does not show.
 The full-screen window itself, on its way out of full screen, logs
 
 ```
@@ -1754,12 +2130,20 @@ When the walk has not read the shown tab yet, the tab that left is held:
 [discovery] tab hold ran out: 30535 (orderedOut) — handled as a close
 ```
 
+A window its app ordered out with its AX element gone is a close at once,
+with no hold:
+
+```
+[notice] [discovery] 64810 ordered out with its AX element gone — a close, not a tab switch
+```
+
 `holding` is `.notice` when a hold begins and `.debug` when its reason
 changes, which a held key does several times a second.
 The reason is `standIn(<id>)` (a window of the app is on screen in the
 frame, unread), `unsized(<id>)` (a new tab still 0×0) or `orderedOut`
-(nothing in the frame yet, and the window server still has the tab off
-screen). `tab hold ended` follows a pair or a hold that ran out.
+(nothing in the frame yet, the window server still has the tab off
+screen, and its AX element still answers). `tab hold ended` follows a pair
+or a hold that ran out.
 
 A switch that still logs `window hidden` plus `assignNewWindow` or
 `window returned` for the same app was not paired. The shown tab stood
@@ -1801,7 +2185,7 @@ instead. Other lines:
 switch. `list read` and `walk` large mean the app's own replies were slow.
 A switch over 250 ms also logs `switch: ws<N> took …ms (walk, retile,
 focus and rest; park N a-bms, retile c-dms)`. Faster switches log the same
-spans at debug.
+line at debug.
 
 ### The wallpaper showed between two workspaces (#101)
 
@@ -1877,12 +2261,20 @@ AX walk within its budget again
 ```
 
 A new window whose size is not settable floats, and is asked again 0.5, 1.5
-and 3.5 s later. If it became resizable and is still floating, not on the
+and 3.5 s later. So does one whose app declares one fixed size, min equal to
+max on both axes (BetterTouchTool's About window, 1015x639), even though AX
+calls its size settable. Its line says `(declares one fixed size)`. Hypr+T,
+tile rules and maximize refuse it the same way. A new window often reads
+no limits for its first 100 ms or so, so one found that fast can still take
+one refused pass. The admission retry asks again and floats it where it is,
+with no second pass and no "always float" prompt:
+`admission recovery: <id> declares one fixed size — floated in place on ws<n> without a retry`. If it became resizable and is still floating, not on the
 scratchpad, and not on a disabled monitor, it goes back to tiling through
 the next retile. Its `discovery retile:` line names it as `unfloated=[…]`.
 
 ```
 auto-float window is not resizable: 'Untitled' (4630) com.example.App — re-checked 3 times over 3.5s
+auto-float window is not resizable (declares one fixed size): 'About BetterTouchTool' (64832) com.hegenberg.bettertouchtool-setapp — re-checked 3 times over 3.5s
 auto-float re-check: 'Untitled' (4630) is resizable now — handing it back to tiling
 ```
 
@@ -1904,11 +2296,25 @@ auto-float excluded app: 9354 is a pop-up, hover leaves it alone
 pop-up re-check: 9354 has a title or close button now — hover focuses it again
 ```
 
+An app's Open or Save panel (AX identifier `open-panel` or `save-panel`)
+floats on admission where the app put it, with one `[notice] [discovery]`
+line. No line means a title rule decided, or the app was too busy to answer
+the identifier read (it then tiles). A floated panel gets no fixed-size
+re-check.
+
+```
+auto-float open or save panel: 'Open' (5120) com.apple.TextEdit
+```
+
 The observer side retries each registration on its own. Every poll asks
 again for an app-level add an app refused, and for an observer that could
 not be created, up to five tries. A window counts as subscribed only once
 its destroy, miniaturize and deminiaturize adds all took; a failure is
-retried on later polls, up to five in a row. Running out logs once:
+retried on later polls, up to five in a row. An app-level add the app
+leaves unanswered (`-25204`) ends that pass: the names after it are not
+asked, keep their tries and wait a second, and the next pass starts with
+`AXWindowCreated`. So an attach line can end with all five still owed and
+the next poll takes them together. Running out logs once:
 
 ```
 AX observer for com.example.App pid=812 has no AXWindowCreated subscription after 5 tries (err -25204) — its new windows wait for a focus event or the reconcile poll
@@ -1916,22 +2322,72 @@ AX observer attach gave up for pid=812 after 5 tries (create err -25211) — rec
 window 4630 AX subscriptions incomplete after 5 tries (destroy err 0, miniaturized err -25207, deminiaturized err 0) — its close or minimize may wait for the reconcile poll
 ```
 
-### "Why isn't this window managed?" (filtered windows, Quick Look)
+### "Why isn't this window managed?" (filtered windows, pop-ups, Quick Look)
 
-Discovery keeps only what `WindowAdmissionFilter` admits: standard windows
-and Quick Look panels, which always float. Everything else is dropped
-before it can claim a CG id. Each dropped window logs once per window id
-per launch, `[notice] [discovery]`:
+Discovery keeps only what `WindowAdmissionFilter` admits: standard windows,
+pop-ups (dialogs, alerts, palettes, fixed-size windows of apps that are not
+regular), which always float, and Quick Look panels, which always float too.
+A resizable standard window on layer 0 tiles even when its app is an
+accessory app (BetterTouchTool's settings); `app=notRegular` on a
+`pop-up admitted` line for a resizable `AXStandardWindow` is a bug.
+Everything else is dropped before it can claim a CG id. Each dropped window
+logs once per window id per launch, `[notice] [discovery]`:
 
 ```
-AX filter dropped: wid=4811 pid=512 bundle=com.apple.finder reason=subrole role=AXWindow subrole=AXDialog roleDesc=dialog ident=nil modal=false title='…' frame=(400,200,265,480) cg=layer0 alpha=1.00
+AX filter dropped: wid=19142 pid=29181 bundle=com.google.Chrome reason=tooSmall role=AXWindow subrole=AXDialog roleDesc=dialog ident=_NS:8 modal=false title='Window' frame=(308,204,52,20) cg=layer0 alpha=1.00 size=52x20
 ```
 
-`reason` is `role`, `subrole` or `modal`. It can also be `fullScreen` or
-`noVisibleWindow` for a Quick Look-subrole window whose own id could not be
-read. `cg` is the window's own CG entry, or `none` when it has none on
-layer 0 or 3. Minimized windows are skipped before the filter and do not
-log.
+`reason` is one of:
+
+- `role`: not an `AXWindow` (a sheet, menu, popover, help tag);
+- `subrole`: `AXUnknown` (helper and overlay windows; TextEdit keeps a
+  display-sized one) or `AXSiriUIAffordance`;
+- `noVisibleWindow`: a pop-up or Quick Look panel with no own CG window on
+  screen, or one at alpha 0;
+- `tooSmall`: a pop-up under `minimumPopUpSide` (104.5 pt, the smallest
+  side the focus marks fit on) on a side: Chrome's and Word's 52x20
+  `Window`, Granola's 42x70 call widget;
+- `layer`: a pop-up above the layers it may use: 0, 3 or 8 for a regular
+  app, 0 for any other;
+- `modal` or `fullScreen`: a Quick Look panel only.
+
+`cg` is the window's own CG entry with its size, or `none` when it has none
+on layer 0, 3 or 8. Minimized windows are skipped before the filter and do
+not log.
+
+A pop-up logs its admission once per window id per launch, then its float,
+both `[notice] [discovery]`. `app=notRegular` marks an app that is not
+regular (About This Mac):
+
+```
+pop-up admitted: wid=20540 pid=19026 bundle=local.example subrole=AXDialog modal=true layer=8 frame=(830,217,260,204) — floats
+auto-float pop-up: '' (20540) local.example subrole=AXDialog modal=true — floats where its app put it
+pop-up gone: 20540 (local.example) — forgotten with its floating state, no ghost
+```
+
+When the focused pop-up closes, `[notice] [focus]` says HyprMac left the
+keyboard where macOS put it instead of refocusing under the cursor:
+
+```
+focused pop-up 20540 gone — focus left to macOS
+pop-up closed: following macOS to 20539
+```
+
+While a modal pop-up is up, a focus HyprMac asks of another window of the
+same app writes nothing to that window, `[notice] [focus]`. `app
+activated` means the app was not active and HyprMac activated it, as a
+click would, so macOS fronts its dialog. Keyboard focus lands on the
+dialog, or does nothing when the dialog has it:
+
+```
+focusWithoutRaise(20539) left to macOS: modal 20546 holds pid 19026; app activated
+focusInDirection: held by modal 20546 — focusing the modal
+focusInDirection: 20539 held by modal 20546, which has the focus — nothing to do
+```
+
+Hypr+T on a modal pop-up or a palette logs `float→tile refused up front:
+<id> (A modal dialog stays floating until it closes)` or `(This panel stays
+above other windows, so it stays floating)` at `[notice] [floating]`.
 
 A window with the Quick Look subrole and a readable id logs its verdict
 instead, when the verdict changes, so once per opening while it stays
@@ -2052,6 +2508,165 @@ keyboard <name> (0x…) had its own UserKeyMapping that HyprMac
 
 `hidutil list --matching keyboard` maps a RegistryID to a product name.
 
+### Caps Lock went down but Hypr did nothing
+
+The keyboard reader saw the press, but the tap got no F18 for it. Since
+the missed-press check (see "Missed Hypr presses" in
+[architecture.md](architecture.md)), each such press logs, `.notice`,
+`[hotkey]`, at most once per 10 s:
+
+```
+hypr miss: Caps Lock went down with no hypr ↓ within 150 ms (miss 1 of this run) —
+  secureInput=on holder=SecureTest(96415) tap=enabled tapLastKey=9.10s ago
+  mouse hid=up session=up hyprmac=up menuTracking=false lastSyntheticClick=never
+  remap=present keyTaps=[SiriNCService(2220) session; Siri(1085) session] front=SecureTest(96415)
+secure input notice: SecureTest pid=96415 holds secure input
+hypr works again after 2 missed press(es) over 14.6s
+```
+
+Read it field by field:
+
+- `secureInput=on holder=…`: another app holds Secure Event Input. Event
+  taps get no keys until it lets go. Password fields do this, and some apps
+  leave it on. The notice names the app. `ioreg -l -w 0 | grep
+  SecureInputPID` names it from a shell too.
+- `tap=DISABLED`: the tap was off with no disable event. HyprMac turns it
+  back on and logs `missed Hypr press found event tap disabled`.
+- `tapLastKey`: when the tap last saw any key. If it's old while the user
+  was typing, the tap got nothing at all.
+- `mouse hid/session`: the window server's left button state. `hyprmac` is
+  HyprMac's own mouse-down state. None of them gates the Hypr path; they
+  are there to spot a stuck press.
+- `lastSyntheticClick`: HyprMac's last `focusViaSyntheticClick`. It posts
+  to the app's pid, so it never shows in the button state or in HyprMac's
+  mouse monitors.
+- `remap=missing|unreadable` or `keyboardsWithoutRemap=[…]`: the Caps
+  Lock → F18 entry is gone. HyprMac puts it back at once (see #103 above).
+- `keyTaps`: other apps' active taps that take key downs. One of them can
+  drop keys before HyprMac's tap. `hid` ones run before HyprMac's session
+  tap; ` off` means macOS turned that tap off. Granola's `DictationUtils`
+  holds an active `hid` tap during meetings. All three misses of
+  2026-11-30 with it present came while Universal Control had the keyboard
+  (below), so nothing yet says it drops F18.
+- `front=Universal Control(<pid>)`: the keyboard is with Universal
+  Control. See "Keys go nowhere after Universal Control".
+
+Checked on the hub (macOS 15.8, 2026-11-30): with secure input held by a
+test app, front or not, a session tap saw 0 of the posted F18 events and
+the app got all of them. A `focusViaSyntheticClick`, even a down with no
+up, left the window server's button state up and the tap still saw F18.
+
+Debug builds take a stand-in keyboard press for live checks on a Mac nobody
+types on. HyprMac then logs `debug: stand-in physical Caps Lock down`:
+
+```bash
+# Swift: DistributedNotificationCenter.default().postNotificationName(
+#   .init("com.zachgray.HyprMac.debug.capsLockPressed"), object: nil, userInfo: nil, deliverImmediately: true)
+```
+
+### Keys go nowhere after Universal Control
+
+The pointer came back from an iPad or another Mac, hover still moved the dim,
+but typing went nowhere and Hypr presses missed until a click. The
+`hypr miss` line said `front=Universal Control(<pid>)` and `tapLastKey` was
+old: no key reached the tap at all.
+
+It happens only after a click on the other device. A pointer that goes over
+and comes back with no click there never takes the keyboard.
+
+What Universal Control does (bundle id `com.apple.universalcontrol`), from
+its own log on a MacBook, 54 keyboard trips over 2026-11-29 and 30:
+
+1. A click on the other device moves the keyboard there (`FocusMove
+   pointer=false keyFocus=true`). It filters this Mac's keyboard at the HID
+   level (`set masks: filter=20848`) and makes itself the front app
+   (`SetFrontProcess`).
+2. When the pointer comes back (`Move Target to Local`), it lets the pointer
+   go but keeps the keyboard (`filter=8`).
+3. The keyboard comes back only with a real click on this Mac: `local button
+   click, processing keyfocus change`, then `Move Target to IDS …, keyboard
+   true` and `filter=0`. That was 53 of 53 hand-backs; the 54th trip ended in
+   a disconnect. No timeout: one waited 55 s after the pointer came back. A
+   key press goes to the other device, and a pointer move does nothing.
+4. `Skipping key focus activation (no longer front-most)` only means another
+   app took the front before that click. It changes nothing: the keys stay
+   away either way. HyprMac's own `focusViaSyntheticClick` (posted to the
+   app's pid) never counted as the click.
+
+The 1.1 s hand-back an earlier fix waited for was a disconnect: the iPad
+dropped 1.10 s after the pointer came back, and `Re-activating key focus
+appearance` is what Universal Control logs then.
+
+It publishes where the keys and pointer are on the notify key
+`user.uid.<uid>.com.apple.universalcontrol.inputstate`: `0x1` keyboard away,
+`0x2` pointer away. So `0x3` after a click there, `0x1` once the pointer is
+back, `0x0` after the click here, and `0x2` for a visit with no click.
+
+HyprMac watches that key (`UniversalControlHold`). Until it has published
+anything in a run, Universal Control being the front app stands in for bit
+`0x1`. While the keyboard is away:
+
+- hover keeps the dim, the border and the focus record on the window under
+  the pointer, and leaves the front app alone. Fronting a window would only
+  make it look ready for keys that go to the other device;
+- the user's click here hands the keyboard back and lands as usual, with no
+  synthetic click from HyprMac on top of it;
+- a hand-back with no click here (a disconnect) fronts the window under
+  the pointer 0.15 s later, unless a keyboard action ran in that moment or
+  hover fronted a window itself since.
+  Universal Control fronts the app it took the keys from on its way out,
+  and that activation can pull the record away first.
+
+Log lines, `.notice`, `[focus]`:
+
+```
+Universal Control has the keyboard (a click on the other device); hover keeps the dim on the window under the pointer and leaves the front app
+Universal Control: pointer back on this Mac; the keyboard stays on the other device until a click here
+Universal Control handed the keyboard back, 3.06s after the pointer came back; front com.stablyai.orca pid=11209, by a click here
+Universal Control: a click here took the keyboard; it lands as usual
+Universal Control: no click; fronting the window under the pointer (hover picked 52676)
+```
+
+At `.debug`: `ffm <id>: front switch waits for Universal Control` for each
+hover pick, and `Universal Control input state <old> -> <new>`.
+
+To read Universal Control's side on the Mac it happened on:
+
+```bash
+/usr/bin/log show --last 1h --style compact --predicate 'process == "UniversalControl" AND
+  (eventMessage CONTAINS[c] "keyfocus" OR eventMessage CONTAINS[c] "key focus" OR
+   eventMessage CONTAINS "Move Target" OR eventMessage CONTAINS "inputstate" OR
+   eventMessage CONTAINS "SetFrontProcess")'
+notifyutil -g user.uid.$(id -u).com.apple.universalcontrol.inputstate   # read-only
+```
+
+Debug builds take a stand-in for live checks on a Mac with no iPad. Post the
+distributed notification `com.zachgray.HyprMac.debug.universalControlStandIn`
+with userInfo `bundleID` (an app that plays Universal Control as the front
+app; empty ends it) and `inputStateName` (a notify key read in place of
+Universal Control's; empty puts its own back). Then drive the test key with
+`notifyutil -s <key> 3 -p <key>`. HyprMac logs `debug: Universal Control
+stand-in = <id>` and `debug: Universal Control input state read from <key>`.
+The stand-in proves HyprMac's side only; Universal Control's keyboard filter
+needs an iPad.
+
+Checked on the hub (macOS 15.8, 2026-11-30) with a windowless stand-in app
+as the front app and the test key driven by `notifyutil`: with the key at
+`0x1`, hover moved the dim from tile A to tile B and the stand-in stayed
+front. A title-bar click on B with the key going to `0` fronted B through
+the click alone, with no HyprMac focus after it. The key going to `0` with
+no click fronted the tile under the pointer 0.22 s later. A `0x2` visit
+held nothing. With only the front app as the signal, a stand-in handing the
+front back with no click left B front once.
+
+`focusWithoutRaise(<id>) activate dropped` at `.debug` is not this. It shows
+after nearly every hover focus to an inactive app: about 2,000 times in
+that MacBook's day, and focus went through on almost all of them. HyprMac is a background app, so macOS 14 and later treat its
+`NSRunningApplication.activate` as a request that the active app has to
+yield to, and drop it. The SkyLight front-process call and the synthetic
+click are what move focus; the line only says `activate()` did nothing on
+its own.
+
 ### HyprMac quit right after launch
 
 A copy that starts while another is running quits before it starts anything,
@@ -2148,3 +2763,78 @@ layout passes normal verified readback. Otherwise the usual rollback runs.
 Ordinary retiles, explicit insertion, drag, incumbent trees, saved split
 directions, hidden windows, disabled windows and scratchpad layouts do not use
 this rebuild.
+
+## Layout fit re-ask
+
+The re-ask runs only at the parked dead end. A background pass whose
+candidate was refused, whose adjusted pass cannot resolve or is refused
+too, and whose originals are parked has no rollback. It asks `LayoutFit`
+again about the tree it judged first. By then the refusals have taught
+their floors. The re-ask logs one `layout fit:` line with `source=reask`.
+When its verdict fits or reshapes, one later pass writes it, inside the
+same pass budget, and a notice follows:
+
+```
+layout fit re-ask accepted: ws=<n> key=sid<screenID>
+```
+
+No notice means the later pass was refused. A `.debug` line says when the
+re-ask would only repeat the candidate or the adjusted layout:
+
+```
+layout fit re-ask: ws=<n> key=sid<screenID> — a layout already written, nothing new to write
+```
+
+A `refused` re-ask, and a `cannotFit` that drops only newcomers, writes
+nothing. A `cannotFit` that drops an incumbent writes the rest in a
+retile, a reveal or a visible restore.
+
+When the refused pass's originals are parked, or more than the slack off
+screen, the parked follow-up runs after that. It judges with no bypass
+and may write one later pass:
+
+```
+layout fit parked follow-up accepted: ws=<n> key=sid<screenID>
+layout fit: ws=<n> key=sid<screenID> source=parkedFollowUp verdict=cannotFit drop=[<id>] kept=[<id>, …] floors=[…] — the originals are parked and these tiles overlap
+layout fit: ws=<n> key=sid<screenID> source=parkedFollowUp — the floors fit, nothing dropped for an overlap
+```
+
+The first means its re-ask was accepted. The second means the follow-up
+could not write a fitting layout, no shape holds the evidence floors, and
+the tiles on screen overlapped, so it left the fewest out. They float in
+place with `cause=fitDrop`. The third is `.debug`: the floors fit, so an
+overlap came from a tile that landed in the wrong spot, and the pass
+ends degraded as in next. It acts only when the attempt learned a size
+conflict and did not end on a timeout.
+
+Each layout attempt logs one `.debug` line:
+
+```
+layout attempt: ws=<n> key=sid<screenID> source=<source> preShape=<true|false> gen=<n>
+layout fit drops [<id>, …] outlived their attempt — cleared
+```
+
+`preShape=true` is a pass that keeps next's pre-shape: a user action
+(`toggleSplit`, `resize`, `swap`, `swapUndo`, `floatToTile`,
+`maximizeFill`) or the sole-window transfer. Such a pass logs no `layout
+fit:` line and never reaches the re-ask or the parked follow-up. The
+second line is a `.fault`: an attempt started with drops a past attempt
+never routed. It is a bug, and Debug builds stop on it.
+
+A move onto a workspace runs as in 67cf0c6, and its passes go through the
+automatic gate. When its outlook refuses, it logs `workspace <n> can't fit
+<id> on <screen> — rejected move`. When the retest on a visible
+destination is refused, it logs `moveToWorkspace(<n>): revalidation refused
+incoming=<id> — <id> stays on ws<m>`. Both beep and shake ("Won't fit on
+workspace <n>").
+
+The re-ask never runs for a pass that keeps the pre-shape, or for a retest
+(`minima revalidation attempt:`). A retest whose rollback is refused still
+goes to the parked follow-up, with its bypass lifted.
+
+A refused rollback can still end degraded with tiles overlapping. That
+happens for a pass that keeps the pre-shape, as in next. It also happens
+when the follow-up's write is refused or the budget has run out and the
+pass may not drop (a scratchpad, the end of a maximize, the retile after
+a removal). With none of the lines above, the outcome stays degraded and
+the next retile lays the key out again.

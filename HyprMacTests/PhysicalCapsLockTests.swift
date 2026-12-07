@@ -66,6 +66,7 @@ private final class FakePhysicalCapsLock: PhysicalCapsLockReading {
     var isActive = false
     var isCapsLockDown = false
     var onRelease: (() -> Void)?
+    var onPress: (() -> Void)?
     var startResult = kIOReturnSuccess
     var startCount = 0
     var stopCount = 0
@@ -86,6 +87,12 @@ private final class FakePhysicalCapsLock: PhysicalCapsLockReading {
     func reset() {
         resetCount += 1
         isCapsLockDown = false
+    }
+
+    /// Caps Lock goes down on the keyboard.
+    func press() {
+        isCapsLockDown = true
+        onPress?()
     }
 
     /// The last held Caps Lock comes up.
@@ -213,8 +220,9 @@ final class HotkeyManagerPhysicalCapsLockTests: XCTestCase {
         physical.isActive = true
         physical.isCapsLockDown = true
         let command = UInt16(kVK_RightCommand)
-        func toggleCommand() {
-            let event = key(command, down: true)
+        func setCommand(down: Bool) {
+            let event = key(command, down: down)
+            event.flags = down ? .maskCommand : []
             XCTAssertNil(manager.handleEvent(.flagsChanged, event))
         }
         func chordWithCommand() -> Bool {
@@ -222,13 +230,13 @@ final class HotkeyManagerPhysicalCapsLockTests: XCTestCase {
             event.flags = .maskCommand
             return manager.handleEvent(.keyDown, event) == nil
         }
-        toggleCommand()
+        setCommand(down: true)
         XCTAssertTrue(chordWithCommand())
-        toggleCommand()
+        setCommand(down: false)
         XCTAssertFalse(chordFires(), "the held Caps Lock answer must not keep Command held")
 
         // a physical Caps Lock release does nothing to a Command press
-        toggleCommand()
+        setCommand(down: true)
         physical.release()
         XCTAssertTrue(chordWithCommand())
     }
@@ -394,11 +402,11 @@ final class HotkeyManagerPhysicalCapsLockTests: XCTestCase {
         manager.updateHyprKey(.rightCommand)
         let command = UInt16(kVK_RightCommand)
 
-        XCTAssertFalse(passes(.flagsChanged, command), "swallowed while tiling is on")
+        XCTAssertFalse(passes(.flagsChanged, command, flags: .maskCommand), "swallowed while tiling is on")
         XCTAssertFalse(passes(.flagsChanged, command))
 
         manager.updateTilingEnabled(false)
-        XCTAssertTrue(passes(.flagsChanged, command), "paused: macOS gets the key back")
+        XCTAssertTrue(passes(.flagsChanged, command, flags: .maskCommand), "paused: macOS gets the key back")
         XCTAssertFalse(passes(.keyDown, chordKey, flags: .maskCommand), "Hypr+P still resumes")
         XCTAssertTrue(passes(.flagsChanged, command))
         XCTAssertTrue(passes(.keyDown, chordKey), "released: a plain key again")
@@ -508,8 +516,11 @@ final class HotkeyManagerPhysicalCapsLockTests: XCTestCase {
         manager.updateDoubleTapCapsLock(true)
         manager.updateHyprKey(.rightCommand)
         let command = UInt16(kVK_RightCommand)
-        for _ in 0..<4 {
-            XCTAssertNil(manager.handleEvent(.flagsChanged, key(command, down: true)))
+        for step in 0..<4 {
+            let down = step.isMultiple(of: 2)
+            let event = key(command, down: down)
+            event.flags = down ? .maskCommand : []
+            XCTAssertNil(manager.handleEvent(.flagsChanged, event))
             clock += 0.05
         }
         XCTAssertEqual(toggles, 1)
@@ -521,8 +532,11 @@ final class HotkeyManagerPhysicalCapsLockTests: XCTestCase {
         manager.updateHyprKey(.rightCommand)
         manager.updateTilingEnabled(false)
         let command = UInt16(kVK_RightCommand)
-        for _ in 0..<4 {
-            _ = manager.handleEvent(.flagsChanged, key(command, down: true))
+        for step in 0..<4 {
+            let down = step.isMultiple(of: 2)
+            let event = key(command, down: down)
+            event.flags = down ? .maskCommand : []
+            _ = manager.handleEvent(.flagsChanged, event)
             clock += 0.05
         }
         XCTAssertEqual(toggles, 0)
@@ -534,5 +548,249 @@ final class HotkeyManagerPhysicalCapsLockTests: XCTestCase {
         hypr(down: true)
         XCTAssertTrue(chordFires())
         hypr(down: false)
+    }
+}
+
+/// A physical press with no `hypr ↓` after it reaches `onHyprMiss`.
+final class HotkeyManagerMissedPressTests: XCTestCase {
+    private var physical: FakePhysicalCapsLock!
+    private var manager: HotkeyManager!
+    private var clock: TimeInterval = 100
+    private var scheduled: [(delay: TimeInterval, work: () -> Void)] = []
+    private var misses: [HyprMissWatch.Miss] = []
+
+    override func setUp() {
+        super.setUp()
+        physical = FakePhysicalCapsLock()
+        clock = 100
+        scheduled = []
+        misses = []
+        manager = HotkeyManager(physicalKeys: physical, hasKeyboardAccess: { true },
+                                now: { [unowned self] in self.clock },
+                                toggleCapsLock: {},
+                                scheduleMissCheck: { [unowned self] delay, work in
+                                    self.scheduled.append((delay, work))
+                                })
+        manager.updateHyprKey(.capsLock)
+        manager.onHyprMiss = { [unowned self] in self.misses.append($0) }
+    }
+
+    override func tearDown() {
+        manager = nil
+        physical = nil
+        super.tearDown()
+    }
+
+    private func hypr(down: Bool) {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(HyprKey.capsLock.keyCode), keyDown: down)!
+        event.flags = []
+        _ = manager.handleEvent(down ? .keyDown : .keyUp, event)
+    }
+
+    /// time passes and the scheduled checks run
+    private func runChecks(after seconds: TimeInterval = HyprMissWatch.grace) {
+        clock += seconds
+        let due = scheduled
+        scheduled = []
+        due.forEach { $0.work() }
+    }
+
+    func testPressFollowedByF18IsNoMiss() {
+        physical.press()
+        XCTAssertEqual(scheduled.map(\.delay), [HyprMissWatch.grace])
+        clock += 0.01
+        hypr(down: true)
+        runChecks()
+        XCTAssertTrue(misses.isEmpty)
+    }
+
+    func testF18BeforeTheKeyboardCallbackIsNoMiss() {
+        // the tap can see the F18 first; Hypr is then already held
+        hypr(down: true)
+        physical.press()
+        XCTAssertTrue(scheduled.isEmpty, "a key already held as Hypr can't miss")
+    }
+
+    func testPressWithNoF18IsAMiss() {
+        physical.press()
+        runChecks()
+        XCTAssertEqual(misses.count, 1)
+        XCTAssertTrue(misses[0].startsEpisode)
+        XCTAssertTrue(misses[0].log)
+    }
+
+    func testPausedPressIsNotWatched() {
+        manager.updateTilingEnabled(false)
+        physical.press()
+        XCTAssertTrue(scheduled.isEmpty, "paused, Caps Lock has no remap to wait for")
+    }
+
+    func testOtherHyprKeyIsNotWatched() {
+        manager.updateHyprKey(.f18)
+        manager.onHyprMiss = { [unowned self] in self.misses.append($0) }
+        physical.press()
+        XCTAssertTrue(scheduled.isEmpty)
+    }
+
+    func testPauseBeforeTheCheckDropsIt() {
+        physical.press()
+        manager.updateTilingEnabled(false)
+        runChecks()
+        XCTAssertTrue(misses.isEmpty)
+    }
+
+    func testSecureInputNoticeOncePerRun() {
+        physical.press()
+        runChecks()
+        XCTAssertTrue(manager.claimSecureInputNotice())
+        physical.press()
+        runChecks(after: 0.5)
+        XCTAssertEqual(misses.count, 2)
+        XCTAssertFalse(misses[1].startsEpisode)
+        XCTAssertFalse(manager.claimSecureInputNotice(), "one notice per run of misses")
+        // Hypr works again: the next run gets its own notice
+        hypr(down: true)
+        hypr(down: false)
+        clock += 5
+        physical.isCapsLockDown = false
+        physical.press()
+        runChecks()
+        XCTAssertTrue(misses[2].startsEpisode)
+        XCTAssertTrue(manager.claimSecureInputNotice())
+    }
+}
+
+/// Native modifier Hypr keys derive down/up from event flags so a missed
+/// flagsChanged (Secure Input, USB reconnect, sleep) cannot invert state.
+final class HotkeyManagerNativeModifierTests: XCTestCase {
+    private var manager: HotkeyManager!
+    private let leftOption = UInt16(kVK_Option)
+    private let rightOption = UInt16(kVK_RightOption)
+    private let oneKey = UInt16(kVK_ANSI_1)
+
+    private var leftOptionFlags: CGEventFlags {
+        CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | UInt64(NX_DEVICELALTKEYMASK))
+    }
+
+    private var rightOptionFlags: CGEventFlags {
+        CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | UInt64(NX_DEVICERALTKEYMASK))
+    }
+
+    private var bothOptionFlags: CGEventFlags {
+        CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue
+            | UInt64(NX_DEVICELALTKEYMASK)
+            | UInt64(NX_DEVICERALTKEYMASK))
+    }
+
+    override func setUp() {
+        super.setUp()
+        manager = HotkeyManager(physicalKeys: FakePhysicalCapsLock(), hasKeyboardAccess: { false })
+        manager.updateKeybinds([
+            Keybind(keyCode: oneKey, modifiers: .hypr, action: .switchWorkspace(1)),
+            Keybind(keyCode: oneKey, modifiers: [.hypr, .option], action: .switchWorkspace(2))
+        ])
+        manager.updateHyprKey(.leftOption)
+    }
+
+    override func tearDown() {
+        manager = nil
+        super.tearDown()
+    }
+
+    private func send(_ type: CGEventType, _ keyCode: UInt16, flags: CGEventFlags) -> CGEvent? {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: type != .keyUp)!
+        event.flags = flags
+        return manager.handleEvent(type, event)
+    }
+
+    func testStaleKeyDownClearDoesNotInvertNextLeftOptionPress() {
+        // Left Option pressed, then its release is lost (Secure Input / USB glitch).
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: leftOptionFlags))
+        // A plain keyDown clears stale hyprKeyDown and must also clear leftOption from tracked modifiers.
+        XCTAssertNotNil(send(.keyDown, oneKey, flags: []), "plain 1 passes through")
+
+        // Pressing Left Option again must engage Hypr, not toggle it off.
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: leftOptionFlags))
+        XCTAssertNil(send(.keyDown, oneKey, flags: leftOptionFlags), "Left Option+1 must still match Hypr+1")
+
+        // Releasing Left Option ends Hypr cleanly.
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: []))
+        XCTAssertNotNil(send(.keyDown, oneKey, flags: []), "plain 1 passes through after release")
+    }
+
+    func testDroppedReleaseFollowedImmediatelyByPressDoesNotInvert() {
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: leftOptionFlags))
+        // Release missed; user immediately presses Left Option again without typing another key.
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: leftOptionFlags))
+        XCTAssertNil(send(.keyDown, oneKey, flags: leftOptionFlags), "Hypr must stay down on a second press")
+
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: []))
+        XCTAssertNotNil(send(.keyDown, oneKey, flags: []))
+    }
+
+    func testDroppedPressFollowedByReleaseDoesNotEngageHypr() {
+        // Left Option went down during Secure Input; only its release reaches the tap.
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: []))
+        XCTAssertNotNil(send(.keyDown, oneKey, flags: []), "an orphan release must not set hyprKeyDown")
+
+        // Next real press works normally.
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: leftOptionFlags))
+        XCTAssertNil(send(.keyDown, oneKey, flags: leftOptionFlags))
+    }
+
+    func testBothOptionKeysDistinguishLeftHyprFromRightOption() {
+        var fired: [Action] = []
+        manager.onAction = { fired.append($0) }
+
+        // Left Option alone: Option flag is stripped so Hypr+1 fires.
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: leftOptionFlags))
+        XCTAssertNil(send(.keyDown, oneKey, flags: leftOptionFlags))
+
+        // Add Right Option: Option flag stays so Hypr+Option+1 fires.
+        XCTAssertNotNil(send(.flagsChanged, rightOption, flags: bothOptionFlags))
+        XCTAssertNil(send(.keyDown, oneKey, flags: bothOptionFlags))
+
+        // Release Left Option while Right Option stays held: Hypr ends, Right Option+1 passes through.
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: rightOptionFlags))
+        XCTAssertNotNil(send(.keyDown, oneKey, flags: rightOptionFlags), "Right Option+1 belongs to macOS")
+
+        XCTAssertNotNil(send(.flagsChanged, rightOption, flags: []))
+
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(fired, [.switchWorkspace(1), .switchWorkspace(2)])
+    }
+
+    func testDroppedSiblingReleaseDoesNotPoisonLeftOptionChords() {
+        var fired: [Action] = []
+        manager.onAction = { fired.append($0) }
+
+        // Right Option pressed, then its release is lost.
+        XCTAssertNotNil(send(.flagsChanged, rightOption, flags: rightOptionFlags))
+
+        // Left Option pressed alone: device bits show Right Option is up, so Hypr+1 (not Hypr+Option+1) fires.
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: leftOptionFlags))
+        XCTAssertNil(send(.keyDown, oneKey, flags: leftOptionFlags))
+
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(fired, [.switchWorkspace(1)])
+    }
+
+    func testSiblingFlagsChangedClearsStaleHyprKeyDown() {
+        // Left Option pressed, then its release is lost.
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: leftOptionFlags))
+        // Right Option pressed alone: device bits show Left Option is up, so stale Hypr clears immediately.
+        XCTAssertNotNil(send(.flagsChanged, rightOption, flags: rightOptionFlags))
+        XCTAssertNotNil(send(.keyDown, oneKey, flags: rightOptionFlags), "Right Option+1 passes through, not Hypr+Option+1")
+    }
+
+    func testSyntheticFlagsWithoutDeviceBitsSurviveDroppedRelease() {
+        // Virtual/remapped events may carry only the generic .maskAlternate flag.
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: .maskAlternate))
+        // Dropped release, followed immediately by another press with generic flag only.
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: .maskAlternate))
+        XCTAssertNil(send(.keyDown, oneKey, flags: .maskAlternate), "must stay down when generic flag is set")
+
+        XCTAssertNil(send(.flagsChanged, leftOption, flags: []))
+        XCTAssertNotNil(send(.keyDown, oneKey, flags: []))
     }
 }

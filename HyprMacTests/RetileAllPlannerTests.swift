@@ -178,6 +178,15 @@ final class RetileAllPlannerTests: XCTestCase {
         XCTAssertEqual(result, [101])
     }
 
+    func testACustomScratchpadMemberIsFilteredBeforeAdmission() {
+        let result = ActionDispatcher.newWindowIDsForAdmission(
+            [100, 101, 102],
+            workspaceFor: { [100: ScratchpadID.firstCustom, 101: 3][$0] }
+        )
+
+        XCTAssertEqual(result, [101, 102])
+    }
+
     func testFullyForgottenIDsAreRemovedFromAdmissionOccupancy() {
         let result = ActionDispatcher.existingAssignmentsForAdmission(
             [1: [10, 11], 2: [20]],

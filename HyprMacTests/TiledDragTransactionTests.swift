@@ -179,7 +179,7 @@ final class TiledDragTransactionTests: XCTestCase {
         // the layer's tiles drag and swap like a workspace's
         let (tree, _, context) = fixture()
         let fake = FakeAX(frames: layoutFrames(tree, context))
-        let changed = replacing(context, workspace: TilingEngine.scratchpadWorkspace)
+        let changed = replacing(context, workspace: ScratchpadID.main.workspace)
         guard case .captured = TiledDragTransaction(ioFactory: fake.factory).capture(
             draggedID: 1, tree: tree, context: changed, generation: 1,
             currentContext: { changed }) else { return XCTFail("scratchpad capture must be captured") }
@@ -316,7 +316,7 @@ final class TiledDragTransactionTests: XCTestCase {
 
     func testPointerCaptureInTheScratchpadContext() {
         let (tree, _, base) = fixture()
-        let context = replacing(base, workspace: TilingEngine.scratchpadWorkspace)
+        let context = replacing(base, workspace: ScratchpadID.main.workspace)
         let frames = layoutFrames(tree, context)
         let fake = FakeAX(frames: frames)
         guard case let .captured(snapshot) = TiledDragTransaction(ioFactory: fake.factory).capture(

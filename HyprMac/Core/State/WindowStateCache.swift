@@ -16,6 +16,7 @@ import Cocoa
 /// - `knownWindowIDs` — windows present in the last full cycle
 /// - `floatingWindowIDs` — windows excluded from tiling
 /// - `popupWindowIDs` — floaters shaped like an app's pop-up, left out of hover
+/// - `filePanelWindowIDs` — Open and Save panels floated at first sight
 /// - `originalFrames` — pre-tile frames captured for float-toggle restore
 /// - `windowOwners` — `wid → pid`, used to distinguish closed-vs-hidden
 /// - `hiddenWindowIDs` — windows whose AX element is gone but pid is alive
@@ -75,6 +76,10 @@ final class WindowStateCache {
     /// one closes it (#114).
     var popupWindowIDs: Set<CGWindowID> = []
 
+    /// Open and Save panels marked at first sight. Retile All keeps them
+    /// floating without asking the app again.
+    var filePanelWindowIDs: Set<CGWindowID> = []
+
     /// A window's floating state lives in two places. Change them together.
     func setFloating(_ floating: Bool, window: HyprWindow) {
         if floating {
@@ -133,6 +138,7 @@ final class WindowStateCache {
         windowOwners.removeValue(forKey: id)
         floatingWindowIDs.remove(id)
         popupWindowIDs.remove(id)
+        filePanelWindowIDs.remove(id)
         knownWindowIDs.remove(id)
     }
 }

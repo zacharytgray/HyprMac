@@ -37,6 +37,8 @@ final class ExternalCommandTests: XCTestCase {
             ("moveToWorkspaceAndFollow?n=1", .moveToWorkspaceAndFollow(1)),
             ("cycleWorkspace?delta=1", .cycleWorkspace(1)),
             ("cycleWorkspace?delta=-1", .cycleWorkspace(-1)),
+            ("cycleWindowFocus?delta=1", .cycleWindowFocus(1)),
+            ("cycleWindowFocus?delta=-1", .cycleWindowFocus(-1)),
             ("toggleFloating", .toggleFloating),
             ("toggleSplit", .toggleSplit),
             ("showKeybinds", .showKeybinds),
@@ -66,7 +68,7 @@ final class ExternalCommandTests: XCTestCase {
         XCTAssertEqual(ExternalCommand.actionNames, [
             "focusDirection", "swapDirection", "resizeDirection", "moveWindowToMonitor",
             "switchWorkspace", "moveToWorkspace", "moveToWorkspaceAndFollow",
-            "cycleWorkspace",
+            "cycleWorkspace", "cycleWindowFocus",
             "toggleFloating", "toggleSplit", "showKeybinds", "showWorkspaceOverview",
             "focusMenuBar", "focusFloating", "moveToNextEmptyWorkspace", "closeWindow",
             "toggleScratchpad", "moveToScratchpad", "toggleTiling", "restoreLayout", "retileAll",
@@ -92,6 +94,8 @@ final class ExternalCommandTests: XCTestCase {
                     "hyprmac://action/switchWorkspace?n=11", "hyprmac://action/switchWorkspace?workspace=3",
                     "hyprmac://action/cycleWorkspace", "hyprmac://action/cycleWorkspace?delta=2",
                     "hyprmac://action/cycleWorkspace?delta=+1", "hyprmac://action/cycleWorkspace?delta=0",
+                    "hyprmac://action/cycleWindowFocus", "hyprmac://action/cycleWindowFocus?delta=2",
+                    "hyprmac://action/cycleWindowFocus?delta=0",
                     "https://action/toggleSplit"] {
             XCTAssertNil(parse(bad), bad)
         }

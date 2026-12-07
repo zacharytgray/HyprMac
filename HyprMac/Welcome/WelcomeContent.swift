@@ -36,20 +36,44 @@ struct WhatsNewAction {
 
 enum WhatsNewFeatures {
     // update this before each release — see docs/release.md
-    static let current: [WhatsNewFeature] = features(updatesManagedExternally: RuntimeVariant.updatesManagedExternally)
-
-    static func features(updatesManagedExternally: Bool) -> [WhatsNewFeature] {
-        [
-            WhatsNewFeature(
-                icon: "testtube.2",
-                title: "A Beta Channel",
-                description: updatesManagedExternally
-                    ? "New features now go to a beta first, and the regular version moves more slowly. To try them early, Homebrew has hyprmac@beta and Nix has hyprmac-beta."
-                    : "New features now go to a beta first, and the regular version moves more slowly. Turn on beta updates to try them early, or leave them off to stay on stable.",
-                action: updatesManagedExternally ? nil : getBetaUpdates()
-            ),
-        ]
-    }
+    static let current: [WhatsNewFeature] = [
+        WhatsNewFeature(
+            icon: "tray.2",
+            title: "Custom Scratchpads",
+            description: "Give an app its own scratchpad and key. The key opens the app and shows or hides its windows. Key recorders now say what holds a taken key.",
+            tint: .magenta,
+            action: setUpScratchpad()
+        ),
+        WhatsNewFeature(
+            icon: "hand.draw",
+            title: "Trackpad Swipe",
+            description: "Swipe three fingers sideways on the trackpad. A quick flick switches workspaces, and a slower swipe opens the overview to pick one. Settings → Mouse turns it off, flips the direction, and flags macOS gestures that clash.",
+            credit: "gtkatakura"
+        ),
+        WhatsNewFeature(
+            icon: "rectangle.2.swap",
+            title: "Better Switching",
+            description: "Coming back to a workspace focuses the window you left there. At a screen's edge, Hypr+Shift+arrow swaps with the nearest window on the next monitor.",
+            credit: "nasrullo-m and gtkatakura"
+        ),
+        WhatsNewFeature(
+            icon: "arrow.clockwise",
+            title: "Focus Next and Previous",
+            description: "Hypr+] and Hypr+[ move focus clockwise or back through the tiles on a workspace. A default key you delete now stays deleted, and Restore Default Keys in Settings → Keys brings it back."
+        ),
+        WhatsNewFeature(
+            icon: "menubar.rectangle",
+            title: "Menu Bar Numbers",
+            description: "The Full style shows plain numbers, and an S in a square marks the scratchpad. Floating windows have no marks. Window rules moved to Hypr+I.",
+            credit: "nasrullo-m"
+        ),
+        WhatsNewFeature(
+            icon: "wrench.and.screwdriver",
+            title: "Fixes",
+            description: "The color swatches open the color picker again, broken since 0.28.0. The Hypr corner brackets leave the old window at once. A launching app no longer freezes HyprMac. Open and Save panels float where the app puts them, so the tiles stay put. Dialogs, alerts, palettes and About This Mac float in front of the tiles too.",
+            credit: "Amin-El-Sayed"
+        ),
+    ]
 }
 
 extension WhatsNewFeatures {
@@ -66,6 +90,23 @@ extension WhatsNewFeatures {
                 config.keepFloatingWindowsInFront = true
             },
             doneDetail: { AnyView(WhatsNewScreenRecordingStatus(access: access)) })
+    }
+}
+
+extension WhatsNewFeatures {
+    /// Opens Settings → Workspaces at the scratchpads. Done once one exists.
+    static func setUpScratchpad(config: UserConfig = .shared,
+                                open: @escaping () -> Void = {
+                                    SettingsWindow.show(.workspaces, at: .scratchpads)
+                                }) -> WhatsNewAction {
+        WhatsNewAction(
+            title: "Set One Up",
+            doneTitle: "Set Up",
+            isDone: { !config.scratchpads.isEmpty },
+            perform: {
+                hyprLog(.notice, .lifecycle, "what's new: opened settings at scratchpads")
+                open()
+            })
     }
 }
 

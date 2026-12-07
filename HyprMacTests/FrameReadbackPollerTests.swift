@@ -123,14 +123,17 @@ final class FrameReadbackPollerTests: XCTestCase {
         XCTAssertEqual(app.writes, ["position", "size", "position", "size"])
     }
 
-    func testStagingLeavesAWindowAloneWhenItsOldSizeStandsOnTheScreenOrCannot() {
+    // a window whose old size stands on the screen from its target is left
+    // alone. one wider than the screen stands at its left edge, its height
+    // still pulled in, and is moved to its target again after the size
+    func testStagingLeavesAWindowAloneWhenItsOldSizeStandsOnTheScreen() {
         let topSlot = CGRect(x: -1912, y: 37, width: 948, height: 1035)
         let staging = TilingEngine.stagingOrigins(
             originals: [1: CGRect(x: 3439, y: 1472, width: 1904, height: 950),
                         2: CGRect(x: 3439, y: 1472, width: 3424, height: 950)],
             targets: [(1, topSlot), (2, bottomSlot)],
             destination: dellUsable)
-        XCTAssertEqual(staging, [:])
+        XCTAssertEqual(staging, [2: CGPoint(x: -1920, y: 130)])
     }
 
     func testAPositionFirstRefusalIsMarkedSoItNeverBecomesTheAppsHint() {
@@ -145,6 +148,82 @@ final class FrameReadbackPollerTests: XCTestCase {
         XCTAssertEqual(result.verdict, .rejected(.outsideUsableFrame(44)))
         XCTAssertEqual(result.observations.map(\.positionFirst), [true])
         XCTAssertEqual(app.frame.size, CGSize(width: 1708, height: 905))
+    }
+
+    // the floor this teaches is the width it stood at in the corner. the
+    // observation carries that width so the engine can say so
+    func testObservationCarriesThePreWriteSize() throws {
+        let window = makeWindow(id: 45)
+        let app = Ghostty(parked)
+        let io = app.io(screen: dellUsable)
+
+        let result = FrameReadbackPoller(generation: { 1 }, ioFactory: { _, _ in io })
+            .applyWorkspaceReveal([(window, bottomSlot)], positionFirstWindowIDs: [45],
+                                usableFrame: dellUsable, gap: 8, generation: 1,
+                                originalFrames: [45: parked])
+
+        XCTAssertEqual(result.observations.count, 1)
+        let observation = try XCTUnwrap(result.observations.first)
+        XCTAssertEqual(observation.preWriteSize?.width, 1708)
+        XCTAssertEqual(observation.actual.width, 1708)
+    }
+
+    func testObservationFromAPassWithoutOriginalsHasNoPreWriteSize() {
+        let window = makeWindow(id: 46)
+        let target = CGRect(x: 0, y: 0, width: 300, height: 400)
+        var time: TimeInterval = 0
+        let io = FrameSizingIO(
+            setMessagingTimeout: { _, _ in .success },
+            writeSize: { _, _, _ in .success },
+            writePosition: { _, _, _ in .success },
+            readPosition: { _, _ in (.success, CGPoint.zero) },
+            readSize: { _, _ in (.success, CGSize(width: 450, height: 400)) },
+            now: { time }, sleep: { time += $0 }, currentGeneration: { 1 }
+        )
+        let result = FrameReadbackPoller(generation: { 1 }, ioFactory: { _, _ in io })
+            .applyFinal([(window, target)],
+                        usableFrame: CGRect(x: 0, y: 0, width: 1000, height: 800),
+                        gap: 8, generation: 1)
+
+        XCTAssertEqual(result.observations.count, 1)
+        XCTAssertNil(result.observations.first?.preWriteSize)
+    }
+
+    func testKeptPreWriteAxesFlagsAWidthEqualToTheOldWidth() {
+        let kept = FrameReadbackPoller.keptPreWriteAxes(
+            before: CGSize(width: 1064, height: 933), actual: CGSize(width: 1064, height: 933),
+            widthConflict: true, heightConflict: false)
+        XCTAssertTrue(kept.width)
+        XCTAssertFalse(kept.height)
+    }
+
+    func testKeptPreWriteAxesAllowsOnePoint() {
+        let within = FrameReadbackPoller.keptPreWriteAxes(
+            before: CGSize(width: 1064, height: 900), actual: CGSize(width: 1065, height: 901),
+            widthConflict: true, heightConflict: true)
+        XCTAssertTrue(within.width)
+        XCTAssertTrue(within.height)
+        let past = FrameReadbackPoller.keptPreWriteAxes(
+            before: CGSize(width: 1064, height: 900), actual: CGSize(width: 1065.5, height: 898.5),
+            widthConflict: true, heightConflict: true)
+        XCTAssertFalse(past.width)
+        XCTAssertFalse(past.height)
+    }
+
+    func testKeptPreWriteAxesIgnoresAnAxisWithNoConflict() {
+        let kept = FrameReadbackPoller.keptPreWriteAxes(
+            before: CGSize(width: 1064, height: 933), actual: CGSize(width: 1064, height: 933),
+            widthConflict: false, heightConflict: false)
+        XCTAssertFalse(kept.width)
+        XCTAssertFalse(kept.height)
+    }
+
+    func testKeptPreWriteAxesNeedsAPreWriteSize() {
+        let kept = FrameReadbackPoller.keptPreWriteAxes(
+            before: nil, actual: CGSize(width: 1064, height: 933),
+            widthConflict: true, heightConflict: true)
+        XCTAssertFalse(kept.width)
+        XCTAssertFalse(kept.height)
     }
 
     func testWorkspaceRevealStopsWhenSupersededWhilePositionSettles() {
@@ -590,6 +669,35 @@ final class FrameReadbackPollerTests: XCTestCase {
         XCTAssertTrue(result.conflicts.isEmpty)
         XCTAssertTrue(result.observations.isEmpty)
         XCTAssertTrue(result.accepted.isEmpty)
+    }
+
+    /// an accept is what lowers a remembered floor and the app's hint, so a
+    /// readback that never settles must not produce one
+    func testAnUnstableReadbackAcceptsNothing() {
+        let window = makeWindow(id: 67)
+        let target = CGRect(x: 0, y: 0, width: 300, height: 400)
+        var reads = 0
+        var time: TimeInterval = 0
+        let io = FrameSizingIO(
+            setMessagingTimeout: { _, _ in .success },
+            writeSize: { _, _, _ in .success },
+            writePosition: { _, _, _ in .success },
+            readPosition: { _, _ in (.success, CGPoint.zero) },
+            readSize: { _, _ in
+                reads += 1
+                return (.success, CGSize(width: reads.isMultiple(of: 2) ? 300 : 340, height: 400))
+            },
+            now: { time }, sleep: { time += $0 }, currentGeneration: { 1 }
+        )
+        let result = FrameReadbackPoller(generation: { 1 }, ioFactory: { _, _ in io })
+            .applyLayout([(window, target)],
+                         usableFrame: CGRect(x: 0, y: 0, width: 1000, height: 800),
+                         gap: 8, generation: 1)
+
+        XCTAssertNotEqual(result.verdict, .accepted)
+        XCTAssertFalse(result.progress.readbackStable)
+        XCTAssertTrue(result.accepted.isEmpty)
+        XCTAssertTrue(result.observations.isEmpty)
     }
 
     func testIOFailureAfterPartialSamplesTeachesNothing() {

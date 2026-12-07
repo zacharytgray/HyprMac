@@ -46,6 +46,8 @@ protocol PhysicalCapsLockReading: AnyObject {
     var isCapsLockDown: Bool { get }
     /// Fires when the last held Caps Lock comes up or its keyboard goes away.
     var onRelease: (() -> Void)? { get set }
+    /// Fires on every Caps Lock down, for the missed-press check.
+    var onPress: (() -> Void)? { get set }
     @discardableResult func start(on runLoop: CFRunLoop) -> IOReturn
     func stop()
     func reset()
@@ -75,6 +77,7 @@ final class PhysicalKeyMonitor: PhysicalCapsLockReading {
 
     /// Fires on the scheduled run loop.
     var onRelease: (() -> Void)?
+    var onPress: (() -> Void)?
 
     var isActive: Bool {
         lock.lock()
@@ -166,6 +169,9 @@ final class PhysicalKeyMonitor: PhysicalCapsLockReading {
         guard active else { return }
 
         hyprLog(.debug, .hotkey, "physical Caps Lock \(isDown ? "down" : "up") (held=\(held))")
+        if isDown {
+            onPress?()
+        }
         if released {
             onRelease?()
         }

@@ -85,6 +85,36 @@ enum WindowStacking {
         return decode(raw)
     }
 
+    /// On-screen window ids, front to back, with no descriptions. About a
+    /// fifth of `onScreen()`'s cost (0.1 ms of CPU for 20 windows on the
+    /// hub). nil when the call is missing or fails.
+    static func onScreenIDs() -> [CGWindowID]? {
+        guard let create = listCreate,
+              let array = create(CGWindowListOption([.optionOnScreenOnly, .excludeDesktopElements]).rawValue,
+                                 kCGNullWindowID)?.takeRetainedValue() else { return nil }
+        return (0..<CFArrayGetCount(array)).map {
+            CGWindowID(truncatingIfNeeded: UInt(bitPattern: CFArrayGetValueAtIndex(array, $0)))
+        }
+    }
+
+    // CGWindowListCreate is public C but not imported into swift. it hands
+    // back raw ids in a +1 array. looked up once, so a missing one costs nothing
+    private typealias ListCreate = @convention(c) (UInt32, CGWindowID) -> Unmanaged<CFArray>?
+    private static let listCreate: ListCreate? = {
+        dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreate")
+            .map { unsafeBitCast($0, to: ListCreate.self) }
+    }()
+
+    /// These windows as the window list describes them, any layer. Ids the
+    /// window server no longer has are left out.
+    static func describe(_ ids: [CGWindowID]) -> [StackedWindow] {
+        var pointers = ids.filter { $0 != 0 }.map { UnsafeRawPointer(bitPattern: UInt($0)) }
+        guard !pointers.isEmpty,
+              let array = CFArrayCreate(kCFAllocatorDefault, &pointers, pointers.count, nil),
+              let list = CGWindowListCreateDescriptionFromArray(array) as? [[String: Any]] else { return [] }
+        return decode(list)
+    }
+
     /// One window's frame from the window list. A dragged window's frame is
     /// current here, where AX reports it about 100 ms late.
     static func bounds(of id: CGWindowID) -> CGRect? {
@@ -93,6 +123,15 @@ enum WindowStacking {
               let list = CGWindowListCreateDescriptionFromArray(ids) as? [[String: Any]],
               let raw = list.first?[kCGWindowBounds as String] as? NSDictionary else { return nil }
         return CGRect(dictionaryRepresentation: raw as CFDictionary)
+    }
+
+    /// The live CG layer of each id the window server still has. One
+    /// read for all of them. A modal dialog's layer changes with its app:
+    /// 8 while the app is active, 0 when it is not.
+    static func layers(of ids: [CGWindowID]) -> [CGWindowID: Int] {
+        var out: [CGWindowID: Int] = [:]
+        for window in describe(ids) { out[window.windowID] = window.layer }
+        return out
     }
 
     static func decode(_ raw: [[String: Any]]) -> [StackedWindow] {
@@ -193,6 +232,21 @@ enum WindowStacking {
             }
         }
         return .none
+    }
+
+    /// One of our own windows that takes the click at `point`, such as
+    /// Settings or the Colors panel. The tile under it is not what the
+    /// pointer is on. Our click-through chrome (borders, dim) is never the
+    /// mouse target, so it is never returned. The window server is asked
+    /// only when one of our windows covers the point.
+    static func ownWindow(at point: CGPoint, in windows: [StackedWindow], ownPID: pid_t,
+                          mouseTarget: ((CGPoint) -> CGWindowID)?) -> StackedWindow? {
+        guard let mouseTarget,
+              windows.contains(where: {
+                  $0.ownerPID == ownPID && $0.alpha > 0.01 && ($0.bounds?.contains(point) ?? false)
+              }) else { return nil }
+        let target = mouseTarget(point)
+        return windows.first { $0.windowID == target && $0.ownerPID == ownPID }
     }
 
     /// The floater a press at `point` lands on, with its window-list frame:

@@ -67,7 +67,7 @@ struct AXFrameWriteBatch {
 
         let (readError, value) = raw.copyEnhancedUI(application)
         if let failure = checkpoint() { return .interrupted(failure) }
-        if readError == .attributeUnsupported || readError == .noValue {
+        if AXFault.classify(readError, .read) == .unsupported {
             return .ready(Token(ownerPID: ownerPID, application: application, restoreEnhancedUI: false))
         }
         guard readError == .success else {

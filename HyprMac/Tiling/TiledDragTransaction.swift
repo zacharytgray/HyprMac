@@ -424,15 +424,15 @@ struct TiledDragTransaction {
     ///
     /// The release screen's originals are read here, before anything is
     /// written. `releaseFrame` is where the drag left the dragged window.
-    /// `positionFirst` picks, per screen, the windows that move before they
-    /// are sized.
+    /// `crossing` decides, per screen, how the windows that cross onto it
+    /// take their frames (see `TilingEngine.crossingWrites`).
     func dropAcrossTrees(
         _ snapshot: TiledDragSnapshot, into target: TiledDragCrossTarget,
         pointer: CGPoint, swapRequested: Bool, releaseFrame: CGRect,
         currentContext: @escaping () -> TiledDragContext?,
         configuration: FrameSizingConfiguration = FrameSizingConfiguration(),
-        positionFirst: ([CGWindowID: CGRect], [(HyprWindow, CGRect)], CGRect) -> Set<CGWindowID>
-            = { _, _, _ in [] }
+        crossing: ([CGWindowID: CGRect], [(HyprWindow, CGRect)], CGRect) -> CrossingWrites
+            = { _, _, _ in CrossingWrites() }
     ) -> TiledDragDropOutcome {
         let isCurrent = {
             self.isCurrent(snapshot, currentContext: currentContext)
@@ -534,8 +534,11 @@ struct TiledDragTransaction {
         var failure: FrameSizingFailure?
         for (layouts, context) in [(targetLayouts, target.context), (sourceLayouts, snapshot.context)] {
             var screenAttempt = attempt
-            screenAttempt.configuration.positionSettleWindowIDs =
-                positionFirst(standing, layouts, context.usableFrame)
+            let writes = crossing(standing, layouts, context.usableFrame)
+            screenAttempt.configuration.positionSettleWindowIDs = writes.positionFirst
+            screenAttempt.configuration.stagingOrigins = writes.staging
+            screenAttempt.configuration.crossingSizes = writes.crossingSizes
+            screenAttempt.configuration.inPlaceStagingOrigins = writes.inPlaceStaging
             let result = sizing(screenAttempt)
                 .candidate(targets: layouts.map { .init(windowID: $0.0.windowID, frame: $0.1) },
                            usableFrame: context.usableFrame, gap: context.gap,

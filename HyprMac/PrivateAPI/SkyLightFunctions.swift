@@ -2,7 +2,7 @@
 // process without reordering its windows; `SLPSPostEventRecordTo`
 // synthesizes keyboard focus events. Same approach yabai and
 // AeroSpace use. `DeclaredSizeLimits.read` reads the size limits an app
-// declared to WindowServer, for logs only.
+// declared to WindowServer, for logs and to cap a borrowed min-size hint.
 
 import Cocoa
 
@@ -16,8 +16,9 @@ func SLPSPostEventRecordTo(_ psn: inout ProcessSerialNumber, _ bytes: inout UInt
 func GetProcessForPID(_ pid: pid_t, _ psn: inout ProcessSerialNumber) -> OSStatus
 
 /// The min, max and preferred frame sizes an app declared to WindowServer
-/// for one window. Title bar included. A hint for logs only: no fit check,
-/// layout or min-size memory reads it.
+/// for one window. Title bar included. A hint, not proof: logged, and its
+/// min only ever caps a hint a window borrows from another window of its
+/// app (`MinSizeMemory.declaredMinimum`). It never raises a bound.
 ///
 /// No limit reads as 0x0 or 1x1 for min and 100000 or infinity for max. A
 /// window that cannot resize reads all zeros.
@@ -39,6 +40,15 @@ struct DeclaredSizeLimits: Equatable {
     static func isEmpty(_ limits: DeclaredSizeLimits?) -> Bool {
         guard let limits else { return true }
         return limits.min.width <= 1 && limits.min.height <= 1
+    }
+
+    /// One size on both axes: the min equals the max and both are real
+    /// limits. BetterTouchTool's About window declares 1015x639 for each
+    /// while AX still calls its size settable. Such a window can't take a
+    /// tile, so it floats like one AX can't resize (`HyprWindow.isResizable`).
+    var isFixedSize: Bool {
+        min.width > 1 && min.height > 1
+            && abs(max.width - min.width) < 1 && abs(max.height - min.height) < 1
     }
 
     /// How a declared minimum compares with the one the app enforced.
@@ -133,6 +143,9 @@ enum OffSpaceStanding: Equatable {
     case behindFullScreen
     /// its display shows another desktop Space
     case onOtherDesktop
+    /// it is in native full screen on its own Space, and its display shows
+    /// another Space. no desktop slot is its while it stays there
+    case onHiddenFullScreen
 }
 
 /// The window server's answer for some missing windows.
@@ -150,6 +163,8 @@ enum WindowSpaces {
         let current: UInt64
         let currentIsFullScreen: Bool
         let spaces: Set<UInt64>
+        /// the native full-screen Spaces among `spaces`
+        var fullScreenSpaces: Set<UInt64> = []
     }
 
     /// SkyLight's type for a native full-screen Space.
@@ -162,6 +177,9 @@ enum WindowSpaces {
         let current = Set(displays.map(\.current))
         guard current.isDisjoint(with: windowSpaces) else { return nil }
         guard let display = displays.first(where: { !$0.spaces.isDisjoint(with: windowSpaces) }) else { return nil }
+        // a full-screen window lives on a Space of its own; it is not
+        // behind anything, and the desktop it left has no slot for it
+        if Set(windowSpaces).isSubset(of: display.fullScreenSpaces) { return .onHiddenFullScreen }
         return display.currentIsFullScreen ? .behindFullScreen : .onOtherDesktop
     }
 
@@ -211,11 +229,14 @@ enum WindowSpaces {
     private static func display(from entry: [String: Any]) -> Display? {
         guard let current = entry["Current Space"] as? [String: Any],
               let currentID = (current["ManagedSpaceID"] as? NSNumber)?.uint64Value else { return nil }
-        let spaces = (entry["Spaces"] as? [[String: Any]] ?? [])
+        let entries = entry["Spaces"] as? [[String: Any]] ?? []
+        let spaces = entries.compactMap { ($0["ManagedSpaceID"] as? NSNumber)?.uint64Value }
+        let fullScreen = entries.filter { ($0["type"] as? NSNumber)?.intValue == fullScreenSpaceType }
             .compactMap { ($0["ManagedSpaceID"] as? NSNumber)?.uint64Value }
         let type = (current["type"] as? NSNumber)?.intValue
         return Display(current: currentID, currentIsFullScreen: type == fullScreenSpaceType,
-                       spaces: Set(spaces).union([currentID]))
+                       spaces: Set(spaces).union([currentID]),
+                       fullScreenSpaces: Set(fullScreen).union(type == fullScreenSpaceType ? [currentID] : []))
     }
 }
 

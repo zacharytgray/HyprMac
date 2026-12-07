@@ -538,7 +538,8 @@ extension ButtonStyle where Self == SettingsButtonStyle {
 }
 
 /// "Pause or resume with [hypr][P]" under a row, from the user's own bind.
-/// Shows nothing when the action has no bind.
+/// With no bind it says so: "Pause or resume: no key set. Add one in Keys."
+/// `lead` is the phrase before "with", like "Pause or resume".
 struct ShortcutHint: View {
     let lead: String
     let action: Action
@@ -549,10 +550,18 @@ struct ShortcutHint: View {
         self.action = action
     }
 
+    static func bind(for action: Action, in keybinds: [Keybind]) -> Keybind? {
+        keybinds.first { $0.action == action }
+    }
+
+    static func boundText(_ lead: String) -> String { "\(lead) with" }
+
+    static func unboundText(_ lead: String) -> String { "\(lead): no key set. Add one in Keys." }
+
     var body: some View {
-        if let bind = config.keybinds.first(where: { $0.action == action }) {
+        if let bind = Self.bind(for: action, in: config.keybinds) {
             HStack(spacing: 6) {
-                Text(lead)
+                Text(Self.boundText(lead))
                     .font(.hyprCaption)
                     .foregroundStyle(Color.settingsTextMuted)
                 // light key caps, so the chord reads as a hint, not a control
@@ -567,6 +576,11 @@ struct ShortcutHint: View {
                 .fixedSize()
             }
             .padding(.top, 3)
+        } else {
+            Text(Self.unboundText(lead))
+                .font(.hyprCaption)
+                .foregroundStyle(Color.settingsTextMuted)
+                .padding(.top, 3)
         }
     }
 }

@@ -70,7 +70,7 @@ struct GeneralSettingsView: View {
                     .toggleStyle(HyprToggleStyle())
                     .labelsHidden()
             } detail: {
-                ShortcutHint("Pause or resume with", action: .toggleTiling)
+                ShortcutHint("Pause or resume", action: .toggleTiling)
             }
             SettingsRow("Accessibility access", icon: accessibilityGranted ? "checkmark.shield" : "exclamationmark.shield",
                         tint: accessibilityGranted ? .hyprCyan : .hyprMagenta,
@@ -118,7 +118,8 @@ struct GeneralSettingsView: View {
                     .toggleStyle(HyprToggleStyle())
                     .labelsHidden()
             } detail: {
-                ShortcutHint("Save a layout with", action: .saveLayout)
+                ShortcutHint("Save a layout", action: .saveLayout)
+                ShortcutHint("Bring it back", action: .restoreLayout)
             }
         }
     }
@@ -135,7 +136,7 @@ struct GeneralSettingsView: View {
 
     private var menuBarSubtitle: String {
         switch menuBarStyle {
-        case .full: return "Shows every workspace in use."
+        case .full: return "Shows every workspace in use by number. The shown one is filled."
         case .compact: return "Shows only the current workspace, by number or name."
         case .hidden: return "No menu bar item. Open HyprMac from Spotlight to get back here."
         }

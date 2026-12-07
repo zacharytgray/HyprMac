@@ -40,13 +40,14 @@ enum ExternalCommand: Equatable {
     /// wire keys. These are the Swift case names, not the wire keys, so
     /// `switchWorkspace` is not the legacy `switchDesktop`.
     ///
-    /// Left out on purpose: `runCommand`, `launchApp` and `saveLayout`. A web
-    /// page can open a hyprmac:// link once the browser asks, so no link may
-    /// run a program or overwrite saved state.
+    /// Left out on purpose: `runCommand`, `launchApp`, `saveLayout` and
+    /// `toggleCustomScratchpad` (it launches its apps). A web page can open a
+    /// hyprmac:// link once the browser asks, so no link may run a program or
+    /// overwrite saved state.
     static let actionNames: [String] = [
         "focusDirection", "swapDirection", "resizeDirection", "moveWindowToMonitor",
         "switchWorkspace", "moveToWorkspace", "moveToWorkspaceAndFollow",
-        "cycleWorkspace",
+        "cycleWorkspace", "cycleWindowFocus",
         "toggleFloating", "toggleSplit", "showKeybinds", "showWorkspaceOverview",
         "focusMenuBar", "focusFloating", "moveToNextEmptyWorkspace", "closeWindow",
         "toggleScratchpad", "moveToScratchpad", "toggleTiling", "restoreLayout", "retileAll",
@@ -76,6 +77,13 @@ enum ExternalCommand: Equatable {
                 switch single("delta", in: query) {
                 case "1": return .cycleWorkspace(1)
                 case "-1": return .cycleWorkspace(-1)
+                default: return nil
+                }
+            },
+            "cycleWindowFocus": { query in
+                switch single("delta", in: query) {
+                case "1": return .cycleWindowFocus(1)
+                case "-1": return .cycleWindowFocus(-1)
                 default: return nil
                 }
             },

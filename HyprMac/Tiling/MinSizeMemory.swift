@@ -15,9 +15,12 @@ import Cocoa
 /// over so a second Outlook window does not have to prove the same floor
 /// with its own visible resize. It is stronger than a guess and weaker than
 /// evidence: fit checks honour it, the refusal diagnostics name it as its
-/// own `appHint` source, and an explicit user request sets it aside the way
-/// it sets an `observed` bound aside — it is somebody else's evidence, and
-/// this window has never been asked.
+/// own `appHint` source, and an explicit user request (a float→tile, a
+/// move, a tiled drag) sets it aside the way it sets an `observed` bound
+/// aside — it is somebody else's evidence, and this window has never been
+/// asked. A window that declares a smaller floor of its own is held to that
+/// instead. An open or save panel, and a window that declares one fixed
+/// size, never feed the hint.
 enum MinSizeProvenance: String {
     case seeded, observed, appHint
 }
@@ -50,8 +53,9 @@ struct FixedSize: Equatable, Codable {
 ///
 /// A window with no entry of its own starts from its app's hint when one
 /// of the app's other windows has refused something. A hint rises on a
-/// refusal and falls on an accepted smaller size, so one stubborn window
-/// cannot speak for the app forever. Hints live in memory only and are
+/// refusal and falls when any of the app's windows, with an entry or
+/// without, accepts a smaller size, so one stubborn window cannot speak for
+/// the app forever. Hints live in memory only and are
 /// keyed by bundle id; an empty id names no app, and nothing persists
 /// across a restart.
 ///
@@ -85,6 +89,17 @@ class MinSizeMemory {
     /// than the window's own refusal. They count in fit checks like the
     /// rest of the entry, but they never feed the app's hint back.
     private var carriedHintAxes: [CGWindowID: Set<FixedSize.Axis>] = [:]
+    /// The floor a window declares to WindowServer, nil when it declares
+    /// none or the read failed. Only caps a borrowed hint: a declared floor
+    /// is not proof, so it never raises anything. Production reads
+    /// `DeclaredSizeLimits`; tests leave it off so fake ids never reach a
+    /// real window.
+    var declaredMinimum: (CGWindowID) -> CGSize? = { _ in nil }
+    /// A window that declares min equal to max (`DeclaredSizeLimits
+    /// .isFixedSize`). It floats on admission, but a readback can still
+    /// reach here (a float rule changed, an earlier admission); its size is
+    /// its own, like a file panel's. Off in tests, as above.
+    var declaresFixedSize: (CGWindowID) -> Bool = { _ in false }
     /// Windows that kept their own length on an axis, see `FixedSize`.
     private var fixedWindows: [CGWindowID: FixedSize] = [:]
     /// Unproven evidence waiting for the retry to show it again.
@@ -117,16 +132,22 @@ class MinSizeMemory {
     /// The app's hint outranks the AX seed: one of this app's own windows
     /// actually refused that size, while the seed is a number the app
     /// published without being asked.
+    ///
+    /// The window's own declared floor outranks the hint where it is
+    /// smaller. Zed's Open panel refused 829 wide; its main window declares
+    /// 360 and takes 360. A declared floor often arrives after the window
+    /// does, so a borrowed entry is capped again on every prime.
     func prime(_ windows: [HyprWindow]) {
         for window in windows {
             if let entry = known[window.windowID] {
-                mirror(entry, onto: window)
+                mirror(entry.provenance == .appHint ? capBorrowed(entry, of: window) : entry,
+                       onto: window)
                 continue
             }
             var candidate: Entry?
             if let bundleID = window.bundleID, !bundleID.isEmpty,
                let hint = appHints[bundleID], isUsable(hint) {
-                candidate = Entry(size: hint, provenance: .appHint)
+                candidate = Entry(size: capped(hint, for: window), provenance: .appHint)
             } else if let seeded = window.observedMinSize, isUsable(seeded) {
                 candidate = Entry(size: seeded, provenance: window.minSizeProvenance)
             }
@@ -206,6 +227,11 @@ class MinSizeMemory {
     /// height, and with the width forgotten the retry split the same leaf
     /// the other way and watched it refuse 500 as well.
     ///
+    /// An open or save panel keeps its refusal to itself. AppKit's panel
+    /// declares a floor sized for its file browser, and it is admitted as a
+    /// standard window, so its 829 pt would otherwise become every Zed
+    /// window's floor.
+    ///
     /// - Returns: `true` when an entry was written, so the caller can stamp
     ///   when the evidence arrived.
     @discardableResult
@@ -256,12 +282,19 @@ class MinSizeMemory {
         known[id] = entry
         carriedHintAxes[id] = keep.isEmpty ? nil : keep
         mirror(entry, onto: window)
+        // an open or save panel's floor is the panel's, not the app's, and
+        // so is a fixed-size window's
+        let filePanel = sharedWithApp && window.isFilePanel
+        let fixedSize = sharedWithApp && !filePanel && declaresFixedSize(id)
+        let shared = sharedWithApp && !filePanel && !fixedSize
         // a carried axis is the app's own hint; it does not raise itself
-        if sharedWithApp { rememberAppHint(for: window, evidence) }
+        if shared { rememberAppHint(for: window, evidence) }
         hyprLog(.debug, .lifecycle, "min-size record: wid=\(id) "
                 + "old=\(old) new=\(Self.text(updated)) target=\(Self.text(target)) "
                 + "actual=\(Self.text(actual)) axis=\(axis) phase=\(phase.rawValue) "
-                + "source=readback" + (sharedWithApp ? "" : " shared=false")
+                + "source=readback" + (shared ? "" : " shared=false")
+                + (filePanel ? " filePanel=true" : "")
+                + (fixedSize ? " fixedSize=true" : "")
                 + (keep.isEmpty ? "" : " kept-hint=" + keep.map(\.rawValue).sorted().joined(separator: "+")))
         return true
     }
@@ -275,11 +308,13 @@ class MinSizeMemory {
     /// the entry keeps the provenance it had. An accepted size equal to the
     /// bound changes nothing: a window that only ever fits its whole slot
     /// accepts its whole slot, which is not evidence it can be smaller.
+    ///
+    /// The app's hint comes down first, whatever this window remembers: a
+    /// size any of the app's windows took is evidence about the app. Zed's
+    /// main window had no entry, took 659 pt, and the hint stayed at 829.
     func lowerIfAccepted(_ window: HyprWindow, actual: CGSize) {
+        lowerAppHint(for: window, accepted: actual)
         guard let existing = known[window.windowID] else { return }
-        // a size this app's window took is evidence about the app, not just
-        // about the window. a seeded guess is nobody's evidence.
-        if existing.provenance != .seeded { lowerAppHint(for: window, accepted: actual) }
         let knownSize = existing.size
         guard actual.width < knownSize.width - TilingConfig.lowerMinSizeAcceptedDeltaPx
             || actual.height < knownSize.height - TilingConfig.lowerMinSizeAcceptedDeltaPx else { return }
@@ -340,7 +375,9 @@ class MinSizeMemory {
     /// window's floor is not the app's floor, and without this a single
     /// stubborn window would speak for every window the app ever opens.
     /// Per-axis, same delta as the per-window lowering, and an axis the
-    /// accept says nothing about (zero) is left alone.
+    /// accept says nothing about (zero) is left alone. An open or save
+    /// panel's sizes are the panel's, so they never move the hint; it is
+    /// asked only when the hint would come down, so discovery pays nothing.
     private func lowerAppHint(for window: HyprWindow, accepted: CGSize) {
         guard let bundleID = window.bundleID, !bundleID.isEmpty,
               let existing = appHints[bundleID] else { return }
@@ -351,6 +388,13 @@ class MinSizeMemory {
             height: accepted.height > 0 && accepted.height < existing.height - delta
                 ? accepted.height : existing.height)
         guard lowered != existing else { return }
+        if window.isFilePanel || declaresFixedSize(window.windowID) {
+            hyprLog(.debug, .lifecycle, "min-size app hint: bundle=\(bundleID) "
+                    + "old=\(Self.text(existing)) kept from=\(window.windowID) "
+                    + "actual=\(Self.text(accepted)) source=accepted "
+                    + (window.isFilePanel ? "filePanel=true" : "fixedSize=true"))
+            return
+        }
         if isUsable(lowered) {
             appHints[bundleID] = lowered
         } else {
@@ -377,6 +421,27 @@ class MinSizeMemory {
         hyprLog(.debug, .lifecycle, "min-size app hint: bundle=\(bundleID) "
                 + "old=\(existing == .zero ? "none" : Self.text(existing)) "
                 + "new=\(Self.text(raised)) from=\(window.windowID)")
+    }
+
+    /// `hint` held to the window's own declared floor, per axis. An axis it
+    /// declares nothing on (0, or the 1 pt a window with no floor reports)
+    /// keeps the hint.
+    private func capped(_ hint: CGSize, for window: HyprWindow) -> CGSize {
+        guard let declared = declaredMinimum(window.windowID) else { return hint }
+        return CGSize(width: declared.width > 1 ? min(hint.width, declared.width) : hint.width,
+                      height: declared.height > 1 ? min(hint.height, declared.height) : hint.height)
+    }
+
+    /// A borrowed entry capped again, now that the window may have declared
+    /// its floor. Stored and logged when it came down.
+    private func capBorrowed(_ entry: Entry, of window: HyprWindow) -> Entry {
+        let size = capped(entry.size, for: window)
+        guard size != entry.size else { return entry }
+        let lowered = Entry(size: size, provenance: .appHint)
+        known[window.windowID] = lowered
+        hyprLog(.notice, .lifecycle, "min-size app hint capped: wid=\(window.windowID) "
+                + "old=\(Self.text(entry.size)) new=\(Self.text(size)) source=declared")
+        return lowered
     }
 
     private func mirror(_ entry: Entry, onto window: HyprWindow) {

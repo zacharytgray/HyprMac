@@ -199,6 +199,53 @@ final class WorkspaceRevealRepairTests: XCTestCase {
         XCTAssertEqual(floater.storedFrame.origin, workspaceManager.hidePosition(), "parked")
     }
 
+    // Hypr held through Hypr+N: the brackets on the outgoing tile go before
+    // the retile, at once. the retile and park hold the main thread, so
+    // they sat on the old corners over the incoming windows (~240 ms on the
+    // hub, 2026-11-29) until the switch's focus drew them on the new pick
+    func testASwitchTakesTheBracketsOffTheOutgoingTileBeforeTheRetile() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["HYPRMAC_HEADLESS_TESTS"] == "1",
+                      "hostless run excludes tests that create AppKit panels")
+        let outgoing = shownWindow(id: 7350, on: visible, floating: false)
+        let incoming = shownWindow(id: 7351, on: hidden, floating: false)
+        orchestrator.allWindows = { [outgoing, incoming] }
+        let brackets = FocusBrackets()
+        brackets.primaryScreenHeight = screen.frame.height
+        orchestrator.focusBrackets = brackets
+        brackets.show(around: saved, windowID: outgoing.windowID)
+        var atRetile: Bool?
+        var atFocus: (visible: Bool, pick: CGWindowID)?
+        orchestrator.tileAllVisibleSpaces = { _ in atRetile = brackets.isVisible }
+        orchestrator.updateFocusBorder = { atFocus = (brackets.isVisible, $0.windowID) }
+
+        orchestrator.switchWorkspace(hidden)
+
+        XCTAssertEqual(atRetile, false, "gone before the retile")
+        XCTAssertEqual(atFocus?.visible, false, "nothing left on the old corners")
+        XCTAssertEqual(atFocus?.pick, incoming.windowID, "the focus step draws them on the new pick")
+    }
+
+    // brackets on a window that is not leaving (another monitor's
+    // workspace) stay where they are
+    func testASwitchLeavesBracketsOnAWindowThatIsNotLeaving() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["HYPRMAC_HEADLESS_TESTS"] == "1",
+                      "hostless run excludes tests that create AppKit panels")
+        let outgoing = shownWindow(id: 7352, on: visible, floating: false)
+        let incoming = shownWindow(id: 7353, on: hidden, floating: false)
+        orchestrator.allWindows = { [outgoing, incoming] }
+        let brackets = FocusBrackets()
+        brackets.primaryScreenHeight = screen.frame.height
+        orchestrator.focusBrackets = brackets
+        let elsewhere: CGWindowID = 7354
+        brackets.show(around: saved, windowID: elsewhere)
+        var atRetile: CGWindowID?
+        orchestrator.tileAllVisibleSpaces = { _ in atRetile = brackets.trackedWindowID }
+
+        orchestrator.switchWorkspace(hidden)
+
+        XCTAssertEqual(atRetile, elsewhere)
+    }
+
     /// a window on `workspace`, on screen, floating or tiled
     private func shownWindow(id: CGWindowID, on workspace: Int, floating: Bool) -> RevealWindow {
         let window = RevealWindow(id: id, frame: saved)
@@ -226,6 +273,35 @@ final class WorkspaceRevealRepairTests: XCTestCase {
         XCTAssertEqual(focus.lastFocusedID, floater.windowID)
         XCTAssertTrue(orchestrator.departedFocusedFloater.isEmpty, "used once")
     }
+
+    // the user left this workspace with the second tile focused. coming
+    // back focuses that tile again, not the first one in the walk
+    func testComingBackFocusesTheTileThatHadFocusWhenTheWorkspaceWasLeft() {
+        let first = shownWindow(id: 7340, on: visible, floating: false)
+        let second = shownWindow(id: 7341, on: visible, floating: false)
+        orchestrator.allWindows = { [first, second] }
+        focus.recordFocus(second.windowID, reason: "test")
+
+        orchestrator.switchWorkspace(hidden)
+        orchestrator.switchWorkspace(visible)
+
+        XCTAssertEqual(focus.lastFocusedID, second.windowID)
+        XCTAssertTrue(orchestrator.departedFocusedTile.isEmpty, "used once")
+    }
+
+    // pressing the key for the workspace already showing keeps focus on
+    // the window that has it, not the first tile
+    func testSwitchingToTheWorkspaceAlreadyShowingKeepsTheFocusedTile() {
+        let first = shownWindow(id: 7342, on: visible, floating: false)
+        let second = shownWindow(id: 7343, on: visible, floating: false)
+        orchestrator.allWindows = { [first, second] }
+        focus.recordFocus(second.windowID, reason: "test")
+
+        orchestrator.switchWorkspace(visible)
+
+        XCTAssertEqual(focus.lastFocusedID, second.windowID)
+    }
+
 
     // the floater's reveal kept its saved frame (its app could not say
     // whether it is in full screen), so it is still parked: the return must
@@ -722,6 +798,28 @@ final class WorkspaceRevealRepairTests: XCTestCase {
         orchestrator.switchWorkspace(hidden)
 
         XCTAssertEqual(order, ["park:7406", "retile"])
+    }
+
+    // the layer places its own floaters; the repair is for workspaces
+    func testTheRepairLeavesAScratchpadFloaterAloneWhileTheLayerIsUp() {
+        repairLeavesItParked(on: ScratchpadID.main.workspace, id: 7305)
+    }
+
+    private func repairLeavesItParked(on workspace: Int, id: CGWindowID,
+                                      file: StaticString = #filePath, line: UInt = #line) {
+        let floater = parkedFloater(id: id, on: workspace)
+        workspaceManager.visibleScratchpad = ScratchpadID(workspace: workspace)
+        defer { workspaceManager.visibleScratchpad = nil }
+        XCTAssertTrue(workspaceManager.isWorkspaceVisible(workspace), file: file, line: line)
+
+        orchestrator.repairUnrevealedFloaters([floater])
+
+        XCTAssertEqual(workspaceManager.savedFloatingFrame(for: floater.windowID), saved, file: file, line: line)
+        XCTAssertTrue(marked.isEmpty, file: file, line: line)
+    }
+
+    func testTheRepairLeavesACustomScratchpadFloaterAloneWhileItsLayerIsUp() {
+        repairLeavesItParked(on: ScratchpadID.firstCustom, id: 7306)
     }
 
     func testTheRepairLeavesAFloaterOnAHiddenWorkspaceParked() {

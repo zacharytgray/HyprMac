@@ -1,23 +1,57 @@
+import AppKit
 import XCTest
 @testable import HyprMac
 import Carbon
 
 final class WelcomeContentTests: XCTestCase {
-    func testWhatsNewDescribesOnlyThe0291Changes() {
-        let features = WhatsNewFeatures.features(updatesManagedExternally: false)
+    func testWhatsNewDescribesOnlyThe0300Changes() {
+        let features = WhatsNewFeatures.current
 
-        XCTAssertEqual(features.map(\.title), ["A Beta Channel"])
-        XCTAssertEqual(features.compactMap(\.credit), [])
-        // one button: Turn On for beta updates
-        XCTAssertEqual(features.compactMap { $0.action?.title }, ["Turn On"])
-        XCTAssertTrue(features[0].description.contains("stable"))
-        // Nix and other managers never get the switch
-        let managed = WhatsNewFeatures.features(updatesManagedExternally: true)
-        XCTAssertEqual(managed.map(\.title), ["A Beta Channel"])
-        XCTAssertNil(managed[0].action)
-        XCTAssertTrue(managed[0].description.contains("hyprmac@beta"))
-        XCTAssertTrue(managed[0].description.contains("hyprmac-beta"))
+        XCTAssertEqual(features.map(\.title), ["Custom Scratchpads", "Trackpad Swipe", "Better Switching",
+                                               "Focus Next and Previous", "Menu Bar Numbers", "Fixes"])
+        XCTAssertEqual(features.compactMap(\.credit), ["gtkatakura", "nasrullo-m and gtkatakura", "nasrullo-m",
+                                                       "Amin-El-Sayed"])
+        XCTAssertEqual(features[0].tint, .magenta)
+        // Set One Up for custom scratchpads; the switching changes are always on
+        XCTAssertEqual(features.compactMap { $0.action?.title }, ["Set One Up"])
+        XCTAssertTrue(features[0].description.contains("taken key"), "the shortcut checker rides on the scratchpads row")
+        // swipe is on by default, so its row has no button
+        XCTAssertEqual(features[1].tint, .cyan)
+        XCTAssertNil(features[1].action)
+        XCTAssertEqual(features[1].credit, "gtkatakura")
+        XCTAssertTrue(features[1].description.contains("three fingers"))
+        XCTAssertTrue(features[1].description.contains("Settings → Mouse"))
+        XCTAssertNil(features[2].action)
+        XCTAssertTrue(features[2].description.contains("window you left"))
+        XCTAssertTrue(features[2].description.contains("Hypr+Shift+arrow"))
+        XCTAssertFalse(features[2].description.contains("beta"), "on for everyone, not only betas")
+        XCTAssertNotNil(NSImage(systemSymbolName: features[2].icon, accessibilityDescription: nil))
+        XCTAssertTrue(features[3].description.contains("Hypr+]"))
+        XCTAssertTrue(features[3].description.contains("Restore Default Keys"))
+        XCTAssertTrue(features[5].description.contains("0.28.0"))
+        XCTAssertTrue(features[5].description.contains("Open and Save panels"))
+        XCTAssertTrue(features[5].description.contains("Dialogs, alerts, palettes and About This Mac"))
         XCTAssertEqual(WelcomeContent.productURL.absoluteString, "https://hyprmac.app/")
+    }
+
+    // Set One Up opens Settings at the scratchpads, and is done once one exists
+    func testSetOneUpOpensSettingsAndIsDoneOnceAScratchpadExists() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ConfigStore(localConfigURL: dir.appendingPathComponent("config.json"),
+                                monitorConfigURL: dir.appendingPathComponent("monitors.json"),
+                                iCloudRootURL: dir.appendingPathComponent("icloud"))
+        let config = UserConfig(store: store, iCloudSyncEnabled: false, showDockIcon: false, repairsOnLaunch: false)
+        var opened = 0
+        let action = WhatsNewFeatures.setUpScratchpad(config: config, open: { opened += 1 })
+        XCTAssertFalse(action.isDone())
+        action.perform()
+        XCTAssertEqual(opened, 1)
+        XCTAssertFalse(action.isDone(), "opening Settings alone sets nothing up")
+        _ = config.addScratchpad(named: "Terminal")
+        XCTAssertTrue(action.isDone())
+        XCTAssertEqual(action.doneTitle, "Set Up")
     }
 
     // Turn On flips Get beta updates, which resets the updater's cycle

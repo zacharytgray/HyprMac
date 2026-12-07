@@ -39,4 +39,13 @@ enum RollbackPlan: Equatable {
         }
         return .restore(leavingInPlace: leftInPlace)
     }
+
+    /// Every incumbent whose original is not a restoration target, by
+    /// `make`'s rule: a rollback could not put any of them back. Sorted.
+    static func parkedIncumbents(originalFrames: [CGWindowID: CGRect], newcomerIDs: Set<CGWindowID>,
+                                 restorationFrame: CGRect, slack: CGFloat) -> [CGWindowID] {
+        let reach = restorationFrame.insetBy(dx: -slack, dy: -slack)
+        return originalFrames.filter { !newcomerIDs.contains($0.key) && !reach.contains($0.value) }
+            .keys.sorted()
+    }
 }

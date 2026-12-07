@@ -26,6 +26,17 @@ func acceptingFrameSizingIOFactory()
     }
 }
 
+#if DEBUG
+/// The lines `body` logged, every level, in order.
+func loggedLines(_ body: () -> Void) -> [String] {
+    var lines: [String] = []
+    hyprLogTap = { _, _, line in lines.append(line) }
+    defer { hyprLogTap = nil }
+    body()
+    return lines
+}
+#endif
+
 // reasonable defaults for layout-dependent tests
 let defaultRect = CGRect(x: 0, y: 0, width: 1920, height: 1080)
 let narrowRect = CGRect(x: 0, y: 0, width: 800, height: 1600)

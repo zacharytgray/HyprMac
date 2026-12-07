@@ -14,6 +14,9 @@ struct KeybindsSettingsView: View {
     @State private var editingBind: Keybind?
     @State private var search = ""
     @State private var expandedWorkspaceFamilies: Set<String> = []
+    @State private var restorePlan: DefaultKeysRestore?
+    // the note shows only while the binds are the ones it describes
+    @State private var restoreNote: (text: String, binds: [Keybind])?
 
     private static let visibleCategories: [KeybindCategory] = [
         .focusNav, .windowManagement, .workspaces, .apps, .system
@@ -52,9 +55,36 @@ struct KeybindsSettingsView: View {
                 }
             }
 
-            SectionResetFooter(title: "Reset keybinds to defaults",
-                               message: "Puts every shortcut back and turns double-tap Caps Lock on, as on a new install. App launchers and commands you added are removed; a copy of your settings is kept beside config.json. The Hypr key stays as it is.") {
-                config.resetKeybindsToDefaults()
+            VStack(alignment: .leading, spacing: HyprSpacing.sm) {
+                HStack {
+                    Button("Restore Default Keys…", action: startRestore)
+                        .buttonStyle(.settings)
+                        .help("Adds back the default keys you deleted, on chords nothing else uses. Your own keys stay as they are.")
+                    SectionResetFooter(title: "Reset keybinds to defaults",
+                                       message: "Puts every shortcut back and turns double-tap Caps Lock on, as on a new install. App launchers and commands you added are removed; a copy of your settings is kept beside config.json. The Hypr key stays as it is.") {
+                        config.resetKeybindsToDefaults()
+                    }
+                }
+                if let restoreNote, restoreNote.binds == config.keybinds {
+                    Text(restoreNote.text)
+                        .font(.hyprCaption)
+                        .foregroundStyle(Color.settingsTextMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .confirmationDialog(restoreTitle, isPresented: Binding(
+            get: { restorePlan != nil }, set: { if !$0 { restorePlan = nil } })) {
+            Button("Restore") {
+                let done = config.restoreDefaultKeys()
+                restoreNote = (done.resultText, config.keybinds)
+                restorePlan = nil
+            }
+            Button("Cancel", role: .cancel) { restorePlan = nil }
+        } message: {
+            if let restorePlan {
+                Text(("Adds " + restorePlan.addedList + ". Your own keys stay as they are. "
+                      + restorePlan.blockedText).trimmingCharacters(in: .whitespaces))
             }
         }
         .sheet(isPresented: $showingAddKeybind) {
@@ -74,6 +104,22 @@ struct KeybindsSettingsView: View {
                 config.keybinds = config.keybinds.replacingBind(bind, with: updated)
             }
         }
+    }
+
+    // a restore that adds something asks first; one that can't just says why
+    private func startRestore() {
+        let plan = UserConfig.restoreDefaultKeysPlan(for: config.keybinds)
+        if plan.changesAnything {
+            restoreNote = nil
+            restorePlan = plan
+        } else {
+            restoreNote = (plan.resultText, config.keybinds)
+        }
+    }
+
+    private var restoreTitle: String {
+        let count = restorePlan?.added.count ?? 0
+        return count == 1 ? "Restore 1 default key?" : "Restore \(count) default keys?"
     }
 
     @ViewBuilder
@@ -441,6 +487,13 @@ struct KeybindEditorSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var vm = KeybindEditorViewModel()
+    /// macOS shortcuts that are on. nil when they couldn't be read
+    @State private var system: [SystemShortcut]? = []
+
+    private var conflict: KeyConflict? {
+        vm.conflict(in: otherBinds, editing: existingBind,
+                    system: system, hyprKey: UserConfig.shared.hyprKey)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: HyprSpacing.lg) {
@@ -460,11 +513,7 @@ struct KeybindEditorSheet: View {
                     useControl: $vm.useControl, useOption: $vm.useOption,
                     useCommand: $vm.useCommand
                 )
-                if let taken = vm.conflict(in: otherBinds, editing: existingBind) {
-                    Text("Already bound to \(taken.actionDescription)")
-                        .font(.caption2)
-                        .foregroundStyle(.red)
-                }
+                KeyConflictCaption(conflict: conflict, systemUnreadable: system == nil)
             }
 
             // action picker
@@ -476,7 +525,7 @@ struct KeybindEditorSheet: View {
                     .kerning(0.5)
 
                 Picker("", selection: $vm.selectedAction) {
-                    ForEach(KeybindEditorViewModel.ActionChoice.allCases, id: \.self) {
+                    ForEach(vm.pickerChoices, id: \.self) {
                         Text($0.rawValue).tag($0)
                     }
                 }
@@ -495,6 +544,10 @@ struct KeybindEditorSheet: View {
                     .pickerStyle(.segmented)
                 case .launchApp:
                     BundleIDPicker(bundleID: $vm.bundleIDParam)
+                case .toggleCustomScratchpad:
+                    Picker("Scratchpad", selection: $vm.scratchpadParam) {
+                        ForEach(UserConfig.shared.scratchpads) { Text($0.name).tag($0.id) }
+                    }
                 case .runCommand:
                     CommandPicker(label: $vm.commandLabelParam,
                                   command: $vm.commandParam,
@@ -513,12 +566,13 @@ struct KeybindEditorSheet: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(!vm.canSave || vm.conflict(in: otherBinds, editing: existingBind) != nil)
+                .disabled(!vm.canSave || conflict != nil)
                 .buttonStyle(.borderedProminent)
             }
         }
         .padding(HyprSpacing.xl)
         .frame(width: 480)
+        .readingSystemShortcuts(into: $system)
         .onAppear {
             vm.load(existingBind)
             if existingBind == nil, let initialAction {

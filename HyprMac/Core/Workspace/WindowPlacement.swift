@@ -46,6 +46,7 @@ final class WindowPlacement {
     func classifyAndAssign(_ allWindows: [HyprWindow]) {
         tilingEngine.primeMinimumSizes(allWindows)
         for w in allWindows {
+            let firstSight = !stateCache.knownWindowIDs.contains(w.windowID)
             if let frame = w.frame, stateCache.originalFrames[w.windowID] == nil {
                 // only save if the frame is actually visible on some screen.
                 // after a restart, windows may still be at the previous session's hide corner.
@@ -60,8 +61,14 @@ final class WindowPlacement {
             stateCache.knownWindowIDs.insert(w.windowID)
             stateCache.windowOwners[w.windowID] = w.ownerPID
 
-            // auto-float excluded apps, float rules and explicitly
-            // fixed-size windows
+            // an Open or Save panel open at launch: one AX read, at first sight
+            if firstSight, !w.isQuickLookPanel, !w.isPopUpWindow, FloatingAdmissionPolicy.floatsAsFilePanel(
+                rule: w.floatingVerdict(floatingController.ruleBook), isFilePanel: { w.isFilePanel }) {
+                stateCache.filePanelWindowIDs.insert(w.windowID)
+            }
+
+            // auto-float excluded apps, float rules, explicitly fixed-size
+            // windows and Open and Save panels
             if let reason = floatingController.autoFloatReason(
                 w, excludedBundleIDs: Set(config.excludedBundleIDs), floatingRules: config.floatingRules
             ), !stateCache.floatingWindowIDs.contains(w.windowID) {
@@ -128,7 +135,7 @@ final class WindowPlacement {
         // that AX omits, and globally sort with newly discovered windows.
         let excludedWids = stateCache.floatingWindowIDs
             .union(stateCache.hiddenWindowIDs)
-            .union(scratchpad.members)
+            .union(scratchpad.allMembers)
         let tilingWids = RetileAllPlanner.eligibleWindowIDs(
             workspaceAssignments: workspaceManager.regularWorkspaceWindowIDs(),
             discoveredWindowIDs: allWids,
@@ -178,10 +185,11 @@ final class WindowPlacement {
     /// window on a disabled monitor stays there.
     private func placeScratchpadPins(_ allWindows: [HyprWindow]) {
         guard !config.windowRules.isEmpty else { return }
-        for window in allWindows where actionDispatcher.isPinnedToScratchpad(window) {
-            guard !stateCache.hiddenWindowIDs.contains(window.windowID),
+        for window in allWindows {
+            guard let target = actionDispatcher.homeScratchpad(for: window),
+                  !stateCache.hiddenWindowIDs.contains(window.windowID),
                   displayManager.screen(for: window).map(workspaceManager.isMonitorDisabled) != true else { continue }
-            scratchpad.adoptPinned(window, summon: false)
+            scratchpad.adoptPinned(window, into: target, summon: false)
         }
     }
 

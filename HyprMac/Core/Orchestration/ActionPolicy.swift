@@ -43,7 +43,7 @@ enum ActionPolicy {
         switch action {
         case .switchWorkspace, .moveToWorkspace, .moveToWorkspaceAndFollow, .moveWindowToMonitor,
              .cycleWorkspace, .moveToNextEmptyWorkspace, .toggleMaximize, .saveLayout,
-             .restoreLayout, .retileAll:
+             .restoreLayout, .retileAll, .toggleCustomScratchpad:
             return true
         default:
             return false
@@ -65,7 +65,7 @@ enum ActionPolicy {
     /// nothing scheduled.
     static func cancelsPendingRecovery(_ action: Action) -> Bool {
         switch action {
-        case .switchWorkspace, .cycleWorkspace, .focusDirection, .focusFloating,
+        case .switchWorkspace, .cycleWorkspace, .focusDirection, .cycleWindowFocus, .focusFloating,
              .focusMenuBar, .showKeybinds, .showWorkspaceOverview, .showWindowRules, .launchApp,
              .runCommand, .saveLayout, .resizeDirection, .swapDirection, .toggleSplit,
              .toggleMaximize:

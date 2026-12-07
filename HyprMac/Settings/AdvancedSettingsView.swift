@@ -1,10 +1,12 @@
-// "Advanced" section of Settings: iCloud sync, other apps and status bars,
-// the config and log files, detailed logging and Reset all.
+// "Advanced" section of Settings: experimental switches, iCloud sync, other
+// apps and status bars, the config and log files, detailed logging and
+// Reset all.
 
 import SwiftUI
 
 struct AdvancedSettingsView: View {
     @ObservedObject var config = UserConfig.shared
+    @ObservedObject var experiments = ExperimentalSettings.shared
     @AppStorage("HyprMacVerboseLogging") private var verboseLogging = false
     @State private var choosingSyncSide = false
     @State private var confirmingResetAll = false
@@ -14,6 +16,7 @@ struct AdvancedSettingsView: View {
 
     var body: some View {
         VStack(spacing: HyprSpacing.lg) {
+            if !experiments.features.isEmpty { experimentalCard }
             syncCard
             otherAppsCard
             filesCard
@@ -23,6 +26,27 @@ struct AdvancedSettingsView: View {
         .onChange(of: config.statusHookCommand) { saved in
             if !hookFocused { hookDraft = saved ?? "" }
         }
+    }
+
+    // MARK: experimental
+
+    private var experimentalCard: some View {
+        SettingsCard("Experimental",
+                     footer: "Changes to how HyprMac behaves, still being tried. They're on in betas and off in the first stable release that has them.") {
+            ForEach(experiments.features) { feature in
+                SettingsRow(feature.title, icon: feature.icon, subtitle: feature.summary,
+                            divider: feature != experiments.features.last) {
+                    HStack(spacing: HyprSpacing.sm) {
+                        HyprAccentBadge(feature.tag)
+                        Toggle("", isOn: Binding(get: { experiments.isOn(feature) },
+                                                 set: { experiments.set(feature, on: $0) }))
+                            .toggleStyle(HyprToggleStyle())
+                            .labelsHidden()
+                    }
+                }
+            }
+        }
+        .id(SettingsAnchor.experimental)
     }
 
     // MARK: sync

@@ -25,7 +25,7 @@ final class TileScratchpadTests: XCTestCase {
     }
 
     private func ws0Tree() -> BSPTree? {
-        engine.existingTree(forWorkspace: TilingEngine.scratchpadWorkspace, screen: screen)
+        engine.existingTree(forWorkspace: ScratchpadID.main.workspace, screen: screen)
     }
 
     // MARK: - rects confined to the custom rect
@@ -33,10 +33,10 @@ final class TileScratchpadTests: XCTestCase {
     func testTiledRectsStayWithinCustomRect() {
         let region = CGRect(x: 300, y: 200, width: 1200, height: 700)
         let rejects = engine.tileScratchpad([makeWindow(id: 1), makeWindow(id: 2), makeWindow(id: 3)],
-                                            screen: screen, in: region)
+                                            id: .main, screen: screen, in: region)
         XCTAssertTrue(rejects.isEmpty)
 
-        let rects = engine.scratchpadTileRects(screen: screen, in: region)
+        let rects = engine.scratchpadTileRects(id: .main, screen: screen, in: region)
         XCTAssertEqual(rects.count, 3)
         for (_, r) in rects {
             XCTAssertTrue(region.insetBy(dx: -1, dy: -1).contains(r),
@@ -48,20 +48,20 @@ final class TileScratchpadTests: XCTestCase {
 
     func testMembershipDiffAddsAndRemoves() {
         let region = CGRect(x: 0, y: 0, width: 1600, height: 1000)
-        engine.tileScratchpad([makeWindow(id: 1), makeWindow(id: 2)], screen: screen, in: region)
+        engine.tileScratchpad([makeWindow(id: 1), makeWindow(id: 2)], id: .main, screen: screen, in: region)
         XCTAssertEqual(Set(ws0Tree()?.allWindows.map(\.windowID) ?? []), [1, 2])
 
         // add a 3rd, drop id 1
-        engine.tileScratchpad([makeWindow(id: 2), makeWindow(id: 3)], screen: screen, in: region)
+        engine.tileScratchpad([makeWindow(id: 2), makeWindow(id: 3)], id: .main, screen: screen, in: region)
         XCTAssertEqual(Set(ws0Tree()?.allWindows.map(\.windowID) ?? []), [2, 3])
     }
 
     func testEmptyMembersEmptiesTree() {
         let region = CGRect(x: 0, y: 0, width: 1600, height: 1000)
-        engine.tileScratchpad([makeWindow(id: 1)], screen: screen, in: region)
+        engine.tileScratchpad([makeWindow(id: 1)], id: .main, screen: screen, in: region)
         XCTAssertEqual(ws0Tree()?.allWindows.count, 1)
 
-        engine.tileScratchpad([], screen: screen, in: region)
+        engine.tileScratchpad([], id: .main, screen: screen, in: region)
         XCTAssertTrue(ws0Tree()?.allWindows.isEmpty ?? true)
     }
 
@@ -73,7 +73,7 @@ final class TileScratchpadTests: XCTestCase {
 
         let region = CGRect(x: 0, y: 0, width: 1600, height: 1000)
         let rejects = engine.tileScratchpad([makeWindow(id: 1), makeWindow(id: 2), makeWindow(id: 3)],
-                                            screen: screen, in: region)
+                                            id: .main, screen: screen, in: region)
 
         XCTAssertEqual(rejects.map(\.windowID), [3])
         // rejected window never entered the tree
@@ -90,8 +90,8 @@ final class TileScratchpadTests: XCTestCase {
         // the manual monitor smoke test; here we pin the single-screen invariant
         // that tileScratchpad never leaves more than one ws-0 tree.
         let region = CGRect(x: 0, y: 0, width: 1600, height: 1000)
-        engine.tileScratchpad([makeWindow(id: 1), makeWindow(id: 2)], screen: screen, in: region)
-        engine.tileScratchpad([makeWindow(id: 1), makeWindow(id: 2)], screen: screen, in: region)
+        engine.tileScratchpad([makeWindow(id: 1), makeWindow(id: 2)], id: .main, screen: screen, in: region)
+        engine.tileScratchpad([makeWindow(id: 1), makeWindow(id: 2)], id: .main, screen: screen, in: region)
 
         // exactly one ws-0 tree, holding the current members
         XCTAssertNotNil(ws0Tree())

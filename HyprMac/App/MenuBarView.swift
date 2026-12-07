@@ -22,7 +22,6 @@ struct MenuBarView: View {
         VStack(alignment: .leading, spacing: HyprSpacing.md) {
             header
             workspacePanel
-            focusedWindowPanel
             actions
         }
         .padding(HyprSpacing.md)
@@ -30,53 +29,6 @@ struct MenuBarView: View {
         .background(Color.hyprBackground)
         // hover focus pauses while this panel is open (OwnPanelTracker)
         .background(HostingWindowReader { OwnPanelTracker.shared.track($0) })
-        .onAppear { appDelegate.windowManager?.refreshFocusedWindowRuleInfo() }
-    }
-
-    // MARK: focused window
-
-    /// The window that had focus when the menu opened, and its rules. The
-    /// rows act on that window, whatever hover does while the menu is up.
-    /// Settings lists every rule.
-    @ViewBuilder
-    private var focusedWindowPanel: some View {
-        if config.enabled, let info = menuBarState.focusedWindowRule {
-            HyprPanel("Focused window: \(info.appName)") {
-                VStack(spacing: 1) {
-                    Text(info.currentRule ?? "No rule: HyprMac decides")
-                        .font(.hyprMonoXs)
-                        .foregroundStyle(Color.hyprTextTertiary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, HyprSpacing.md)
-                        .padding(.vertical, HyprSpacing.xs)
-                    MenuBarRow("Edit rule for this window…", icon: "slider.horizontal.3") {
-                        appDelegate.windowManager?.showWindowRules(for: info.windowID)
-                    } trailing: {
-                        if let binding = config.keybinds.first(where: { $0.action == .showWindowRules }) {
-                            KeybadgeView(bind: binding, fontSize: 11)
-                        }
-                    }
-                    if !info.appFloats {
-                        MenuBarRow("Always float all \(info.appName) windows", icon: "rectangle.on.rectangle") {
-                            appDelegate.windowManager?.floatingRuleCommands.setAppRule(info.windowID, action: .float)
-                        }
-                    }
-                    if !info.appTiles {
-                        MenuBarRow("Always tile all \(info.appName) windows", icon: "rectangle.split.2x1") {
-                            appDelegate.windowManager?.floatingRuleCommands.setAppRule(info.windowID, action: .tile)
-                        }
-                    }
-                    if info.currentRule != nil {
-                        MenuBarRow("Forget rule for this window", icon: "xmark.circle") {
-                            appDelegate.windowManager?.floatingRuleCommands.forget(info.windowID)
-                        }
-                    }
-                }
-                .padding(.vertical, HyprSpacing.xs)
-            }
-        }
     }
 
     // MARK: header
@@ -106,20 +58,26 @@ struct MenuBarView: View {
             indicatorEnabled: true,
             hasData: menuBarState.hasData,
             monitors: menuBarState.monitors,
-            scratchpadCount: menuBarState.scratchpadCount) {
+            scratchpadHasWindows: menuBarState.scratchpadHasWindows) {
             HyprPanel("Workspaces") {
                 ForEach(menuBarState.monitors) { monitor in
                     monitorRow(monitor)
                 }
-                if menuBarState.scratchpadCount > 0 {
+                if menuBarState.scratchpadHasWindows {
                     Rectangle()
                         .fill(Color.hyprSeparator)
                         .frame(height: 0.5)
-                    HStack(spacing: 3) {
-                        Image(systemName: "tray")
-                            .font(.system(size: 10))
-                        Text("\(menuBarState.scratchpadCount) stashed")
+                    HStack(spacing: 4) {
+                        Image(nsImage: MenuBarPresentation.scratchpadMarkImage(
+                            visible: menuBarState.scratchpadVisible))
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 12)
+                            .accessibilityHidden(true)
+                        Text("Scratchpad")
                             .font(.hyprMonoXs)
+                            .accessibilityLabel(menuBarState.scratchpadVisible ? "Scratchpad, shown" : "Scratchpad")
                         Spacer()
                     }
                     .foregroundStyle(Color.overlaySecondary)
@@ -154,7 +112,6 @@ struct MenuBarView: View {
                             .frame(width: 25, height: 23)
                             .background(RoundedRectangle(cornerRadius: 4).fill(workspace.isActive ? Color.overlayPrimary : (workspace.isOccupied ? Color.overlaySecondary.opacity(0.24) : Color.white.opacity(0.06))))
                             .foregroundStyle(workspace.isActive ? Color.hyprBackground : Color.hyprTextPrimary)
-                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(workspace.hasFloatingWindows ? config.resolvedFloatingColor : Color.clear, lineWidth: 1.5))
                     }.buttonStyle(.plain).disabled(!config.enabled).help("Switch to \(UserConfig.workspaceDisplayName(workspace.id, names: config.workspaceNames, fallback: "workspace \(workspace.id)"))")
                 }
             }
@@ -319,6 +276,15 @@ enum SettingsWindow {
         NSApp.activate(ignoringOtherApps: true)
         return true
     }
+
+    /// Opens Settings at `section`, scrolled to `anchor`.
+    @discardableResult
+    static func show(_ section: SettingsSection, at anchor: SettingsAnchor? = nil,
+                     route: SettingsRoute = .shared) -> Bool {
+        guard openWindow != nil else { return false }
+        route.request = SettingsRoute.Request(section: section, anchor: anchor)
+        return show()
+    }
 }
 
 // Bridge for the menu bar label between WindowManager (which knows the
@@ -328,21 +294,20 @@ enum SettingsWindow {
 // WorkspaceIndicatorLabel observes it.
 class MenuBarState: ObservableObject {
     static let shared = MenuBarState()
-    @Published var labelText = ""
-    /// A window fills a display showing now. The label swaps the glyphs for one icon.
+    /// The Numbers strip in words, for VoiceOver ("Workspaces 1, 4, showing 4").
+    @Published var numbersText = ""
+    @Published var numberEntries: [MenuBarNumberEntry] = []
+    /// A window fills a display showing now. The label swaps the numbers for one icon.
     @Published var isFullscreen = false
     @Published var monitors: [MenuBarMonitorSnapshot] = []
     /// The compact style's one badge: the focused workspace, else the one
     /// on the cursor's screen. nil with no screens.
     @Published var compactWorkspace: MenuBarCompactWorkspace?
     @Published var hasData = false
-    /// Number of windows in the scratchpad (0 = hide the tray glyph).
-    @Published var scratchpadCount = 0
-    /// Whether the scratchpad layer is currently summoned (filled tray).
+    /// Whether the main scratchpad holds windows (false = no scratchpad mark).
+    @Published var scratchpadHasWindows = false
+    /// Whether the scratchpad layer is currently summoned (filled mark).
     @Published var scratchpadVisible = false
-    /// The focused window's rule state, read when the menu opens. nil hides
-    /// the section.
-    @Published var focusedWindowRule: FocusedWindowRuleInfo?
 }
 
 struct MenuBarMonitorSnapshot: Equatable, Identifiable {
@@ -362,17 +327,21 @@ struct MenuBarMonitorSnapshot: Equatable, Identifiable {
     }
 }
 
+/// One workspace in the Numbers strip.
+struct MenuBarNumberEntry: Equatable, Identifiable {
+    let id: Int
+    let isActive: Bool
+}
+
 struct MenuBarWorkspaceBadge: Equatable, Identifiable {
     let id: Int
     let isActive: Bool
     let isOccupied: Bool
-    let hasFloatingWindows: Bool
 }
 
 /// The workspace the Compact style shows, and what its badge marks.
 struct MenuBarCompactWorkspace: Equatable {
     let id: Int
-    let hasFloatingWindows: Bool
     let isMaximized: Bool
 }
 
@@ -419,20 +388,156 @@ enum MenuBarPresentation {
         }
     }
 
-    static func workspaceGlyphs(active: Set<Int>, occupied: Set<Int>,
-                                floating: Set<Int>) -> String {
-        let lastWorkspace = max(active.max() ?? 1, occupied.max() ?? 1)
-        return (1...lastWorkspace).map { workspace in
-            if active.contains(workspace) {
-                return floating.contains(workspace)
-                    ? HyprGlyph.workspaceShownFloating : HyprGlyph.workspaceShown
+    /// The Numbers strip in words, for VoiceOver: "Workspaces 1, 4, showing 4".
+    /// Empty when no workspace is in use. Empty workspaces are left out.
+    static func workspaceNumbers(active: Set<Int>, occupied: Set<Int>) -> String {
+        let inUse = active.union(occupied).filter { Constants.workspaceRange.contains($0) }.sorted()
+        guard !inUse.isEmpty else { return "" }
+        let shown = inUse.filter { active.contains($0) }.map(String.init)
+        let noun = inUse.count == 1 ? "Workspace" : "Workspaces"
+        let list = "\(noun) \(inUse.map(String.init).joined(separator: ", "))"
+        guard !shown.isEmpty else { return list }
+        return "\(list), showing \(shown.joined(separator: " and "))"
+    }
+
+    /// The Numbers image's VoiceOver label: the strip, then the scratchpad.
+    static func numbersAccessibilityLabel(numbersText: String, scratchpadHasWindows: Bool,
+                                          scratchpadVisible: Bool = false) -> String {
+        guard scratchpadHasWindows else { return numbersText }
+        let stash = "Windows in the scratchpad" + (scratchpadVisible ? ", shown" : "")
+        return numbersText.isEmpty ? stash : "\(numbersText). \(stash)"
+    }
+
+    /// The Numbers strip as entries in order: the workspace, and whether
+    /// it is shown now. Empty workspaces are left out.
+    static func workspaceNumberEntries(active: Set<Int>, occupied: Set<Int>) -> [MenuBarNumberEntry] {
+        active.union(occupied).filter { Constants.workspaceRange.contains($0) }.sorted().map {
+            MenuBarNumberEntry(id: $0, isActive: active.contains($0))
+        }
+    }
+
+    // the app's own mono face (`Font.hyprMonoSm` and the menu's badges)
+    static let numbersFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .medium)
+    static let numbersBadgeHeight: CGFloat = 15
+    static let numbersGap: CGFloat = 4
+    static let numbersBadgeRadius: CGFloat = 3.5
+    // a shown badge is this much wider than its number; a plain number 2
+    static let numbersBadgePadding: CGFloat = 8
+    static let numbersPlainPadding: CGFloat = 2
+
+    // the scratchpad mark is an S in a badge the same size and corner as
+    // the shown workspace's. the outline is about as thick as the digits'
+    // strokes. the wider gap after it keeps "S 2 4" from reading as one row
+    static let scratchpadMarkLineWidth: CGFloat = 1.3
+    static let numbersStripGap: CGFloat = 8
+    // the fullscreen icon that stands in for the numbers, at a menu bar symbol's size
+    static let fullscreenSymbolConfig = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+
+    /// The Numbers strip drawn as one template image in SF Mono: a menu bar
+    /// label draws text in the menu bar's own font and ignores a set one.
+    /// A shown workspace is a filled rounded badge with its number cut out,
+    /// like the shown workspace in the menu's grid. A label also keeps only
+    /// one image, so the scratchpad mark comes first in it, and the
+    /// fullscreen icon takes the numbers' place while a window fills a shown
+    /// display. nil when there is nothing to draw.
+    static func numbersImage(_ entries: [MenuBarNumberEntry],
+                             scratchpadHasWindows: Bool = false,
+                             scratchpadVisible: Bool = false,
+                             fullscreen: Bool = false) -> NSImage? {
+        let arrow = fullscreen
+            ? NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right",
+                      accessibilityDescription: nil)?.withSymbolConfiguration(fullscreenSymbolConfig)
+            : nil
+        let entries = arrow == nil ? entries : []
+        let hasMark = scratchpadHasWindows
+        guard !entries.isEmpty || arrow != nil || hasMark else { return nil }
+        let strings = entries.map { numbersText("\($0.id)") }
+        let widths = zip(entries, strings).map { entry, text in
+            ceil(text.size().width) + (entry.isActive ? numbersBadgePadding : numbersPlainPadding)
+        }
+        let mark = numbersText("S")
+        let markWidth = hasMark ? badgeWidth(mark) : 0
+        let stripWidth = arrow.map { ceil($0.size.width) }
+            ?? widths.reduce(0, +) + numbersGap * CGFloat(max(entries.count - 1, 0))
+        let gap = markWidth > 0 && stripWidth > 0 ? numbersStripGap : 0
+        let height = max(numbersBadgeHeight, ceil(arrow?.size.height ?? 0))
+        let width = markWidth + gap + stripWidth
+        let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            var x: CGFloat = 0
+            if hasMark {
+                let slot = NSRect(x: 0, y: (height - numbersBadgeHeight) / 2,
+                                  width: markWidth, height: numbersBadgeHeight)
+                drawBadge(mark, in: slot, style: scratchpadVisible ? .filled : .outlined, context: context)
+                x = markWidth + gap
             }
-            if occupied.contains(workspace) {
-                return floating.contains(workspace)
-                    ? HyprGlyph.workspaceWaitingFloating : HyprGlyph.workspaceWaiting
+            if let arrow {
+                arrow.draw(in: NSRect(x: x, y: (height - arrow.size.height) / 2,
+                                      width: arrow.size.width, height: arrow.size.height))
             }
-            return HyprGlyph.workspaceEmpty
-        }.joined(separator: " ")
+            for (index, entry) in entries.enumerated() {
+                let slot = NSRect(x: x, y: (height - numbersBadgeHeight) / 2,
+                                  width: widths[index], height: numbersBadgeHeight)
+                drawBadge(strings[index], in: slot, style: entry.isActive ? .filled : .plain, context: context)
+                x += widths[index] + numbersGap
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    /// The scratchpad mark alone, for the menu's Workspaces panel.
+    static func scratchpadMarkImage(visible: Bool) -> NSImage {
+        let mark = numbersText("S")
+        let size = NSSize(width: badgeWidth(mark), height: numbersBadgeHeight)
+        let image = NSImage(size: size, flipped: false) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            drawBadge(mark, in: rect, style: visible ? .filled : .outlined, context: context)
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    private static func numbersText(_ string: String) -> NSAttributedString {
+        NSAttributedString(string: string, attributes: [.font: numbersFont, .foregroundColor: NSColor.black])
+    }
+
+    // a shown workspace's badge width, which the scratchpad mark shares
+    static func badgeWidth(_ text: NSAttributedString) -> CGFloat {
+        ceil(text.size().width) + numbersBadgePadding
+    }
+
+    private enum BadgeStyle { case plain, outlined, filled }
+
+    // one slot of the strip. plain is the bare number; filled is the shown
+    // workspace, its text cut out; outlined is the same badge as a ring.
+    // every style centers the text the same way, so baselines line up
+    private static func drawBadge(_ text: NSAttributedString, in slot: NSRect,
+                                  style: BadgeStyle, context: CGContext) {
+        let size = text.size()
+        let origin = NSPoint(x: slot.midX - size.width / 2, y: slot.midY - size.height / 2)
+        NSColor.black.set()
+        switch style {
+        case .plain:
+            text.draw(at: origin)
+        case .filled:
+            NSBezierPath(roundedRect: slot, xRadius: numbersBadgeRadius, yRadius: numbersBadgeRadius).fill()
+            context.saveGState()
+            context.setBlendMode(.destinationOut)
+            text.draw(at: origin)
+            context.restoreGState()
+        case .outlined:
+            // inset by half the line so the outer edge matches the filled badge
+            let inset = scratchpadMarkLineWidth / 2
+            let radius = numbersBadgeRadius - inset
+            let ring = NSBezierPath(roundedRect: slot.insetBy(dx: inset, dy: inset),
+                                    xRadius: radius, yRadius: radius)
+            ring.lineWidth = scratchpadMarkLineWidth
+            ring.stroke()
+            text.draw(at: origin)
+        }
     }
 
     static func monitorSummary(_ monitors: [MenuBarMonitorSnapshot], names: [String: String]) -> String {
@@ -442,9 +547,9 @@ enum MenuBarPresentation {
 
     static func showsWorkspaceState(enabled: Bool, indicatorEnabled: Bool,
                                     hasData: Bool, monitors: [MenuBarMonitorSnapshot],
-                                    scratchpadCount: Int) -> Bool {
+                                    scratchpadHasWindows: Bool) -> Bool {
         enabled && indicatorEnabled && hasData
-            && (!monitors.isEmpty || scratchpadCount > 0)
+            && (!monitors.isEmpty || scratchpadHasWindows)
     }
 
     /// The menu's update row: a plain check, or the pending update.
@@ -497,10 +602,6 @@ enum MenuBarPresentation {
         }
     }
 
-    static func showsIndicator(hasData: Bool, labelText: String, scratchpadCount: Int) -> Bool {
-        hasData && (!labelText.isEmpty || scratchpadCount > 0)
-    }
-
     /// The symbol glyph for a one-character name: a Latin (ASCII) letter or
     /// a digit, lowercased as symbol names are (`w.square` draws a capital W).
     /// nil for any other name: SF Symbols has letter badges only for a–z.
@@ -518,14 +619,13 @@ enum MenuBarPresentation {
         guard let glyph = name.isEmpty ? String(workspace.id) : badgeGlyph(name) else {
             return .name(name, fullscreen: workspace.isMaximized)
         }
-        // square, circle with floaters, filled when maximized
-        let shape = workspace.hasFloatingWindows ? "circle" : "square"
-        return .symbol("\(glyph).\(shape)\(workspace.isMaximized ? ".fill" : "")")
+        // filled when maximized
+        return .symbol("\(glyph).square\(workspace.isMaximized ? ".fill" : "")")
     }
 
     // 17 pt medium is about the size of the icons next to it
     static let compactPointSize: CGFloat = 17
-    // square is 20x18 and circle 20x20 at that size, so draw both into one box
+    // the square is 20x18 at that size; the box keeps the item's width and height
     static let compactCanvasSize = NSSize(width: 20, height: 20)
 
     // swiftui sizing is ignored in a menu bar label, so size the image itself
@@ -544,8 +644,8 @@ enum MenuBarPresentation {
     }
 }
 
-/// The fullscreen icon, then the text, for the Full glyphs and a Compact
-/// name; the HStack around it spaces them.
+/// The fullscreen icon, then the text, for a Compact name; the HStack
+/// around it spaces them.
 struct MenuBarLabelText: View {
     let fullscreen: Bool
     let text: String
@@ -598,23 +698,19 @@ struct WorkspaceIndicatorLabel: View {
                 }
             }
             .help(MenuBarPresentation.monitorSummary(state.monitors, names: config.workspaceNames))
-        } else if style != .compact, MenuBarPresentation.showsIndicator(
-            hasData: state.hasData,
-            labelText: state.labelText,
-            scratchpadCount: state.scratchpadCount) {
-            HStack(spacing: 5) {
-                // the icon stands in for the glyphs
-                MenuBarLabelText(fullscreen: state.isFullscreen,
-                                 text: state.isFullscreen ? "" : state.labelText)
-                if state.scratchpadCount > 0 {
-                    Image(systemName: state.scratchpadVisible ? "tray.fill" : "tray")
-                    if state.scratchpadCount > 1 {
-                        Text("\(state.scratchpadCount)")
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                }
-            }
-            .help(MenuBarPresentation.monitorSummary(state.monitors, names: config.workspaceNames))
+        } else if style != .compact, state.hasData,
+                  // a label keeps one image, so the scratchpad mark is drawn into the numbers
+                  let image = MenuBarPresentation.numbersImage(
+                    state.numberEntries,
+                    scratchpadHasWindows: state.scratchpadHasWindows,
+                    scratchpadVisible: state.scratchpadVisible,
+                    fullscreen: state.isFullscreen) {
+            Image(nsImage: image)
+                .accessibilityLabel(MenuBarPresentation.numbersAccessibilityLabel(
+                    numbersText: state.isFullscreen ? "Full screen" : state.numbersText,
+                    scratchpadHasWindows: state.scratchpadHasWindows,
+                    scratchpadVisible: state.scratchpadVisible))
+                .help(MenuBarPresentation.monitorSummary(state.monitors, names: config.workspaceNames))
         } else {
             Image(systemName: "rectangle.split.2x2")
         }

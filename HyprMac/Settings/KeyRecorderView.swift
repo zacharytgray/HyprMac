@@ -143,3 +143,36 @@ struct ModifierToggle: View {
         .animation(HyprMotion.snap, value: isOn)
     }
 }
+
+// MARK: - conflict caption
+
+/// Under a recorder: what already holds the recorded chord, and a muted line
+/// when macOS shortcuts couldn't be read.
+struct KeyConflictCaption: View {
+    let conflict: KeyConflict?
+    let systemUnreadable: Bool
+
+    var body: some View {
+        if let conflict {
+            Text(conflict.message)
+                .font(.caption2)
+                .foregroundStyle(.red)
+        }
+        if systemUnreadable {
+            Text("Couldn't read macOS shortcuts. Check System Settings → Keyboard → Keyboard Shortcuts.")
+                .font(.caption2)
+                .foregroundStyle(Color.hyprTextTertiary)
+        }
+    }
+}
+
+extension View {
+    /// reads macOS shortcuts when the sheet opens and again whenever HyprMac
+    /// becomes active, so a change in System Settings shows up
+    func readingSystemShortcuts(into system: Binding<[SystemShortcut]?>) -> some View {
+        onAppear { system.wrappedValue = SystemShortcuts.read() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                system.wrappedValue = SystemShortcuts.read()
+            }
+    }
+}

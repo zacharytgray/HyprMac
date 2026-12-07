@@ -15,6 +15,7 @@ final class FocusResolver {
     private let tiledFocusRouter: TiledFocusRouter
 
     var updateFocusBorder: (HyprWindow) -> Void = { _ in }
+    var frontmostPID: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
 
     init(displayManager: DisplayManager,
          workspaceManager: WorkspaceManager,
@@ -49,16 +50,17 @@ final class FocusResolver {
     /// → AX's reported focused window → `nil`. Each candidate must be
     /// selectable in the cursor's current workspace.
     func currentFocusedWindow() -> HyprWindow? {
-        let screen = displayManager.screenUnderCursor()
+        guard let screen = displayManager.screenUnderCursor() else { return nil }
         let workspace = workspaceManager.workspaceForScreen(screen)
         let wsWindows = workspaceManager.windowIDs(onWorkspace: workspace)
         let bid = focusBorder.trackedWindowID ?? 0
         let lid = focusController.lastFocusedID
+        let held = heldUserActivation()
 
         let resolved = FocusResolution.resolve(
             borderID: focusBorder.trackedWindowID,
             lastFocusedID: lid,
-            isSelectable: { isSelectableInCurrentContext($0, workspaceWindows: wsWindows) },
+            isSelectable: { isSelectableInCurrentContext($0, workspaceWindows: wsWindows, held: held) },
             cachedWindow: { stateCache.cachedWindows[$0] },
             axFocused: { accessibility.getFocusedWindow() },
             // nothing focused inside the layer: act on its most recent member
@@ -88,13 +90,32 @@ final class FocusResolver {
     }
 
     /// See `FocusResolution.isSelectable`.
-    private func isSelectableInCurrentContext(_ windowID: CGWindowID, workspaceWindows: Set<CGWindowID>) -> Bool {
+    private func isSelectableInCurrentContext(_ windowID: CGWindowID, workspaceWindows: Set<CGWindowID>,
+                                              held: CGWindowID? = nil) -> Bool {
         FocusResolution.isSelectable(windowID,
                                      scratchpadVisible: scratchpad.isVisible,
                                      isSummoned: { scratchpad.isSummoned($0) },
                                      workspaceWindows: workspaceWindows,
                                      floatingWindowIDs: stateCache.floatingWindowIDs,
-                                     isWindowVisible: { workspaceManager.isWindowVisible($0) })
+                                     isWindowVisible: { workspaceManager.isWindowVisible($0) },
+                                     heldActivationID: held)
+    }
+
+    /// See `FocusResolution.heldUserActivation`.
+    private func heldUserActivation() -> CGWindowID? {
+        FocusResolution.heldUserActivation(
+            activatedID: focusController.userActivatedID,
+            rememberedID: focusBorder.trackedWindowID ?? focusController.lastFocusedID,
+            ownerPID: { stateCache.cachedWindows[$0]?.ownerPID },
+            frontmostPID: frontmostPID(),
+            isOnScreen: isOnVisibleWorkspace)
+    }
+
+    /// assigned to a workspace on screen, and not hidden or minimized
+    private func isOnVisibleWorkspace(_ id: CGWindowID) -> Bool {
+        guard !stateCache.hiddenWindowIDs.contains(id),
+              let ws = workspaceManager.workspaceFor(id) else { return false }
+        return workspaceManager.isWorkspaceVisible(ws)
     }
 
     func visibleFloatingWindows() -> [HyprWindow] {
@@ -109,6 +130,8 @@ final class FocusResolver {
     /// The visible focus border is the primary source of truth for intent,
     /// as long as the bordered window belongs to the cursor's workspace.
     /// A front app that changed wins first: its focused window is adopted.
+    /// A window the user brought forward (Cmd-Tab, Dock) counts on any
+    /// visible screen, not just the cursor's (`heldUserActivation`).
     /// When that fails, fallbacks are tried in priority order: the last
     /// recorded focus, floating window under the cursor (drawn on top),
     /// tiled window under the cursor, AX's reported focused window, and
@@ -133,30 +156,36 @@ final class FocusResolver {
             return
         }
 
-        let screen = displayManager.screenUnderCursor()
+        guard let screen = displayManager.screenUnderCursor() else { return }
         let workspace = workspaceManager.workspaceForScreen(screen)
         let wsWindows = workspaceManager.windowIDs(onWorkspace: workspace)
+        // a window the user brought forward (Cmd-Tab, a Dock click) counts on
+        // any screen. scoped to the cursor's workspace alone, a press with the
+        // cursor on the other monitor focused the tile under it instead
+        let held = heldUserActivation()
 
         // the user switched apps behind our back: Cmd-Tab, a Dock click, an
         // app that opened its own window. the app in front wins over what
-        // we remember, when its focused window is a valid target here.
-        // within one app AX focus is not trusted (multi-window apps lag
-        // and diverge), so only a change of app counts. a bare Hypr press
-        // used to activate the remembered window and yank focus back
-        if let front = NSWorkspace.shared.frontmostApplication,
+        // we remember, when its focused window is a valid target here or on
+        // a visible workspace of another screen. within one app AX focus is
+        // not trusted (multi-window apps lag and diverge), so only a change
+        // of app counts. a bare Hypr press used to activate the remembered
+        // window and yank focus back
+        if let frontPID = frontmostPID(),
            let remembered = stateCache.cachedWindows[focusBorder.trackedWindowID ?? focusController.lastFocusedID],
-           front.processIdentifier != remembered.ownerPID,
+           frontPID != remembered.ownerPID,
            let focused = accessibility.getFocusedWindow(),
-           focused.ownerPID == front.processIdentifier,
-           isSelectableInCurrentContext(focused.windowID, workspaceWindows: wsWindows) {
+           focused.ownerPID == frontPID,
+           isSelectableInCurrentContext(focused.windowID, workspaceWindows: wsWindows)
+               || isOnVisibleWorkspace(focused.windowID) {
             hyprLog(.notice, .focus, "ensureFocus: front app changed to \(focused.windowID) — adopting it")
-            focusController.recordFocus(focused.windowID, reason: "ensureFocus-frontApp")
+            focusController.recordUserActivation(focused.windowID, reason: "ensureFocus-frontApp")
             updateFocusBorder(focused)
             return
         }
 
         if let tid = focusBorder.trackedWindowID,
-           isSelectableInCurrentContext(tid, workspaceWindows: wsWindows),
+           isSelectableInCurrentContext(tid, workspaceWindows: wsWindows, held: held),
            let w = stateCache.cachedWindows[tid] {
             focusController.recordFocus(tid, reason: "ensureFocus-trackedID")
             tiledFocusRouter.focus(w, reason: "ensureFocus", fallback: .activate)
@@ -165,7 +194,7 @@ final class FocusResolver {
         }
 
         if focusController.lastFocusedID != 0,
-           isSelectableInCurrentContext(focusController.lastFocusedID, workspaceWindows: wsWindows),
+           isSelectableInCurrentContext(focusController.lastFocusedID, workspaceWindows: wsWindows, held: held),
            let w = stateCache.cachedWindows[focusController.lastFocusedID] {
             tiledFocusRouter.focus(w, reason: "ensureFocus", fallback: .activate)
             updateFocusBorder(w)
@@ -173,7 +202,7 @@ final class FocusResolver {
         }
 
         // convert mouse to CG coords
-        let cgPoint = displayManager.flippedY(NSEvent.mouseLocation)
+        let cgPoint = displayManager.flippedY(displayManager.mouseLocation())
 
         // floating windows are visually above tiled windows
         for wid in stateCache.floatingWindowIDs where wsWindows.contains(wid) {

@@ -7,7 +7,8 @@ import Cocoa
 
 /// Camera/screenshot-style corner brackets pointing at the focused
 /// window's corners. Single borderless `NSPanel` at `.floating` tier
-/// hosting four `CAShapeLayer`s — one per corner.
+/// hosting four `CAShapeLayer`s — one per corner. On a window above that
+/// tier, like a modal dialog, the panel goes just above it (`ChromeLevel`).
 ///
 /// Lifecycle:
 /// ```
@@ -43,6 +44,14 @@ class FocusBrackets {
     /// Primary screen height for CG → NS coordinate flip. Set from
     /// `WindowManager` alongside `FocusBorder.primaryScreenHeight`.
     var primaryScreenHeight: CGFloat = 0
+
+    /// Live CG layers by window id. The panel takes its level from the
+    /// marked window (`ChromeLevel`), so the marks draw on a modal dialog
+    /// and not under it. Tests inject it.
+    var windowLayers: ([CGWindowID]) -> [CGWindowID: Int] = WindowStacking.layers(of:)
+
+    /// The panel's level, nil before the first show. For tests.
+    var currentPanelLevel: NSWindow.Level? { panel?.level }
 
     private enum Tuning {
         // inset from window edge — brackets sit *inside* the window
@@ -82,6 +91,8 @@ class FocusBrackets {
             p = makePanel(frame: panelRect(for: rect))
             panel = p
         }
+        let level = ChromeLevel.forWindow(layer: windowLayers([windowID])[windowID])
+        if p.level != level { p.level = level }
 
         let isFirstAppear = !isVisible
         let isWindowSwitch = trackedWindowID != nil && trackedWindowID != windowID
@@ -235,7 +246,7 @@ class FocusBrackets {
         for i in 0..<4 {
             outlineLayers[i].frame = bounds
             outlineLayers[i].path = paths[i]
-            outlineLayers[i].lineWidth = markThickness + 2
+            outlineLayers[i].lineWidth = CornerMarkGeometry.outlineWidth(markThickness)
             cornerLayers[i].frame = bounds
             cornerLayers[i].path = paths[i]
             cornerLayers[i].lineWidth = markThickness
@@ -251,7 +262,7 @@ class FocusBrackets {
             let outline = CAShapeLayer()
             outline.fillColor = nil
             outline.strokeColor = outlineColor
-            outline.lineWidth = markThickness + 2
+            outline.lineWidth = CornerMarkGeometry.outlineWidth(markThickness)
             outline.lineCap = .round
             outline.lineJoin = .round
             hostLayer.addSublayer(outline)
@@ -329,6 +340,22 @@ class FocusBrackets {
         return true
     }
 
+    /// Move the marks to `new` and play the entrance there, for a window
+    /// sent to another screen, where `glide` can't follow.
+    @discardableResult
+    func arrive(at new: CGRect) -> Bool {
+        mainThreadOnly()
+        guard panel != nil, isVisible, cornerLayers.count == 4 else { return false }
+        updatePosition(new)
+        // the press's own show() for this frame keeps the entrance running
+        glideTarget = new
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in self?.finishGlide(at: new) }
+        animateScaleIn()
+        CATransaction.commit()
+        return true
+    }
+
     private func isGliding(to rect: CGRect, windowID: CGWindowID?) -> Bool {
         guard let glideTarget, isVisible, windowID == trackedWindowID else { return false }
         return TeleportPlanner.travel(glideTarget, rect) < TeleportPlanner.minimumTravel
@@ -399,7 +426,7 @@ class FocusBrackets {
                                   styleMask: [.borderless, .nonactivatingPanel],
                                   backing: .buffered, defer: false)
         p.isFloatingPanel = true
-        p.level = .floating
+        p.level = ChromeLevel.normal
         p.backgroundColor = .clear
         p.isOpaque = false
         p.hasShadow = false
@@ -437,6 +464,21 @@ class FocusBrackets {
 enum CornerMarkGeometry {
     /// how far the marks sit inside the window edge
     static let focusMarkInset: CGFloat = 14
+
+    /// The contrast outline behind each mark: the mark's stroke plus a
+    /// point on each side.
+    static func outlineWidth(_ thickness: CGFloat) -> CGFloat { thickness + 2 }
+
+    /// The smallest window side the default focus marks fit on. Along each
+    /// axis two corner marks each reach the inset, the arc radius and a leg
+    /// in from the edge, and a gap of one outline stroke keeps their round
+    /// caps apart: 2 × (14 + 20 + 15) + (4.5 + 2) = 104.5 pt. The scale-in
+    /// starts the marks outward, so it needs no more room. Below this the
+    /// marks meet or cross. A pop-up smaller on either side is left alone
+    /// (`WindowAdmissionFilter.minimumPopUpSide`).
+    static let smallestMarkedSide: CGFloat =
+        2 * (focusMarkInset + UserConfigDefaults.focusBracketRadius + UserConfigDefaults.focusBracketLength)
+        + outlineWidth(UserConfigDefaults.focusBracketThickness)
 
     /// One path per corner, ordered [topLeft, topRight, bottomLeft,
     /// bottomRight], in NS (y up) coordinates of `frame`. Each is a

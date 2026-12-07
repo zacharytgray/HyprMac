@@ -48,6 +48,26 @@ Fixes for stable go on `main` as a patch release, then get merged into `next`
 the same day. Version bumps for betas stay on `next`: the Nix check compares
 `main`'s cask with `main`'s `project.yml`.
 
+## Experimental switches
+
+A change to existing behavior (focus, placement, tiling) ships behind a
+switch in Settings → Advanced → Experimental. Add an `ExperimentalFeature` to
+`ExperimentalFeature.all` in `HyprMac/App/ExperimentalFeature.swift` with an
+id, title, one-sentence summary, icon and `introducedIn` (`"0.30"`), and gate
+the change on `ExperimentalSettings.shared.isOn(_:)`. The card and its search
+entries appear once the list has one. The list is empty in 0.30.0: its beta
+switches (`floatFilePanels`, `returnToLeftWindow`, `swapAcrossMonitors`)
+became always on.
+
+The default follows the build: on in any beta, off in the first stable of
+`introducedIn` (0.30.x), and on from the next minor version (0.31.0-beta.1
+and 0.31.0). A switch is stored in UserDefaults
+(`HyprMacExperimental.<id>`) only once the user flips it, and that choice
+then beats the default. Never rename a shipped id. Keep two or three at a
+time; once a switch has been on for everyone for a cycle, drop it and keep
+the behavior. A dropped switch's stored key is left alone and never read;
+there is no cleanup step. Don't reuse its id.
+
 ## Before you release: What's New
 
 Update `WhatsNewFeatures.current` in `HyprMac/Welcome/WelcomeContent.swift`
@@ -58,6 +78,8 @@ tint (`.cyan` by default, `.magenta` for floating or scratchpad). Add
 that's off by default can get a button on its row with `action:` (a
 `WhatsNewAction`: title, done title, `isDone`, `perform`, and an optional
 detail under the row once it's done), since upgraders never see onboarding.
+A button can also open Settings at a place with
+`SettingsWindow.show(_:at:)` and a `SettingsAnchor`, like Set One Up.
 Update
 `WelcomeContentTests.testWhatsNewDescribesOnlyThe<version>Changes` to match,
 with the dots removed from the base version (`0201` for 0.20.1, `0300` for

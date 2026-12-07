@@ -122,7 +122,7 @@ struct MakeItYoursView: View {
             }
             divider
             choiceRow("Keep floating windows in front", tag: "Recommended",
-                      detail: "Floating windows stay in front of your tiles. Off, they can slip behind the window you're working in.") {
+                      detail: "Floating windows stay in front of your tiles. You don't have to grant this: without it, HyprMac falls back to its older floating windows, which work but aren't as smooth, and a floater can slip behind the window you're working in.") {
                 VStack(alignment: .leading, spacing: 7) {
                     segmented([("On", true), ("Off", false)], selection: keepFloatersInFront.wrappedValue) {
                         keepFloatersInFront.wrappedValue = $0
@@ -422,7 +422,7 @@ struct MiniDesktopPreview: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(TutorialStageColor.line))
     }
 
-    // HyprMac's item as the real menu bar draws it: the workspace glyphs,
+    // HyprMac's item as the real menu bar draws it: the workspace numbers,
     // or the compact numbered square
     private var menuBarStrip: some View {
         HStack(spacing: 6) {
@@ -436,8 +436,14 @@ struct MiniDesktopPreview: View {
                 } else if menuBar == .compact {
                     Image(systemName: "1.square").font(.system(size: 10, weight: .medium))
                 } else {
-                    Text(MenuBarPresentation.workspaceGlyphs(active: [1], occupied: [1, 2], floating: []))
-                        .font(.system(size: 9, weight: .medium))
+                    if let strip = MenuBarPresentation.numbersImage(
+                        MenuBarPresentation.workspaceNumberEntries(active: [1], occupied: [1, 2])) {
+                        Image(nsImage: strip)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 10)
+                    }
                 }
             }
             .foregroundStyle(TutorialStageColor.text)
