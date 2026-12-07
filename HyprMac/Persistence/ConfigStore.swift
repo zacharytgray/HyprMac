@@ -927,6 +927,7 @@ struct SavedConfig: Codable {
     // read-only file that is never saved: then every missing default is
     // added on load, as before
     var offeredDefaultKeys: [String]? = nil
+    var swipeBetweenWorkspaces: Bool? = nil
 }
 
 // MARK: - per-keybind decode tolerance
@@ -965,6 +966,7 @@ extension SavedConfig {
         case doubleTapHyprTogglesCapsLock
         case scratchpads
         case offeredDefaultKeys
+        case swipeBetweenWorkspaces
     }
 
     init(from decoder: Decoder) throws {
@@ -1043,6 +1045,7 @@ extension SavedConfig {
         self.doubleTapHyprTogglesCapsLock = Self.tolerant(c, .doubleTapHyprTogglesCapsLock)
         self.scratchpads = Self.tolerantScratchpads(c)
         self.offeredDefaultKeys = Self.tolerant(c, .offeredDefaultKeys)
+        self.swipeBetweenWorkspaces = Self.tolerant(c, .swipeBetweenWorkspaces)
     }
 
     // per element too. dropped: an id that is no custom scratchpad, and a

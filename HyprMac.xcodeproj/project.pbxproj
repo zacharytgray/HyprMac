@@ -210,6 +210,7 @@
 		63156863AFDB39FBF469DFFE /* WindowStateCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AA39AE261654BF110E66771 /* WindowStateCache.swift */; };
 		6337FB08E2919A45EBD8E0F5 /* TutorialStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AA15A4F2F4E52C239CCEFB7 /* TutorialStage.swift */; };
 		64B6C68A61E2447E016463DD /* WorkspacePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC4754A615E4871D79F5D066 /* WorkspacePicker.swift */; };
+		659540C88838940FD78513EA /* SwipeTrackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8B620130A4EEDC58CA1AC17 /* SwipeTrackerTests.swift */; };
 		65A736B233D4889347FCB202 /* DwindleLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = F356D39971D5A80B38494D15 /* DwindleLayout.swift */; };
 		65DC08FD7290B05718FCBB19 /* AXFrameWriteBatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = F128E4713D085AE80F3D5B0A /* AXFrameWriteBatch.swift */; };
 		67FE2BC9B545716FE66AE665 /* TutorialFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF261CA3C35CD24A5817A7DA /* TutorialFlow.swift */; };
@@ -306,6 +307,7 @@
 		97351C68BADE4C0E663C01BA /* CursorMonitorPlacementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0340E39E1A2FD9BE5C2790F4 /* CursorMonitorPlacementTests.swift */; };
 		97A2AA14FFE2DF2079B01DCF /* HyprKeyPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22AF83997566CCA9748A0868 /* HyprKeyPicker.swift */; };
 		98D72FEBD5773242B4F199B7 /* PollingSchedulerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18F440861EC1F33CEB326CB4 /* PollingSchedulerTests.swift */; };
+		99ABAA042640885FB0A427DB /* TrackpadSwipeTap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BBFB2BF8AE3421BF7EAD01F /* TrackpadSwipeTap.swift */; };
 		9A7B1CB7BE53FAD102B90AE5 /* DebugLogFileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92C350B5FCD0242E1993F822 /* DebugLogFileTests.swift */; };
 		9AD5ACC91E919779EAB74F5B /* HotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53410A7A5185F2585DFFFB0A /* HotkeyManager.swift */; };
 		9AF1690B8B30652EEA6EE662 /* ScratchpadIDTreeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B5FA0039A1AA96BEFF8FD8C /* ScratchpadIDTreeTests.swift */; };
@@ -520,6 +522,7 @@
 		F9B5B6843894B0557303F503 /* ConfigMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDAAA3743D0898468DBA8EBC /* ConfigMigration.swift */; };
 		F9DAC6038768E4C6FF5600CD /* LayoutMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 704DCC0F96A16AC32FD1A5C0 /* LayoutMatcher.swift */; };
 		FC42D68DA60F0858CC3396FA /* AppearanceSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E13F279EC80E5A7EA66A547 /* AppearanceSettingsView.swift */; };
+		FC45D15BAF7E148971AE52F9 /* TrackpadSwipeTap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BBFB2BF8AE3421BF7EAD01F /* TrackpadSwipeTap.swift */; };
 		FCA9E9DA92EFAC8F1409E694 /* AXErrorDeciderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CBA2886A86C80DA1463B0B3 /* AXErrorDeciderTests.swift */; };
 		FCAEB41890B6B555CBDC3082 /* PhysicalCapsLockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 508797A1BAD90161C6257D63 /* PhysicalCapsLockTests.swift */; };
 		FCBBBB0B82ACE2C6BDD79036 /* MouseSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41B90521323BC1649072DD16 /* MouseSettingsView.swift */; };
@@ -780,6 +783,7 @@
 		8B20DF87F29CD5B1164F1E80 /* Action.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Action.swift; sourceTree = "<group>"; };
 		8B218B64E7BBDC96399E8FAB /* GeneralSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneralSettingsView.swift; sourceTree = "<group>"; };
 		8B8B939AB298810BE8AB0E12 /* FocusGlide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusGlide.swift; sourceTree = "<group>"; };
+		8BBFB2BF8AE3421BF7EAD01F /* TrackpadSwipeTap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackpadSwipeTap.swift; sourceTree = "<group>"; };
 		8D568478EEC93DE00AEA47C7 /* HyprKeyPickerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HyprKeyPickerTests.swift; sourceTree = "<group>"; };
 		8DD3672ACF5C926763242B56 /* WindowDiscoveryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowDiscoveryService.swift; sourceTree = "<group>"; };
 		901F153AA3906FE161498E58 /* WindowStateCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowStateCacheTests.swift; sourceTree = "<group>"; };
@@ -890,6 +894,7 @@
 		E6798490199795350E25873F /* OverlayPreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayPreviewTests.swift; sourceTree = "<group>"; };
 		E7C20D0B0CD37E6DE7C8A1FE /* ScratchpadController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScratchpadController.swift; sourceTree = "<group>"; };
 		E87A74C0EE799AA06F213CCF /* BundleIDPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundleIDPicker.swift; sourceTree = "<group>"; };
+		E8B620130A4EEDC58CA1AC17 /* SwipeTrackerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwipeTrackerTests.swift; sourceTree = "<group>"; };
 		E8F0266F4B35C59914C66A1E /* FocusPollGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusPollGate.swift; sourceTree = "<group>"; };
 		E9EF96B688DCAEC0C6EB7A10 /* WindowRuleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowRuleTests.swift; sourceTree = "<group>"; };
 		E9FE47CFA2E62E9408A036AB /* FocusCycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusCycleTests.swift; sourceTree = "<group>"; };
@@ -1292,6 +1297,7 @@
 				306A7B2B7B3F09F08F953F35 /* SuppressionRegistryTests.swift */,
 				BF0824517FAD0F92A150BC5B /* SwapRepeatAndRetryTests.swift */,
 				C2617AF2BF64B944CA615D4A /* SwapStartLatencyTests.swift */,
+				E8B620130A4EEDC58CA1AC17 /* SwipeTrackerTests.swift */,
 				355FCEA79CD98B91944BFA23 /* SwitchCoalescerTests.swift */,
 				D57A5F7275F7811802A7364A /* TabSwitchTests.swift */,
 				F954A265A2A01102DFAA38E6 /* TeleportPlannerTests.swift */,
@@ -1457,6 +1463,7 @@
 				ED60042FE9D6F1A775F97858 /* TiledDragFeedbackReconciler.swift */,
 				18C35BE3ADE2DF9C15856DAC /* TiledDragHandler.swift */,
 				30AEC105EA3C66B4DE85EB14 /* TiledDragPreviewSession.swift */,
+				8BBFB2BF8AE3421BF7EAD01F /* TrackpadSwipeTap.swift */,
 			);
 			path = Input;
 			sourceTree = "<group>";
@@ -1773,6 +1780,7 @@
 				418CEE0D45A22A4854CBF801 /* TilingConfig.swift in Sources */,
 				321ED983E085852543CE66E5 /* TilingEngine.swift in Sources */,
 				F55FE608F36B5FFDC07D1A22 /* TilingSettingsView.swift in Sources */,
+				99ABAA042640885FB0A427DB /* TrackpadSwipeTap.swift in Sources */,
 				AC969280080FB403C37868DA /* TutorialFlow.swift in Sources */,
 				536BF5B7CAE90E2C62938D05 /* TutorialStage.swift in Sources */,
 				B466668EE0255B11761149BC /* UniversalControlHold.swift in Sources */,
@@ -1968,6 +1976,7 @@
 				3955A053C485588A5CF09D76 /* TilingConfig.swift in Sources */,
 				E0EC87378AAEFCEB313B283E /* TilingEngine.swift in Sources */,
 				3AAB922B85C5906E5A96D580 /* TilingSettingsView.swift in Sources */,
+				FC45D15BAF7E148971AE52F9 /* TrackpadSwipeTap.swift in Sources */,
 				67FE2BC9B545716FE66AE665 /* TutorialFlow.swift in Sources */,
 				6337FB08E2919A45EBD8E0F5 /* TutorialStage.swift in Sources */,
 				389DB7380E264B271D3F8C6F /* UniversalControlHold.swift in Sources */,
@@ -2119,6 +2128,7 @@
 				EDC0EDCDC01F4A5310E4A07E /* SuppressionRegistryTests.swift in Sources */,
 				B3FBB956ED802F9B1437010F /* SwapRepeatAndRetryTests.swift in Sources */,
 				91FD7FA0FEE44FE847D7D8C5 /* SwapStartLatencyTests.swift in Sources */,
+				659540C88838940FD78513EA /* SwipeTrackerTests.swift in Sources */,
 				063A3945FE871497B23AEB36 /* SwitchCoalescerTests.swift in Sources */,
 				10770A207C6F6F89C32650DD /* TabSwitchTests.swift in Sources */,
 				8AC03572304670759925C62A /* TeleportPlannerTests.swift in Sources */,

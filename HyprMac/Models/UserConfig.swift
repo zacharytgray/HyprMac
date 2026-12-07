@@ -47,6 +47,11 @@ class UserConfig: ObservableObject {
     @Published var keepCursorOnWorkspaceSwitch: Bool {
         didSet { persistRuntimeChange() }
     }
+    /// A three-finger horizontal swipe cycles workspaces (`TrackpadSwipeTap`).
+    /// Off by default: macOS uses the same swipe between full-screen apps.
+    @Published var swipeBetweenWorkspaces: Bool {
+        didSet { persistRuntimeChange() }
+    }
     /// A covered floater shows through a HyprMac stand-in panel above the
     /// tiles (`FloaterStandIn`). Off by default.
     @Published var keepFloatingWindowsInFront: Bool {
@@ -361,6 +366,7 @@ class UserConfig: ObservableObject {
             self.enabled = saved.enabled
             self.focusFollowsMouse = saved.focusFollowsMouse ?? UserConfigDefaults.focusFollowsMouse
             self.keepCursorOnWorkspaceSwitch = saved.keepCursorOnWorkspaceSwitch ?? UserConfigDefaults.keepCursorOnWorkspaceSwitch
+            self.swipeBetweenWorkspaces = saved.swipeBetweenWorkspaces ?? UserConfigDefaults.swipeBetweenWorkspaces
             self.keepFloatingWindowsInFront = saved.keepFloatingWindowsInFront ?? UserConfigDefaults.keepFloatingWindowsInFront
             self.doubleTapHyprTogglesCapsLock = saved.doubleTapHyprTogglesCapsLock ?? UserConfigDefaults.doubleTapHyprTogglesCapsLock
             self.animateFocusIndicator = saved.animateFocusIndicator ?? UserConfigDefaults.animateFocusIndicator
@@ -400,6 +406,7 @@ class UserConfig: ObservableObject {
             self.enabled = UserConfigDefaults.enabled
             self.focusFollowsMouse = UserConfigDefaults.focusFollowsMouse
             self.keepCursorOnWorkspaceSwitch = UserConfigDefaults.keepCursorOnWorkspaceSwitch
+            self.swipeBetweenWorkspaces = UserConfigDefaults.swipeBetweenWorkspaces
             self.keepFloatingWindowsInFront = UserConfigDefaults.keepFloatingWindowsInFront
             // no config.json: a new install, or an upgrader who never changed
             // a setting and so never had one. only the new install gets it on
@@ -625,7 +632,8 @@ class UserConfig: ObservableObject {
             // every default has been offered once a load is done. names a
             // newer build added aren't kept: an older build drops their binds,
             // and the newer one should offer them again
-            offeredDefaultKeys: Keybind.defaultKeyNames.sorted())
+            offeredDefaultKeys: Keybind.defaultKeyNames.sorted(),
+            swipeBetweenWorkspaces: swipeBetweenWorkspaces)
     }
 
     // one update: one save and one runtime signal, like resetAppearanceToDefaults.
@@ -640,6 +648,7 @@ class UserConfig: ObservableObject {
         enabled = UserConfigDefaults.enabled
         focusFollowsMouse = UserConfigDefaults.focusFollowsMouse
         keepCursorOnWorkspaceSwitch = UserConfigDefaults.keepCursorOnWorkspaceSwitch
+        swipeBetweenWorkspaces = UserConfigDefaults.swipeBetweenWorkspaces
         keepFloatingWindowsInFront = UserConfigDefaults.keepFloatingWindowsInFront
         // a reset matches a new install
         doubleTapHyprTogglesCapsLock = UserConfigDefaults.freshInstallDoubleTapHyprTogglesCapsLock
@@ -776,6 +785,7 @@ class UserConfig: ObservableObject {
             focusFollowsMouse = UserConfigDefaults.focusFollowsMouse
             mouseHoverPollHz = UserConfigDefaults.mouseHoverPollHz
             keepCursorOnWorkspaceSwitch = UserConfigDefaults.keepCursorOnWorkspaceSwitch
+            swipeBetweenWorkspaces = UserConfigDefaults.swipeBetweenWorkspaces
         }
         isReloading = false
         save()
@@ -846,6 +856,7 @@ class UserConfig: ObservableObject {
         enabled = saved.enabled
         focusFollowsMouse = saved.focusFollowsMouse ?? UserConfigDefaults.focusFollowsMouse
         keepCursorOnWorkspaceSwitch = saved.keepCursorOnWorkspaceSwitch ?? UserConfigDefaults.keepCursorOnWorkspaceSwitch
+        swipeBetweenWorkspaces = saved.swipeBetweenWorkspaces ?? UserConfigDefaults.swipeBetweenWorkspaces
         keepFloatingWindowsInFront = saved.keepFloatingWindowsInFront ?? UserConfigDefaults.keepFloatingWindowsInFront
         doubleTapHyprTogglesCapsLock = saved.doubleTapHyprTogglesCapsLock ?? UserConfigDefaults.doubleTapHyprTogglesCapsLock
         animateFocusIndicator = saved.animateFocusIndicator ?? UserConfigDefaults.animateFocusIndicator

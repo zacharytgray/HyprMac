@@ -1,5 +1,5 @@
 // "Mouse" section of Settings: focus follows mouse, hover speed, the cursor
-// on workspace switches, and the Hypr+drag gesture.
+// on workspace switches, the trackpad swipe and the Hypr+drag gesture.
 
 import SwiftUI
 
@@ -12,7 +12,7 @@ struct MouseSettingsView: View {
             pointerCard
             gesturesCard
             SectionResetFooter(title: "Reset Mouse to defaults",
-                               message: "Turns focus follows mouse on at Medium speed and lets switches move the cursor again.") {
+                               message: "Turns focus follows mouse on at Medium speed, lets switches move the cursor again and turns the trackpad swipe off.") {
                 config.resetToDefaults(.mouse)
             }
         }
@@ -59,6 +59,12 @@ struct MouseSettingsView: View {
 
     private var gesturesCard: some View {
         SettingsCard("Gestures") {
+            SettingsRow("Swipe between workspaces", icon: "hand.draw",
+                        subtitle: "Three fingers left or right on the trackpad. Set macOS's swipe between full-screen apps to four fingers or off (System Settings → Trackpad → More Gestures).") {
+                Toggle("", isOn: $config.swipeBetweenWorkspaces)
+                    .toggleStyle(HyprToggleStyle())
+                    .labelsHidden()
+            }
             SettingsRow("Swap tiles by dragging", icon: "hand.draw",
                         subtitle: "Hold Hypr and drag a tile by its title bar onto another, on any display.",
                         divider: false) {

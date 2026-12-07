@@ -73,8 +73,9 @@ key launches its apps when they are not running.
 
 ## Examples
 
-**Trackpad swipes (BetterTouchTool).** Add a three-finger swipe left and
-right, each with a "run terminal command" action:
+**Trackpad swipes (BetterTouchTool).** HyprMac has a built-in three-finger
+swipe (Settings → Mouse → Swipe between workspaces, `TrackpadSwipeTap`). For
+other finger counts or gestures, add a BetterTouchTool swipe left and right, each with a "run terminal command" action:
 
 ```sh
 open -g 'hyprmac://action/cycleWorkspace?delta=1'    # swipe left

@@ -37,6 +37,7 @@ class WindowManager {
     let focusGlide = FocusGlide()
     let floaterStandIn = FloaterStandIn()
     private let standInPressTap = StandInPressTap()
+    private let trackpadSwipeTap = TrackpadSwipeTap()
     private let screenshotPicker = ScreenshotPickerWatcher()
     let mouseTracker = MouseTrackingManager()
     let keybindOverlay = KeybindOverlayController()
@@ -1301,6 +1302,9 @@ class WindowManager {
         dumpStateSignalSource = dumpSignal
 
         startMouseTracking()
+        trackpadSwipeTap.isEnabled = { [weak self] in self?.config.swipeBetweenWorkspaces ?? false }
+        trackpadSwipeTap.onSwipe = { [weak self] delta in self?.performUserAction(.cycleWorkspace(delta)) }
+        trackpadSwipeTap.start()
         screenshotPicker.onChange = { [weak self] open in
             guard let self, self.isRunning else { return }
             if open {
@@ -1460,6 +1464,7 @@ class WindowManager {
         focusBorder.hideFloatingBorders()
         floaterStandIn.reset(reason: "stopped")
         standInPressTap.stop()
+        trackpadSwipeTap.stop()
         standInStack = nil
         dimmingOverlay.hideAll()
         hyprLog(.debug, .lifecycle, "stopped")
