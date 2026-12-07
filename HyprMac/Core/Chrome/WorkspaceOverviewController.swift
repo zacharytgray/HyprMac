@@ -152,6 +152,8 @@ final class WorkspaceOverviewModel: ObservableObject {
     @Published private(set) var snapshots: [WorkspaceSnapshot]
     @Published private(set) var scratchpad: [WorkspaceWindowSnapshot]
     @Published private(set) var customScratchpads: [ScratchpadOverviewGroup]
+    /// the trackpad swipe's pick, outlined; nil when no swipe drives it
+    @Published var selected: Int?
 
     init(snapshots: [WorkspaceSnapshot], scratchpad: [WorkspaceWindowSnapshot] = [],
          customScratchpads: [ScratchpadOverviewGroup] = []) {
@@ -181,11 +183,20 @@ final class WorkspaceOverviewController {
     /// Where the overview opens. Wired to the cursor's screen.
     var screenUnderCursor: () -> NSScreen? = { NSScreen.main }
 
+    /// A trackpad swipe driving the open overview. `ring` is the cards in
+    /// the order they show; `displayID` is the display it opened on.
+    private struct SwipeSession {
+        let ring: [Int]
+        let current: Int
+        let displayID: CGDirectDisplayID
+    }
+
     private var overviewPanel: NSPanel?
     private var overviewModel: WorkspaceOverviewModel?
     private var hudPanel: NSPanel?
     private var keyMonitor: Any?
     private var hudGeneration = WorkspaceHUDGeneration()
+    private var swipe: SwipeSession?
 
     func toggle(snapshots: [WorkspaceSnapshot], scratchpad: [WorkspaceWindowSnapshot] = [],
                 customScratchpads: [ScratchpadOverviewGroup] = []) {
@@ -205,7 +216,55 @@ final class WorkspaceOverviewController {
                              customScratchpads: fresh.customScratchpads)
     }
 
+    /// A trackpad swipe opens the overview on `screen` with `current`
+    /// selected. An overview already open (Hypr+O) gives way to this one.
+    /// False when it didn't open.
+    func beginSwipe(_ content: WorkspaceOverviewContent, on screen: NSScreen, current: Int) -> Bool {
+        if isOpen { close() }
+        showOverview(content, on: screen)
+        guard let overviewModel else { return false }
+        overviewModel.selected = current
+        swipe = SwipeSession(ring: content.workspaces.map(\.id), current: current,
+                             displayID: Self.displayID(screen))
+        return true
+    }
+
+    /// The selection, `steps` along the cards from the current workspace,
+    /// wrapping.
+    func moveSwipe(steps: Int) {
+        guard let swipe, let overviewModel else { return }
+        overviewModel.selected = SwipeRing.target(ring: swipe.ring, current: swipe.current, steps: steps)
+    }
+
+    /// The fingers lifted: closes the overview and returns the workspace to
+    /// open. nil when the pick is the current workspace, the swipe was
+    /// cancelled (Esc closes the overview), or its display went away.
+    func endSwipe(steps: Int) -> Int? {
+        guard let session = swipe else { return nil }
+        let target = SwipeRing.target(ring: session.ring, current: session.current, steps: steps)
+        let displayGone = !NSScreen.screens.contains {
+            Self.displayID($0) == session.displayID
+        }
+        close()
+        if displayGone {
+            hyprLog(.debug, .lifecycle, "swipe overview lift dropped: its display is gone")
+            return nil
+        }
+        return target == session.current ? nil : target
+    }
+
+    private static func displayID(_ screen: NSScreen) -> CGDirectDisplayID {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+    }
+
+    /// Closes the overview only when a swipe drives it.
+    func cancelSwipe() {
+        guard swipe != nil else { return }
+        close()
+    }
+
     func close() {
+        swipe = nil
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         guard let panel = overviewPanel else { return }
@@ -275,8 +334,8 @@ final class WorkspaceOverviewController {
         }
     }
 
-    private func showOverview(_ content: WorkspaceOverviewContent) {
-        guard let screen = screenUnderCursor() else { return }
+    private func showOverview(_ content: WorkspaceOverviewContent, on chosen: NSScreen? = nil) {
+        guard let screen = chosen ?? screenUnderCursor() else { return }
         let snapshots = content.workspaces
         let maxWidth = min(1400, screen.visibleFrame.width - 48)
         let maxHeight = screen.visibleFrame.height - 48
@@ -479,20 +538,28 @@ struct WorkspaceOverviewView: View {
                     search.frame(maxWidth: .infinity)
                 }
             }
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 12, alignment: .top), count: WorkspaceOverviewPresentation.columnCount), spacing: 12) {
-                    ForEach(WorkspaceOverviewPresentation.visibleWorkspaces(model.snapshots, query: query,
-                                                                                  names: config.workspaceNames)) { workspace in
-                        WorkspaceCard(workspace: workspace,
-                                      selectWorkspace: selectWorkspace,
-                                      selectWindow: selectWindow)
-                            .frame(maxWidth: .infinity)
-                            .background(GeometryReader { proxy in
-                                Color.clear.preference(
-                                    key: WorkspaceOverviewCardFramesKey.self,
-                                    value: [workspace.id: proxy.frame(in: .named("workspaceOverview"))])
-                            })
+            ScrollViewReader { scroller in
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 12, alignment: .top), count: WorkspaceOverviewPresentation.columnCount), spacing: 12) {
+                        ForEach(WorkspaceOverviewPresentation.visibleWorkspaces(model.snapshots, query: query,
+                                                                                      names: config.workspaceNames)) { workspace in
+                            WorkspaceCard(workspace: workspace,
+                                          isSelected: model.selected == workspace.id,
+                                          selectWorkspace: selectWorkspace,
+                                          selectWindow: selectWindow)
+                                .frame(maxWidth: .infinity)
+                                .id(workspace.id)
+                                .background(GeometryReader { proxy in
+                                    Color.clear.preference(
+                                        key: WorkspaceOverviewCardFramesKey.self,
+                                        value: [workspace.id: proxy.frame(in: .named("workspaceOverview"))])
+                                })
+                        }
                     }
+                }
+                // a tall grid on a short display: keep the swipe's pick in view
+                .onChange(of: model.selected) { selected in
+                    if let selected { scroller.scrollTo(selected) }
                 }
             }
             .disabled(!config.enabled)
@@ -511,7 +578,9 @@ struct WorkspaceOverviewView: View {
     private var title: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("WORKSPACE OVERVIEW").font(.system(size: 17, weight: .semibold, design: .monospaced))
-            Text(config.enabled ? "Keys 1–9, 0 to switch · Type to search · Esc to close" : "Tiling paused · Resume tiling to switch workspaces")
+            Text(!config.enabled ? "Tiling paused · Resume tiling to switch workspaces"
+                 : model.selected != nil ? "Lift your fingers to switch · Esc to cancel"
+                 : "Keys 1–9, 0 to switch · Type to search · Esc to close")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
         }
     }
@@ -578,6 +647,7 @@ private struct WorkspaceCard: View {
     @Environment(\.colorScheme) private var colorScheme
     private var palette: OverlayPalette { OverlayPalette(scheme: colorScheme) }
     let workspace: WorkspaceSnapshot
+    var isSelected = false
     let selectWorkspace: (Int) -> Void
     let selectWindow: (Int, CGWindowID) -> Void
 
@@ -639,6 +709,9 @@ private struct WorkspaceCard: View {
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12).fill(workspace.isActive ? palette.activeSurface : palette.surface))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.separator))
+        // the trackpad swipe's pick
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor, lineWidth: 3)
+                    .opacity(isSelected ? 1 : 0))
     }
 
 }

@@ -37,6 +37,7 @@ class WindowManager {
     let focusGlide = FocusGlide()
     let floaterStandIn = FloaterStandIn()
     private let standInPressTap = StandInPressTap()
+    private let trackpadSwipeTap = TrackpadSwipeTap()
     private let screenshotPicker = ScreenshotPickerWatcher()
     let mouseTracker = MouseTrackingManager()
     let keybindOverlay = KeybindOverlayController()
@@ -53,6 +54,7 @@ class WindowManager {
     }()
     private var statusConfigObservation: AnyCancellable?
     private var standInSwitchObservation: AnyCancellable?
+    private var swipeSwitchObservation: AnyCancellable?
     // the float and tile rules: watched so a change, from the menu, an
     // action or Settings, reaches the open windows at once
     private var floatingRuleSync: FloatingRuleSync?
@@ -62,6 +64,10 @@ class WindowManager {
     // a physical Caps Lock press that never became Hypr
     let hyprMisses = HyprMissResponder()
     private let failedTilePolicy = FailedTilePromptPolicy(defaults: .standard)
+    let swipeConflictNotice = SwipeConflictNoticeController()
+    private let swipeConflictPolicy = SwipeConflictNoticePolicy(defaults: .standard)
+    /// true while onboarding or the tutorial shows: no notices then
+    var holdsNotices: () -> Bool = { false }
 
     private(set) var workspaceManager: WorkspaceManager!
     private(set) var tilingEngine: TilingEngine!
@@ -976,6 +982,17 @@ class WindowManager {
                 self.floaterStandIn.currentMode()
                 if self.isRunning { self.refreshFloatingBorders() }
             }
+        // the swipe switch: the tap exists only while it is on
+        trackpadSwipeTap.onOpen = { [weak self] in self?.openSwipeOverview() ?? false }
+        trackpadSwipeTap.onFlick = { [weak self] steps in self?.flickSwipe(steps) }
+        trackpadSwipeTap.onSelect = { [weak self] steps in self?.workspaceOverview.moveSwipe(steps: steps) }
+        trackpadSwipeTap.onCommit = { [weak self] steps in self?.liftSwipe(steps) }
+        trackpadSwipeTap.onCancel = { [weak self] in self?.workspaceOverview.cancelSwipe() }
+        trackpadSwipeTap.swipeDirection = { [weak self] in self?.config.swipeDirection ?? UserConfigDefaults.swipeDirection }
+        swipeSwitchObservation = config.$swipeBetweenWorkspaces.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main).sink { [weak self] on in
+                self?.updateTrackpadSwipeTap(on: on)
+            }
         floatingController.markRulesApplied()
         // an edit here moves open windows; a reload (iCloud, Nix, a hand
         // edit) or a reset doesn't, as Never tile edits never did
@@ -1305,6 +1322,7 @@ class WindowManager {
         dumpStateSignalSource = dumpSignal
 
         startMouseTracking()
+        updateTrackpadSwipeTap()
         screenshotPicker.onChange = { [weak self] open in
             guard let self, self.isRunning else { return }
             if open {
@@ -1464,6 +1482,7 @@ class WindowManager {
         focusBorder.hideFloatingBorders()
         floaterStandIn.reset(reason: "stopped")
         standInPressTap.stop()
+        trackpadSwipeTap.stop()
         standInStack = nil
         dimmingOverlay.hideAll()
         hyprLog(.debug, .lifecycle, "stopped")
@@ -3675,6 +3694,68 @@ class WindowManager {
         updatePositionCache()
     }
 
+    /// Installs or removes the trackpad swipe tap. Only while running, so
+    /// pause and quit take it away with the rest of input.
+    private func updateTrackpadSwipeTap(on: Bool? = nil) {
+        if isRunning && (on ?? config.swipeBetweenWorkspaces) {
+            trackpadSwipeTap.start()
+        } else {
+            trackpadSwipeTap.stop()
+        }
+    }
+
+    /// A three-finger swipe got past its dead zone: the overview opens on
+    /// the display that has focus, not the cursor's, which a swipe doesn't
+    /// move. Its current workspace starts selected. False when it didn't
+    /// open, and the rest of the touch does nothing.
+    private func openSwipeOverview() -> Bool {
+        guard isRunning, config.enabled else { return false }
+        // a switch at the lift would be dropped anyway
+        guard !displayTransitionPending else {
+            hyprLog(.debug, .mouse, "trackpad swipe ignored: display transition")
+            return false
+        }
+        guard let screen = statusPresenter.focusedScreen() else { return false }
+        return workspaceOverview.beginSwipe(statusPresenter.workspaceOverviewSnapshots(), on: screen,
+                                            current: workspaceManager.workspaceForScreen(screen))
+    }
+
+    /// Launch, HyprMac becoming active, the stage closing: a macOS gesture
+    /// that clashes with the swipe gets its notice, once per kind.
+    func checkSwipeConflicts() {
+        guard !holdsNotices() else { return }
+        let settings = TrackpadGestureSettings.current()
+        guard let conflict = swipeConflictPolicy.conflictToShow(swipeOn: config.swipeBetweenWorkspaces,
+                                                                settings: settings) else { return }
+        swipeConflictPolicy.markShown(conflict)
+        hyprLog(.notice, .mouse, "swipe conflict notice: \(conflict.rawValue)")
+        swipeConflictNotice.show(settings)
+    }
+
+    /// A flick: the neighbor along the overview's cards opens straight
+    /// away, with no overview, through the same gates as the switch keybind.
+    private func flickSwipe(_ steps: Int) {
+        guard isRunning, config.enabled else { return }
+        guard !displayTransitionPending else {
+            hyprLog(.debug, .mouse, "trackpad flick ignored: display transition")
+            return
+        }
+        guard let screen = statusPresenter.focusedScreen() else { return }
+        let current = workspaceManager.workspaceForScreen(screen)
+        let target = SwipeRing.target(ring: statusPresenter.workspaceOverviewRing(), current: current, steps: steps)
+        guard target != current else { return }
+        // a Hypr+O overview gives way, as it does to a swipe's own
+        if workspaceOverview.isOpen { workspaceOverview.close() }
+        performUserAction(.switchWorkspace(target))
+    }
+
+    /// Every finger up: the selected workspace opens through the same gates
+    /// as the switch keybind (pause, scratchpad, display transition).
+    private func liftSwipe(_ steps: Int) {
+        guard let workspace = workspaceOverview.endSwipe(steps: steps) else { return }
+        performUserAction(.switchWorkspace(workspace))
+    }
+
     /// A keybind press or an action link. Pause and resume always work; the
     /// rest need tiling on, except the two read-only overlays.
     private func performUserAction(_ action: Action) {
@@ -4636,6 +4717,8 @@ class WindowManager {
         // park its visible members under a live scrim
         scratchpad.hide(reason: .displayChange)
         floaterStandIn.reset(reason: "displays changed")
+        // a swipe mid-flight would lift onto workspaces about to move
+        workspaceOverview.cancelSwipe()
         // hold discovery off through the settle window. a poll between the
         // topology change and the reconcile below reads windows at their
         // OS-shuffled positions and drift-reassigns them to whatever

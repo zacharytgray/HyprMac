@@ -91,15 +91,8 @@ final class WorkspaceStatusPresenter {
                             isOccupied: occupied.contains(workspace))
                     })
             }
-        let cursorID = displayManager.screenUnderCursor().map(workspaceManager.screenID(for:))
         let visible = monitors.map(\.currentWorkspace)
-        let focusedIndex = StatusSnapshot.focusedScreenIndex(
-            visibleWorkspaces: visible,
-            assigned: workspaceManager.regularWorkspaceWindowIDs(),
-            hidden: stateCache.hiddenWindowIDs,
-            focusedWindowID: focusController.lastFocusedID,
-            cursorScreenIndex: enabledScreens.firstIndex { workspaceManager.screenID(for: $0) == cursorID },
-            switchedTo: lastSwitchedWorkspace)
+        let focusedIndex = focusedScreenIndex(enabledScreens, visible: visible)
         let compactWorkspace = focusedIndex.map { visible[$0] }.map { workspace in
             MenuBarCompactWorkspace(
                 id: workspace,
@@ -123,8 +116,34 @@ final class WorkspaceStatusPresenter {
         }
     }
 
+    /// The enabled screen that has focus, by the compact badge's rule: the
+    /// one just switched on, else the focused window's, else the cursor's.
+    /// The trackpad swipe opens the overview here. nil only with no enabled screen.
+    func focusedScreen() -> NSScreen? {
+        let screens = workspaceManager.enabledScreensLeftToRight()
+        let visible = screens.map { workspaceManager.workspaceForScreen($0) }
+        return focusedScreenIndex(screens, visible: visible).map { screens[$0] }
+    }
+
+    private func focusedScreenIndex(_ screens: [NSScreen], visible: [Int]) -> Int? {
+        let cursorID = displayManager.screenUnderCursor().map(workspaceManager.screenID(for:))
+        return StatusSnapshot.focusedScreenIndex(
+            visibleWorkspaces: visible,
+            assigned: workspaceManager.regularWorkspaceWindowIDs(),
+            hidden: stateCache.hiddenWindowIDs,
+            focusedWindowID: focusController.lastFocusedID,
+            cursorScreenIndex: screens.firstIndex { workspaceManager.screenID(for: $0) == cursorID },
+            switchedTo: lastSwitchedWorkspace)
+    }
+
     /// Read-only. `windows` is a snapshot the caller already walked, so a
     /// refresh from a poll or a retile doesn't walk AX a second time.
+    /// The overview's cards in the order it shows them, without building
+    /// them: every workspace with a home display. A trackpad flick walks it.
+    func workspaceOverviewRing() -> [Int] {
+        Constants.workspaceRange.filter { workspaceManager.homeScreenForWorkspace($0) != nil }
+    }
+
     func workspaceOverviewSnapshots(windows: [HyprWindow]? = nil) -> WorkspaceOverviewContent {
         let active = Set(activeWorkspaces())
         let currentWindows = Dictionary((windows ?? accessibility.getAllWindows()).map { ($0.windowID, $0) },

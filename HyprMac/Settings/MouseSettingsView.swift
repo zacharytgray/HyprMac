@@ -1,10 +1,12 @@
 // "Mouse" section of Settings: focus follows mouse, hover speed, the cursor
-// on workspace switches, and the Hypr+drag gesture.
+// on workspace switches, the trackpad swipe and the Hypr+drag gesture.
 
 import SwiftUI
 
 struct MouseSettingsView: View {
     @ObservedObject var config = UserConfig.shared
+    // read on appear and whenever HyprMac comes back from System Settings
+    @State private var trackpad = TrackpadGestureSettings.current()
 
     var body: some View {
         VStack(spacing: HyprSpacing.lg) {
@@ -12,7 +14,7 @@ struct MouseSettingsView: View {
             pointerCard
             gesturesCard
             SectionResetFooter(title: "Reset Mouse to defaults",
-                               message: "Turns focus follows mouse on at Medium speed and lets switches move the cursor again.") {
+                               message: "Turns focus follows mouse on at Medium speed, lets switches move the cursor again and turns the trackpad swipe on, with its direction back to Inverted.") {
                 config.resetToDefaults(.mouse)
             }
         }
@@ -59,6 +61,44 @@ struct MouseSettingsView: View {
 
     private var gesturesCard: some View {
         SettingsCard("Gestures") {
+            SettingsRow("Swipe between workspaces", icon: "hand.draw",
+                        subtitle: "Three fingers sideways on the trackpad. A quick flick switches to the next workspace on the focused display. A slower swipe opens the overview there: keep sliding to pick another, and lift to switch. A three-finger swipe set up in another app, such as BetterTouchTool, also fires.") {
+                Toggle("", isOn: $config.swipeBetweenWorkspaces)
+                    .toggleStyle(HyprToggleStyle())
+                    .labelsHidden()
+            } detail: {
+                if config.swipeBetweenWorkspaces {
+                    HStack(spacing: 10) {
+                        SettingsSegmented(options: [(SwipeDirection.natural, "Natural"), (.inverted, "Inverted")],
+                                          selection: $config.swipeDirection)
+                            .fixedSize()
+                        Text(config.swipeDirection == .natural
+                             ? "The cards move with your fingers: swipe left for the next workspace."
+                             : "The selection moves with your fingers: swipe left for the one to its left.")
+                            .font(.hyprCaption)
+                            .foregroundStyle(Color.settingsTextMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.top, 4)
+                }
+                if config.swipeBetweenWorkspaces, let note = trackpad.note {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(note, systemImage: "exclamationmark.circle")
+                            .font(.hyprCaption)
+                            .foregroundStyle(Color.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(trackpad.settingsButtonTitle) {
+                            NSWorkspace.shared.open(trackpad.settingsURL)
+                        }
+                        .buttonStyle(.settings)
+                    }
+                    .padding(.top, 4)
+                }
+            }
+            .onAppear { trackpad = .current() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                trackpad = .current()
+            }
             SettingsRow("Swap tiles by dragging", icon: "hand.draw",
                         subtitle: "Hold Hypr and drag a tile by its title bar onto another, on any display.",
                         divider: false) {
