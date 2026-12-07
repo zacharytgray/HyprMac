@@ -138,6 +138,12 @@ final class WorkspaceStatusPresenter {
 
     /// Read-only. `windows` is a snapshot the caller already walked, so a
     /// refresh from a poll or a retile doesn't walk AX a second time.
+    /// The overview's cards in the order it shows them, without building
+    /// them: every workspace with a home display. A trackpad flick walks it.
+    func workspaceOverviewRing() -> [Int] {
+        Constants.workspaceRange.filter { workspaceManager.homeScreenForWorkspace($0) != nil }
+    }
+
     func workspaceOverviewSnapshots(windows: [HyprWindow]? = nil) -> WorkspaceOverviewContent {
         let active = Set(activeWorkspaces())
         let currentWindows = Dictionary((windows ?? accessibility.getAllWindows()).map { ($0.windowID, $0) },

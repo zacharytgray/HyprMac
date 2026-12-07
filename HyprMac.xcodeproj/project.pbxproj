@@ -215,6 +215,7 @@
 		67FE2BC9B545716FE66AE665 /* TutorialFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF261CA3C35CD24A5817A7DA /* TutorialFlow.swift */; };
 		696EB6B8B6A4A823B6DBBCD0 /* WindowDiscoveryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DD3672ACF5C926763242B56 /* WindowDiscoveryService.swift */; };
 		69FFE1CABD555DE5C011DCAB /* ScratchpadID.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5D24A58DE8D207CD5832BB2 /* ScratchpadID.swift */; };
+		6A27EB65675AAFD94833DD2C /* SwipeConflictNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C1E41B2B197921180F6F12 /* SwipeConflictNotice.swift */; };
 		6B4053B1DB0D80741D2016C1 /* TiledDragController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CE7C605576D58BB77A314D0 /* TiledDragController.swift */; };
 		6C050C8A1DC275BD0D9CD3F2 /* TilingEngineMembershipTransactionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C52D4D8F0D171A4757C5951A /* TilingEngineMembershipTransactionTests.swift */; };
 		6C3DB70ECC254AE235F2CCC5 /* ScratchpadController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7C20D0B0CD37E6DE7C8A1FE /* ScratchpadController.swift */; };
@@ -390,6 +391,7 @@
 		C21980CF8184D4EE2C3E5D83 /* ActionPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F91072F9102167BFF8BA3561 /* ActionPolicy.swift */; };
 		C28ADF707B4AD674AA78CDAC /* WorkspaceHomeResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28D074B67888F73309274FDC /* WorkspaceHomeResolver.swift */; };
 		C3578E330A81EEF4EB0D3527 /* ScratchpadIDTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1118402A21F861EE267C4C0 /* ScratchpadIDTests.swift */; };
+		C45CF321C26ABCB56F66A10B /* SwipeConflictNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C1E41B2B197921180F6F12 /* SwipeConflictNotice.swift */; };
 		C4C0FB5F11923E54D785E16B /* ConfigUpdateCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27E1D4391AFE7A5802FF00C4 /* ConfigUpdateCoordinatorTests.swift */; };
 		C510693B028EB28ACB409079 /* ScratchpadKeyPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05AA87AE0A32FB8CB217BB1 /* ScratchpadKeyPlan.swift */; };
 		C59F755D984292EB1E5B57CD /* MinSizeMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80DEDE87B2D877B2B57C6767 /* MinSizeMemory.swift */; };
@@ -925,6 +927,7 @@
 		F7502D2FDDF687937DE908DD /* TiledDragHandlerInsertionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiledDragHandlerInsertionTests.swift; sourceTree = "<group>"; };
 		F783363419470C0FFCA17D43 /* Notifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifications.swift; sourceTree = "<group>"; };
 		F7D9E5B48B44818B3F7D68A7 /* MenuBarPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPresentationTests.swift; sourceTree = "<group>"; };
+		F8C1E41B2B197921180F6F12 /* SwipeConflictNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwipeConflictNotice.swift; sourceTree = "<group>"; };
 		F91072F9102167BFF8BA3561 /* ActionPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionPolicy.swift; sourceTree = "<group>"; };
 		F9286A81BE70607B444CE576 /* ScreenRecordingAccessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenRecordingAccessTests.swift; sourceTree = "<group>"; };
 		F935E9904DFA66A62912D229 /* UniversalControlHold.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UniversalControlHold.swift; sourceTree = "<group>"; };
@@ -1357,6 +1360,7 @@
 				B966E5108DBE5904C67C5042 /* KeybindOverlayController.swift */,
 				183602E03A997ED9810FD91E /* ScreenshotPickerWatcher.swift */,
 				114A048224175AAB47DB95A7 /* SecureInputNotice.swift */,
+				F8C1E41B2B197921180F6F12 /* SwipeConflictNotice.swift */,
 				84CBD2B2BF9D3574771BFEA3 /* TiledDropPreviewPanel.swift */,
 				E63DDE5C9FB47A25D46EA669 /* WindowCornerRadius.swift */,
 				4F9E521E29996B4D2933B8D4 /* WindowRulesOverlay.swift */,
@@ -1767,6 +1771,7 @@
 				81B6D88FB529B805CC664324 /* StateDump.swift in Sources */,
 				C9E5DAE2D8BD6D6C0985D5E1 /* StatusExport.swift in Sources */,
 				83DB4D81A39D7AE50E5AA639 /* SuppressionRegistry.swift in Sources */,
+				C45CF321C26ABCB56F66A10B /* SwipeConflictNotice.swift in Sources */,
 				B7E297872FFCA848AB044636 /* SwipePicker.swift in Sources */,
 				4F02885D6EF2D5ED8B4A92F8 /* SwitchCoalescer.swift in Sources */,
 				DB742D01C22B4C56B9CA9623 /* SwitchHoldAdmission.swift in Sources */,
@@ -1964,6 +1969,7 @@
 				7A55BA1F7EFA4F7177CE7F1E /* StateDump.swift in Sources */,
 				4FC8C5B7AAFD12D0F4ADCFF0 /* StatusExport.swift in Sources */,
 				532AEB9F865B40C952760ECF /* SuppressionRegistry.swift in Sources */,
+				6A27EB65675AAFD94833DD2C /* SwipeConflictNotice.swift in Sources */,
 				BABA77A18903EA1258917812 /* SwipePicker.swift in Sources */,
 				D758B499FD8183F4AC73F042 /* SwitchCoalescer.swift in Sources */,
 				B29AEC8E0D2A8DC14BD9DD83 /* SwitchHoldAdmission.swift in Sources */,

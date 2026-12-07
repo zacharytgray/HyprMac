@@ -928,7 +928,7 @@ struct SavedConfig: Codable {
     // added on load, as before
     var offeredDefaultKeys: [String]? = nil
     var swipeBetweenWorkspaces: Bool? = nil
-    // nil before the swipe picked in the overview: Natural
+    // nil before the swipe picked in the overview: Inverted
     var swipeDirection: SwipeDirection? = nil
 }
 

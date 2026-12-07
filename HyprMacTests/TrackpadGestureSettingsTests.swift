@@ -60,3 +60,61 @@ final class TrackpadGestureSettingsTests: XCTestCase {
         XCTAssertEqual(settings.threeFingerHorizontal, .off)
     }
 }
+
+// the one-time notice: once per kind, remembered, only while the swipe is on
+final class SwipeConflictNoticePolicyTests: XCTestCase {
+    private var suite = ""
+    private var defaults: UserDefaults!
+
+    override func setUp() {
+        super.setUp()
+        suite = "SwipeConflictNoticePolicyTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+    }
+
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suite)
+        super.tearDown()
+    }
+
+    private let drag = TrackpadGestureSettings(threeFingerDrag: true, threeFingerHorizontal: .off)
+    private let fullScreen = TrackpadGestureSettings(threeFingerDrag: false, threeFingerHorizontal: .fullScreenApps)
+    private let pages = TrackpadGestureSettings(threeFingerDrag: false, threeFingerHorizontal: .pages)
+    private let clear = TrackpadGestureSettings(threeFingerDrag: false, threeFingerHorizontal: .off)
+
+    func testTheKinds() {
+        XCTAssertEqual(SwipeConflict(drag), .threeFingerDrag)
+        XCTAssertEqual(SwipeConflict(fullScreen), .threeFingerSwipe)
+        XCTAssertEqual(SwipeConflict(pages), .threeFingerSwipe)
+        XCTAssertNil(SwipeConflict(clear))
+    }
+
+    func testOnlyWhileTheSwipeIsOnAndAConflictExists() {
+        let policy = SwipeConflictNoticePolicy(defaults: defaults)
+        XCTAssertNil(policy.conflictToShow(swipeOn: false, settings: fullScreen))
+        XCTAssertNil(policy.conflictToShow(swipeOn: true, settings: clear))
+        XCTAssertEqual(policy.conflictToShow(swipeOn: true, settings: fullScreen), .threeFingerSwipe)
+    }
+
+    func testOncePerKindAcrossLaunches() {
+        let policy = SwipeConflictNoticePolicy(defaults: defaults)
+        policy.markShown(.threeFingerSwipe)
+        XCTAssertNil(policy.conflictToShow(swipeOn: true, settings: fullScreen))
+        XCTAssertNil(policy.conflictToShow(swipeOn: true, settings: pages), "pages is the same kind")
+        XCTAssertEqual(policy.conflictToShow(swipeOn: true, settings: drag), .threeFingerDrag)
+        // a new launch reads the same record
+        let relaunched = SwipeConflictNoticePolicy(defaults: defaults)
+        XCTAssertNil(relaunched.conflictToShow(swipeOn: true, settings: fullScreen))
+        relaunched.markShown(.threeFingerDrag)
+        XCTAssertNil(SwipeConflictNoticePolicy(defaults: defaults).conflictToShow(swipeOn: true, settings: drag))
+    }
+
+    func testTheNoticeSaysWhatAndPointsAtTheFix() {
+        XCTAssertTrue(drag.note?.contains("Three-finger drag") == true)
+        XCTAssertEqual(drag.settingsButtonTitle, "Open Pointer Control Settings")
+        XCTAssertTrue(drag.settingsURL.absoluteString.contains("Accessibility"))
+        XCTAssertTrue(fullScreen.note?.contains("four fingers") == true)
+        XCTAssertEqual(fullScreen.settingsButtonTitle, "Open Trackpad Settings")
+        XCTAssertTrue(fullScreen.settingsURL.absoluteString.contains("Trackpad"))
+    }
+}

@@ -47,9 +47,9 @@ class UserConfig: ObservableObject {
     @Published var keepCursorOnWorkspaceSwitch: Bool {
         didSet { persistRuntimeChange() }
     }
-    /// A three-finger horizontal swipe picks a workspace in the overview
-    /// (`TrackpadSwipeTap`). Off by default: macOS uses the same swipe
-    /// between full-screen apps.
+    /// A three-finger horizontal swipe switches workspaces: a flick to the
+    /// neighbor, a slower swipe picks in the overview (`TrackpadSwipeTap`).
+    /// On by default; a clashing macOS gesture gets a one-time notice.
     @Published var swipeBetweenWorkspaces: Bool {
         didSet { persistRuntimeChange() }
     }

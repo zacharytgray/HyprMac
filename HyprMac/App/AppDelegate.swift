@@ -226,6 +226,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         windowManager?.keybindOverlay.onShowTutorial = { [weak self] in
             self?.showTutorial()
         }
+        windowManager?.holdsNotices = { [weak self] in self?.stage?.isShowing == true }
         ScreenRecordingAccess.shared.reopenApp = { [weak self] in self?.reopen() }
         // a tutorial cut short by a crash can leave its practice app's rule
         PracticeSession.removeRules(bundleID: PracticeSession.helperBundleID, from: config)
@@ -254,6 +255,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // small delay so the tiling engine settles first
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.present(mode)
+            }
+        }
+        // after onboarding the stage's close checks instead
+        if mode != .onboarding {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                self?.windowManager?.checkSwipeConflicts()
             }
         } else if UserDefaults.standard.bool(forKey: Self.tutorialAfterReopenKey) {
             // onboarding reopened HyprMac for Screen Recording on its way
@@ -356,6 +363,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         session.onClose = { [weak self, weak session] in
             if session?.tutorialStarted == true { self?.windowManager?.restoreDeskAfterTutorial() }
             self?.stage = nil
+            self?.windowManager?.checkSwipeConflicts()
         }
         session.onQuit = { [weak self] in
             self?.permissionPollTimer?.invalidate()
@@ -364,6 +372,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         stage = session
         session.show()
+    }
+
+    /// System Settings may have changed a trackpad gesture since the last
+    /// look.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        windowManager?.checkSwipeConflicts()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

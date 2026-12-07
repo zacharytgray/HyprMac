@@ -73,18 +73,21 @@ key launches its apps when they are not running.
 
 ## Examples
 
-**Trackpad swipes.** HyprMac has its own three-finger swipe: turn on
-Settings → Mouse → Swipe between workspaces. Three fingers sideways open
-the workspace overview on the focused display. A flick moves one
-workspace; keep sliding to pick any of the ten, which wrap, and lift to
-switch. Lifting on the current workspace, or Esc, switches nothing. The
-direction is Natural (the cards move with your fingers, so left brings up
-the next workspace) or Inverted (the selection moves with your fingers),
-set in the same row. It needs no permission beyond Accessibility. It
-does nothing while macOS three-finger drag is on. macOS's own three-finger
-swipe between full-screen apps, or between pages, still fires with it;
-the Settings row says so and opens the Trackpad pane. Move that one to four
-fingers (or two, for pages).
+**Trackpad swipes.** HyprMac has its own three-finger swipe, on by
+default: Settings → Mouse → Swipe between workspaces. A quick flick
+switches straight to the next or previous workspace on the focused
+display, with no overview. A slower swipe, or one that stays down, opens
+the workspace overview there: keep sliding to pick any of the ten, which
+wrap, and lift to switch. Lifting on the current workspace, or Esc,
+switches nothing. The direction is Inverted (the selection moves with your
+fingers, the default) or Natural (the cards move with your fingers, so
+left brings up the next workspace), set in the same row. It needs no
+permission beyond Accessibility. It does nothing while macOS three-finger
+drag is on. macOS's own three-finger swipe between full-screen apps, or
+between pages, still fires with it. The Settings row shows either conflict
+in red with a button to the right pane, and HyprMac shows a one-time
+notice for each kind it finds. Move the macOS swipe to four fingers (or
+two, for pages).
 
 For a plain one-step cycle on another finger count or gesture, use a tool
 such as BetterTouchTool with a "run terminal command" action on a swipe

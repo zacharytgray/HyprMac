@@ -4,34 +4,42 @@
 // and seconds.
 //
 // How a swipe feels:
-// - three fingers move sideways past a small dead zone: the overview opens
-//   with the current workspace selected
+// - three fingers move sideways past a small dead zone: the picker starts
+//   counting steps, with the overview still hidden
 // - the fingers' travel builds a position. Detents along it pick the
 //   workspace. The first detent sits a little past the dead zone, the rest
 //   evenly spaced. Each boundary has hysteresis, so a finger resting on one
 //   never flickers between two
 // - faster movement covers more detents per distance (pointer-acceleration
 //   style gain), so a long fast move reaches far, a slow one picks precisely
-// - lifting within a short window of opening is a flick: exactly one step.
-//   During that window the selection shows at most one step. A lift always
-//   opens what the overview shows
+// - a flick never shows the overview. Lifting before the overview shows
+//   switches straight to the neighbor, at most one step. Within the flick
+//   window the selection stays within one step
+// - the overview shows only once the swipe is clearly a pick: past the
+//   flick window with the fingers still down, and either settled (slow for
+//   a moment) or already two steps out. A lift then opens what it shows
 // - moving back walks the selection back in the same touch. Lifting on the
-//   current workspace switches nothing
+//   current workspace switches nothing, shown or not
 
 import CoreGraphics
 import Foundation
 
 struct SwipePicker {
     enum Event: Equatable {
-        /// past the dead zone: open the overview on the current workspace
-        case open
-        /// the selection, in steps from the current workspace. positive is
-        /// fingers moving left
+        /// the swipe is a deliberate pick: show the overview with the
+        /// selection this many steps from the current workspace. positive
+        /// is fingers moving left
+        case open(Int)
+        /// the selection moved, while the overview shows
         case select(Int)
-        /// every finger up: open the workspace this many steps away; 0
-        /// closes the overview and switches nothing
+        /// every finger up with the overview showing: open the workspace
+        /// this many steps away; 0 closes it and switches nothing
         case commit(Int)
-        /// a fourth finger: close the overview, switch nothing
+        /// every finger up before the overview showed: switch straight to
+        /// the neighbor, 1 or -1. a flick that came back sends nothing
+        case flick(Int)
+        /// a fourth finger with the overview showing: close it, switch
+        /// nothing
         case cancel
     }
 
@@ -49,8 +57,20 @@ struct SwipePicker {
         /// travel, so turning back must undo it. 18% of a step, about 2 mm,
         /// well over finger jitter
         static let hysteresis: Double = 0.18 * detentSpacing
-        /// a lift this soon after the overview opens is a flick: one step
+        /// a lift this soon after the dead zone is a flick: one step, no
+        /// overview. the overview shows no sooner
         static let flickWindow: TimeInterval = 0.2
+        /// after the flick window, fingers slower than this (widths per
+        /// second) for `settleTime` are picking, so the overview shows. a
+        /// flick out and back is still fast when it lifts
+        static let settleSpeed: Double = 0.5
+        /// how long the fingers stay slow, or still, before the overview
+        /// shows. long enough that a flick out and back with a short pause
+        /// at the turn (about 50 ms) stays a flick
+        static let settleTime: TimeInterval = 0.15
+        /// after the flick window, this many steps out, still heading out,
+        /// shows the overview at once: a long move is a reach, not a flick
+        static let revealSteps = 2
         /// below this speed (widths per second) the gain is 1: slow, precise
         static let slowSpeed: Double = 0.25
         /// at and above this speed the gain is at its most
@@ -70,12 +90,18 @@ struct SwipePicker {
     private struct Open {
         var position: Double
         var steps = 0
-        /// what the overview shows, and what a lift opens
+        /// what the overview shows, or would, and what a lift opens
         var shown = 0
         var lastX: Double?
         var lastTime: TimeInterval
         var speed = 0.0
+        /// when the fingers crossed the dead zone
         let openedAt: TimeInterval
+        /// the overview shows; until then a lift is a flick
+        var revealed = false
+        /// since when the fingers have been slower than `settleSpeed`;
+        /// nil while faster
+        var slowSince: TimeInterval?
     }
 
     private enum Phase {
@@ -83,6 +109,7 @@ struct SwipePicker {
         case idle
         /// three fingers down, inside the dead zone
         case watching(start: CGPoint)
+        /// past the dead zone, the overview shown or not yet
         case open(Open)
         /// not this touch: vertical, four fingers, or cancelled. waits for
         /// every finger up
@@ -91,8 +118,17 @@ struct SwipePicker {
 
     private var phase = Phase.idle
 
+    /// the overview shows
     var isOpen: Bool {
-        if case .open = phase { return true }
+        if case .open(let state) = phase { return state.revealed }
+        return false
+    }
+
+    /// past the dead zone with the overview still hidden, three fingers
+    /// down: `tick` may show it, for fingers that hold still and send no
+    /// frames
+    var isWaitingToReveal: Bool {
+        if case .open(let state) = phase { return !state.revealed && state.lastX != nil }
         return false
     }
 
@@ -102,13 +138,15 @@ struct SwipePicker {
         guard !points.isEmpty else {
             defer { phase = .idle }
             guard case .open(let state) = phase else { return nil }
-            return .commit(state.shown)
+            if state.revealed { return .commit(state.shown) }
+            return state.shown == 0 ? nil : .flick(state.shown)
         }
         if case .spent = phase { return nil }
         // four or more fingers are another gesture
         guard points.count <= 3 else {
             let wasOpen = isOpen
             phase = .spent
+            // a hidden pick just ends: there is nothing to close
             return wasOpen ? .cancel : nil
         }
         guard points.count == 3 else {
@@ -140,7 +178,7 @@ struct SwipePicker {
             // the dead zone's travel counts, so going back the same way
             // lands on the current workspace
             phase = .open(Open(position: -dx, lastX: Double(center.x), lastTime: time, openedAt: time))
-            return .open
+            return nil
         case .open(var state):
             let x = Double(center.x)
             guard let lastX = state.lastX else {
@@ -152,21 +190,60 @@ struct SwipePicker {
             let travel = lastX - x
             let dt = max(time - state.lastTime, Tuning.minFrameInterval)
             state.speed += (1 - exp(-dt / Tuning.speedSmoothing)) * (abs(travel) / dt - state.speed)
-            // inside the flick window the travel counts plainly, so a fast
-            // flick doesn't bank a jump for after it
-            let flicking = time - state.openedAt < Tuning.flickWindow
-            state.position += travel * (flicking ? 1 : Self.gain(speed: state.speed))
+            // until the overview shows the travel counts plainly, so a fast
+            // flick doesn't bank a jump, and a flick out and back comes
+            // back to where it started
+            state.position += travel * (state.revealed ? Self.gain(speed: state.speed) : 1)
             state.steps = Self.steps(at: state.position, from: state.steps)
             state.lastX = x
             state.lastTime = time
-            // at most one step inside the flick window, so a flick lifts on
-            // one. after it the hidden steps show
-            let shown = flicking ? max(-1, min(1, state.steps)) : state.steps
-            let changed = shown != state.shown
-            state.shown = shown
+            if state.speed < Tuning.settleSpeed {
+                state.slowSince = state.slowSince ?? time
+            } else {
+                state.slowSince = nil
+            }
+            guard state.revealed else {
+                // hidden, a lift is a flick: at most one step
+                state.shown = max(-1, min(1, state.steps))
+                let outward = travel * state.position > 0
+                guard Self.reveals(state, at: time, outward: outward) else {
+                    phase = .open(state)
+                    return nil
+                }
+                state.revealed = true
+                state.shown = state.steps
+                phase = .open(state)
+                return .open(state.shown)
+            }
+            let changed = state.steps != state.shown
+            state.shown = state.steps
             phase = .open(state)
-            return changed ? .select(shown) : nil
+            return changed ? .select(state.shown) : nil
         }
+    }
+
+    /// Fingers that hold still may send no frames. Called on a timer while
+    /// `isWaitingToReveal`: shows the overview once no frame has come for
+    /// `settleTime`, past the flick window.
+    mutating func tick(at time: TimeInterval) -> Event? {
+        guard case .open(var state) = phase, !state.revealed, state.lastX != nil,
+              time - state.openedAt >= Tuning.flickWindow,
+              time - state.lastTime >= Tuning.settleTime else { return nil }
+        state.revealed = true
+        // past the flick window the hidden steps show
+        state.shown = state.steps
+        phase = .open(state)
+        return .open(state.shown)
+    }
+
+    /// Past the flick window, and settled, or two steps out and still
+    /// heading out. Coming back from two steps is a flick out and back
+    /// until the fingers settle.
+    private static func reveals(_ state: Open, at time: TimeInterval, outward: Bool) -> Bool {
+        guard time - state.openedAt >= Tuning.flickWindow else { return false }
+        if outward, abs(state.steps) >= Tuning.revealSteps { return true }
+        guard let slowSince = state.slowSince else { return false }
+        return time - slowSince >= Tuning.settleTime
     }
 
     /// 1 below the slow speed, `maxGain` above the fast one, a smooth ramp

@@ -14,7 +14,7 @@ struct MouseSettingsView: View {
             pointerCard
             gesturesCard
             SectionResetFooter(title: "Reset Mouse to defaults",
-                               message: "Turns focus follows mouse on at Medium speed, lets switches move the cursor again and turns the trackpad swipe off, with its direction back to Natural.") {
+                               message: "Turns focus follows mouse on at Medium speed, lets switches move the cursor again and turns the trackpad swipe on, with its direction back to Inverted.") {
                 config.resetToDefaults(.mouse)
             }
         }
@@ -85,9 +85,9 @@ struct MouseSettingsView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Label(note, systemImage: "exclamationmark.circle")
                             .font(.hyprCaption)
-                            .foregroundStyle(Color.settingsText)
+                            .foregroundStyle(Color.red)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button(trackpad.threeFingerDrag ? "Open Pointer Control Settings" : "Open Trackpad Settings") {
+                        Button(trackpad.settingsButtonTitle) {
                             NSWorkspace.shared.open(trackpad.settingsURL)
                         }
                         .buttonStyle(.settings)

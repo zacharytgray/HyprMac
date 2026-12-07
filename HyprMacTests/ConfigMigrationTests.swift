@@ -165,8 +165,9 @@ final class ConfigMigrationTests: XCTestCase {
         focusBorderFlash: false,
         doubleTapHyprTogglesCapsLock: true,
         offeredDefaultKeys: ["toggleMaximize"],
-        swipeBetweenWorkspaces: true,
-        swipeDirection: .inverted)
+        // both differ from the defaults
+        swipeBetweenWorkspaces: false,
+        swipeDirection: .natural)
 
     private let tolerantFields = [
         "focusFollowsMouse", "hyprKey", "excludedBundleIDs", "showMenuBarIndicator",
@@ -490,6 +491,39 @@ final class ConfigMigrationTests: XCTestCase {
         let config = load(store)
         XCTAssertEqual(config.keybinds, Keybind.defaults)
         XCTAssertEqual(cycleBinds(config.keybinds), [focusNext, focusPrevious])
+    }
+
+    // MARK: - the trackpad swipe: on and Inverted unless the file says otherwise
+
+    func testFreshInstallHasTheSwipeOnAndInverted() throws {
+        let (store, _, cleanup) = try tempStore()
+        defer { cleanup() }
+        let config = load(store)
+        XCTAssertTrue(config.swipeBetweenWorkspaces)
+        XCTAssertEqual(config.swipeDirection, .inverted)
+    }
+
+    // every config from before the swipe has neither key: upgraders get it on
+    func testAConfigFromBeforeTheSwipeLoadsWithItOnAndInverted() throws {
+        let (store, local, cleanup) = try tempStore()
+        defer { cleanup() }
+        try Data(#"{"keybinds":[],"gapSize":8,"outerPadding":8,"enabled":true}"#.utf8).write(to: local)
+        let config = load(store)
+        XCTAssertTrue(config.swipeBetweenWorkspaces)
+        XCTAssertEqual(config.swipeDirection, .inverted)
+    }
+
+    func testASavedSwipeChoiceStaysAndTheMouseResetPutsTheDefaultsBack() throws {
+        let (store, local, cleanup) = try tempStore()
+        defer { cleanup() }
+        try Data(#"{"keybinds":[],"gapSize":8,"outerPadding":8,"enabled":true,"swipeBetweenWorkspaces":false,"swipeDirection":"natural"}"#.utf8)
+            .write(to: local)
+        let config = load(store)
+        XCTAssertFalse(config.swipeBetweenWorkspaces)
+        XCTAssertEqual(config.swipeDirection, .natural)
+        config.resetToDefaults(.mouse)
+        XCTAssertTrue(config.swipeBetweenWorkspaces)
+        XCTAssertEqual(config.swipeDirection, .inverted)
     }
 
     // a file from before the list: the same keybinds an older build would
