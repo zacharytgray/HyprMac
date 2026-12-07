@@ -5,6 +5,8 @@ import SwiftUI
 
 struct MouseSettingsView: View {
     @ObservedObject var config = UserConfig.shared
+    // read on appear and whenever HyprMac comes back from System Settings
+    @State private var trackpad = TrackpadGestureSettings.current()
 
     var body: some View {
         VStack(spacing: HyprSpacing.lg) {
@@ -60,10 +62,28 @@ struct MouseSettingsView: View {
     private var gesturesCard: some View {
         SettingsCard("Gestures") {
             SettingsRow("Swipe between workspaces", icon: "hand.draw",
-                        subtitle: "Three fingers left or right on the trackpad. Set macOS's swipe between full-screen apps to four fingers or off (System Settings → Trackpad → More Gestures).") {
+                        subtitle: "Three fingers left or right on the trackpad, one workspace per swipe, on the focused display. A three-finger swipe set up in another app, such as BetterTouchTool, also fires.") {
                 Toggle("", isOn: $config.swipeBetweenWorkspaces)
                     .toggleStyle(HyprToggleStyle())
                     .labelsHidden()
+            } detail: {
+                if config.swipeBetweenWorkspaces, let note = trackpad.note {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(note, systemImage: "exclamationmark.circle")
+                            .font(.hyprCaption)
+                            .foregroundStyle(Color.settingsText)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(trackpad.threeFingerDrag ? "Open Pointer Control Settings" : "Open Trackpad Settings") {
+                            NSWorkspace.shared.open(trackpad.settingsURL)
+                        }
+                        .buttonStyle(.settings)
+                    }
+                    .padding(.top, 4)
+                }
+            }
+            .onAppear { trackpad = .current() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                trackpad = .current()
             }
             SettingsRow("Swap tiles by dragging", icon: "hand.draw",
                         subtitle: "Hold Hypr and drag a tile by its title bar onto another, on any display.",

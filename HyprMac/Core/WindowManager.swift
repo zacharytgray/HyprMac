@@ -54,6 +54,7 @@ class WindowManager {
     }()
     private var statusConfigObservation: AnyCancellable?
     private var standInSwitchObservation: AnyCancellable?
+    private var swipeSwitchObservation: AnyCancellable?
     // the float and tile rules: watched so a change, from the menu, an
     // action or Settings, reaches the open windows at once
     private var floatingRuleSync: FloatingRuleSync?
@@ -977,6 +978,12 @@ class WindowManager {
                 self.floaterStandIn.currentMode()
                 if self.isRunning { self.refreshFloatingBorders() }
             }
+        // the swipe switch: the tap exists only while it is on
+        trackpadSwipeTap.onSwipe = { [weak self] delta in self?.swipeWorkspace(delta) }
+        swipeSwitchObservation = config.$swipeBetweenWorkspaces.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main).sink { [weak self] on in
+                self?.updateTrackpadSwipeTap(on: on)
+            }
         floatingController.markRulesApplied()
         // an edit here moves open windows; a reload (iCloud, Nix, a hand
         // edit) or a reset doesn't, as Never tile edits never did
@@ -1302,9 +1309,7 @@ class WindowManager {
         dumpStateSignalSource = dumpSignal
 
         startMouseTracking()
-        trackpadSwipeTap.isEnabled = { [weak self] in self?.config.swipeBetweenWorkspaces ?? false }
-        trackpadSwipeTap.onSwipe = { [weak self] delta in self?.performUserAction(.cycleWorkspace(delta)) }
-        trackpadSwipeTap.start()
+        updateTrackpadSwipeTap()
         screenshotPicker.onChange = { [weak self] open in
             guard let self, self.isRunning else { return }
             if open {
@@ -2462,7 +2467,7 @@ class WindowManager {
 
     /// Run an action through the gates, then the dispatcher. Called from the
     /// hotkey path and the menu bar.
-    func handleAction(_ action: Action) {
+    func handleAction(_ action: Action, cycleScreen: NSScreen? = nil) {
         // the menu bar calls in here too, and nobody reaches it while locked
         discovery.endSessionInterruption(evidence: "action")
         // the tutorial's desk restore leaves alone a window the user acted on
@@ -2498,10 +2503,10 @@ class WindowManager {
                 if !scratchpad.ejectFocusedWindow() {
                     scratchpad.hide(reason: .workspaceAction)
                 }
-                actionDispatcher.dispatch(action)
+                actionDispatcher.dispatch(action, cycleScreen: cycleScreen)
             case .hideThenDispatch:
                 scratchpad.hide(reason: .workspaceAction)
-                actionDispatcher.dispatch(action)
+                actionDispatcher.dispatch(action, cycleScreen: cycleScreen)
             case .refuse:
                 NSSound.beep()
             case .toggleMember:
@@ -2515,11 +2520,11 @@ class WindowManager {
                 scratchpad.cycleSummoned()
             case .focusMemberElseDispatch(let bundleID):
                 if !scratchpad.focusMember(ofBundleID: bundleID) {
-                    actionDispatcher.dispatch(action)
+                    actionDispatcher.dispatch(action, cycleScreen: cycleScreen)
                 }
             }
         case .dispatch:
-            actionDispatcher.dispatch(action)
+            actionDispatcher.dispatch(action, cycleScreen: cycleScreen)
         }
     }
 
@@ -3656,16 +3661,34 @@ class WindowManager {
         updatePositionCache()
     }
 
+    /// Installs or removes the trackpad swipe tap. Only while running, so
+    /// pause and quit take it away with the rest of input.
+    private func updateTrackpadSwipeTap(on: Bool? = nil) {
+        if isRunning && (on ?? config.swipeBetweenWorkspaces) {
+            trackpadSwipeTap.start()
+        } else {
+            trackpadSwipeTap.stop()
+        }
+    }
+
+    /// A three-finger swipe: the Hypr cycle, on the display that has focus
+    /// rather than the one under the cursor, which a swipe doesn't move.
+    private func swipeWorkspace(_ delta: Int) {
+        guard isRunning else { return }
+        performUserAction(.cycleWorkspace(delta), cycleScreen: statusPresenter.focusedScreen())
+    }
+
     /// A keybind press or an action link. Pause and resume always work; the
-    /// rest need tiling on, except the two read-only overlays.
-    private func performUserAction(_ action: Action) {
+    /// rest need tiling on, except the two read-only overlays. `cycleScreen`
+    /// picks the display a workspace cycle steps on; nil is the cursor's.
+    private func performUserAction(_ action: Action, cycleScreen: NSScreen? = nil) {
         if action == .toggleTiling {
             config.enabled.toggle()
             return
         }
         guard Self.runsWhilePaused(action) || config.enabled else { return }
         suppressions.suppress(.mouseFocus, for: SuppressionDelay.mouseFocus)
-        handleAction(action)
+        handleAction(action, cycleScreen: cycleScreen)
         // a workspace switch or the scratchpad mid-drag changes where the
         // drop would land, even with the pointer standing still
         tiledDrag.refreshPreview()

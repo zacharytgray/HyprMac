@@ -73,17 +73,26 @@ key launches its apps when they are not running.
 
 ## Examples
 
-**Trackpad swipes (BetterTouchTool).** HyprMac has a built-in three-finger
-swipe (Settings → Mouse → Swipe between workspaces, `TrackpadSwipeTap`). For
-other finger counts or gestures, add a BetterTouchTool swipe left and right, each with a "run terminal command" action:
+**Trackpad swipes.** HyprMac has its own three-finger swipe: turn on
+Settings → Mouse → Swipe between workspaces. One swipe steps one workspace
+on the focused display, through the same workspaces as the Hypr cycle keys,
+and wraps at both ends. It needs no permission beyond Accessibility. It
+does nothing while macOS three-finger drag is on. macOS's own three-finger
+swipe between full-screen apps, or between pages, still fires with it;
+the Settings row says so and opens the Trackpad pane. Move that one to four
+fingers (or two, for pages).
+
+For another finger count or gesture, use a tool such as BetterTouchTool
+with a "run terminal command" action on a swipe left and right. A
+BetterTouchTool three-finger swipe and the built-in one would both fire,
+so use one or the other:
 
 ```sh
 open -g 'hyprmac://action/cycleWorkspace?delta=1'    # swipe left
 open -g 'hyprmac://action/cycleWorkspace?delta=-1'   # swipe right
 ```
 
-Move macOS's own swipe between full-screen apps to four fingers, or turn it
-off (System Settings → Trackpad → More Gestures), so both don't fire.
+These links step on the display under the cursor, as the Hypr keys do.
 
 **A mouse wheel or side buttons.** Point a mouse tool's two actions at the
 focus cycle. Scrolling up walks clockwise through the tiles and scrolling

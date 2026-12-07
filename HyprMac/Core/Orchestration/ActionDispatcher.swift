@@ -639,7 +639,9 @@ final class ActionDispatcher {
 
     /// Route a single `Action` to the service that handles it. Called
     /// from `WindowManager.handleAction` on every hotkey trigger.
-    func dispatch(_ action: Action) {
+    /// `cycleScreen` is the display a workspace cycle steps on; nil is the
+    /// one under the cursor. The trackpad swipe passes the focused display.
+    func dispatch(_ action: Action, cycleScreen: NSScreen? = nil) {
         if ActionPolicy.endsMaximize(action) { endMaximize(before: action) }
         switch action {
         case .focusDirection(let dir):
@@ -675,7 +677,7 @@ final class ActionDispatcher {
         case .closeWindow:
             closeWindow()
         case .cycleWorkspace(let delta):
-            cycleOccupiedWorkspace(delta: delta)
+            cycleOccupiedWorkspace(delta: delta, on: cycleScreen)
         case .cycleWindowFocus(let step):
             cycleWindowFocus(step)
         case .toggleScratchpad:
@@ -1496,8 +1498,8 @@ final class ActionDispatcher {
     /// wrapping around, so a coalesced `+3` lands where three `+1` presses
     /// would. Workspaces on other monitors are skipped — the cycle stays on
     /// the current screen.
-    private func cycleOccupiedWorkspace(delta: Int) {
-        guard let screen = screenUnderCursor() else { return }
+    private func cycleOccupiedWorkspace(delta: Int, on chosen: NSScreen?) {
+        guard let screen = chosen ?? screenUnderCursor() else { return }
         let current = workspaceManager.workspaceForScreen(screen)
         let screenSID = workspaceManager.screenID(for: screen)
 

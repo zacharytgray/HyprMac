@@ -1,60 +1,150 @@
-// A three-finger horizontal swipe on the trackpad cycles workspaces. With
-// natural scrolling on, fingers left go to the next workspace; off, the
-// swipe turns around. A listen-only event tap hears the raw
-// touch events (`NSEvent.EventType.gesture`), so it never delays input and
-// needs only the Accessibility grant HyprMac already has. macOS's own
-// three-finger swipe between full-screen apps must move to four fingers
-// or be off, or both fire.
+// A three-finger horizontal swipe on the trackpad cycles workspaces on the
+// display that has focus. With natural scrolling on, fingers left go to the
+// next workspace; off, the swipe turns around. A listen-only event tap hears
+// the raw touch events (`NSEvent.EventType.gesture`), so it never delays
+// input. It needs only the Accessibility grant HyprMac already has: macOS
+// treats an app with Accessibility as having Input Monitoring.
 //
-// Installed while HyprMac runs; it acts only while the switch in
-// Settings → Mouse is on.
+// Installed only while the switch in Settings → Mouse is on and HyprMac
+// runs; pause and quit remove it. With macOS three-finger drag on, a swipe
+// does nothing. Other three-finger swipes (macOS full-screen apps or page
+// swipes, BetterTouchTool) can't be blocked from a listen-only tap, so both
+// fire; Settings shows a note for the macOS ones.
 
 import Cocoa
 
-/// Turns touch snapshots into at most one workspace step per swipe.
+/// Turns touch snapshots into at most one workspace step per swipe. A
+/// touch sequence runs from the first finger down to every finger up, and
+/// it steps at most once: after a step, or once a fourth finger lands,
+/// nothing more happens until every finger is up.
 struct SwipeTracker {
     /// fraction of the trackpad's width the fingers travel before a swipe
-    /// counts. shortcut: one fixed value, add a setting if users ask
+    /// counts
     static let threshold: CGFloat = 0.12
+    /// a step this soon after the last one is dropped. covers a touch
+    /// sequence that ends for a frame mid-swipe
+    static let rearmDelay: TimeInterval = 0.3
 
-    private var startX: CGFloat?
-    private var startY: CGFloat = 0
-    private var fired = false
+    private enum Phase {
+        case idle
+        case tracking(start: CGPoint)
+        case spent
+    }
 
-    /// `points` are the normalized positions (0...1) of the fingers on the
-    /// trackpad now. Returns +1 (fingers moved left), -1 (right) or nil.
-    mutating func feed(_ points: [CGPoint]) -> Int? {
+    private var phase = Phase.idle
+    private var lastStep: TimeInterval = -.infinity
+
+    /// `points` are the normalized positions (0...1) of the non-resting
+    /// fingers on the trackpad now; `time` is the event's timestamp in
+    /// seconds. Returns +1 (fingers moved left), -1 (right) or nil.
+    mutating func feed(_ points: [CGPoint], at time: TimeInterval) -> Int? {
+        // every finger up: the next touch can step again
+        guard !points.isEmpty else {
+            phase = .idle
+            return nil
+        }
+        if case .spent = phase { return nil }
+        // four or more fingers belong to another gesture, for this whole touch
+        guard points.count <= 3 else {
+            phase = .spent
+            return nil
+        }
+        // fewer than three: not a swipe yet, or one lifted before the step.
+        // three again starts over from where the fingers are
         guard points.count == 3 else {
-            // a finger lifted or landed: the swipe is over
-            startX = nil
-            fired = false
+            phase = .idle
             return nil
         }
-        let x = points.map(\.x).reduce(0, +) / 3
-        let y = points.map(\.y).reduce(0, +) / 3
-        guard let startX else {
-            self.startX = x
-            startY = y
+        let center = CGPoint(x: points.map(\.x).reduce(0, +) / 3,
+                             y: points.map(\.y).reduce(0, +) / 3)
+        guard case .tracking(let start) = phase else {
+            phase = .tracking(start: center)
             return nil
         }
-        guard !fired else { return nil }
-        let dx = x - startX, dy = y - startY
+        let dx = center.x - start.x, dy = center.y - start.y
         guard abs(dx) >= Self.threshold, abs(dx) > abs(dy) else { return nil }
-        fired = true
+        phase = .spent
+        guard time - lastStep >= Self.rearmDelay else { return nil }
+        lastStep = time
         return dx < 0 ? 1 : -1
     }
 }
 
+/// The macOS trackpad gestures that also use three fingers. System
+/// Settings writes the built-in trackpad's domain and the Magic Trackpad's
+/// domain together; a gesture counts as on when either says so.
+struct TrackpadGestureSettings: Equatable {
+    enum HorizontalSwipe: Equatable {
+        case off
+        /// Swipe between pages, with three fingers
+        case pages
+        /// Swipe between full-screen applications, with three fingers
+        case fullScreenApps
+    }
+
+    var threeFingerDrag: Bool
+    var threeFingerHorizontal: HorizontalSwipe
+
+    static let domains = ["com.apple.AppleMultitouchTrackpad",
+                          "com.apple.driver.AppleBluetoothMultitouch.trackpad"]
+
+    /// `value(domain, key)` reads one preference. An unset horizontal swipe
+    /// is the macOS default, three fingers between full-screen apps.
+    static func read(_ value: (String, String) -> Any?) -> TrackpadGestureSettings {
+        let drag = domains.contains { (value($0, "TrackpadThreeFingerDrag") as? NSNumber)?.boolValue == true }
+        let swipes = domains.compactMap { (value($0, "TrackpadThreeFingerHorizSwipeGesture") as? NSNumber)?.intValue }
+        let horizontal: HorizontalSwipe
+        if swipes.isEmpty || swipes.contains(2) {
+            horizontal = .fullScreenApps
+        } else if swipes.contains(1) {
+            horizontal = .pages
+        } else {
+            horizontal = .off
+        }
+        // three-finger drag takes the horizontal swipe over in macOS
+        return TrackpadGestureSettings(threeFingerDrag: drag,
+                                       threeFingerHorizontal: drag ? .off : horizontal)
+    }
+
+    /// Fresh from disk: System Settings may have changed them since the
+    /// last read.
+    static func current() -> TrackpadGestureSettings {
+        for domain in domains { CFPreferencesAppSynchronize(domain as CFString) }
+        return read { domain, key in CFPreferencesCopyAppValue(key as CFString, domain as CFString) }
+    }
+
+    /// One line for the Settings row, nil with no conflict.
+    var note: String? {
+        if threeFingerDrag {
+            return "Three-finger drag is on, so the swipe does nothing. Turn it off in Accessibility → Pointer Control → Trackpad Options."
+        }
+        switch threeFingerHorizontal {
+        case .off: return nil
+        case .pages: return "macOS also swipes between pages with three fingers, so both happen. Set it to two fingers in Trackpad → More Gestures."
+        case .fullScreenApps: return "macOS also swipes between full-screen apps with three fingers, so both happen. Set it to four fingers in Trackpad → More Gestures."
+        }
+    }
+
+    /// The pane the note points at.
+    var settingsURL: URL {
+        threeFingerDrag
+            ? URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?Pointer")!
+            : URL(string: "x-apple.systempreferences:com.apple.Trackpad-Settings.extension")!
+    }
+}
+
 final class TrackpadSwipeTap {
-    /// main thread: whether a swipe should act now
-    var isEnabled: () -> Bool = { false }
     /// main thread: +1 next workspace, -1 previous, already turned for
     /// the user's scroll direction
     var onSwipe: (Int) -> Void = { _ in }
+    /// read once per step, not per touch event
+    var gestureSettings: () -> TrackpadGestureSettings = { .current() }
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var tracker = SwipeTracker()
+
+    var isInstalled: Bool { tap != nil }
 
     func start() {
         guard tap == nil else { return }
@@ -71,6 +161,9 @@ final class TrackpadSwipeTap {
         CGEvent.tapEnable(tap: tap, enable: true)
         self.tap = tap
         self.source = source
+        // preflight never prompts. a tap that exists with it false shows
+        // the gesture tap needs no Input Monitoring
+        hyprLog(.notice, .mouse, "trackpad swipe tap on, listen preflight=\(CGPreflightListenEventAccess())")
     }
 
     func stop() {
@@ -81,6 +174,7 @@ final class TrackpadSwipeTap {
         self.tap = nil
         source = nil
         tracker = SwipeTracker()
+        hyprLog(.notice, .mouse, "trackpad swipe tap off")
     }
 
     fileprivate func reenable() {
@@ -88,11 +182,15 @@ final class TrackpadSwipeTap {
     }
 
     fileprivate func handle(_ event: CGEvent) {
-        guard isEnabled(), let ns = NSEvent(cgEvent: event) else { return }
+        guard let ns = NSEvent(cgEvent: event) else { return }
         let points = ns.touches(matching: .touching, in: nil)
             .filter { !$0.isResting }
             .map(\.normalizedPosition)
-        guard let fingers = tracker.feed(points) else { return }
+        guard let fingers = tracker.feed(points, at: ns.timestamp) else { return }
+        if gestureSettings().threeFingerDrag {
+            hyprLog(.debug, .mouse, "trackpad swipe ignored: three-finger drag is on")
+            return
+        }
         let natural = Self.naturalScrolling()
         hyprLog(.debug, .mouse, "trackpad swipe \(fingers > 0 ? "left" : "right") natural=\(natural)")
         onSwipe(natural ? fingers : -fingers)

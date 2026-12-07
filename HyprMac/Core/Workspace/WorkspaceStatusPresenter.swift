@@ -91,15 +91,8 @@ final class WorkspaceStatusPresenter {
                             isOccupied: occupied.contains(workspace))
                     })
             }
-        let cursorID = displayManager.screenUnderCursor().map(workspaceManager.screenID(for:))
         let visible = monitors.map(\.currentWorkspace)
-        let focusedIndex = StatusSnapshot.focusedScreenIndex(
-            visibleWorkspaces: visible,
-            assigned: workspaceManager.regularWorkspaceWindowIDs(),
-            hidden: stateCache.hiddenWindowIDs,
-            focusedWindowID: focusController.lastFocusedID,
-            cursorScreenIndex: enabledScreens.firstIndex { workspaceManager.screenID(for: $0) == cursorID },
-            switchedTo: lastSwitchedWorkspace)
+        let focusedIndex = focusedScreenIndex(enabledScreens, visible: visible)
         let compactWorkspace = focusedIndex.map { visible[$0] }.map { workspace in
             MenuBarCompactWorkspace(
                 id: workspace,
@@ -121,6 +114,26 @@ final class WorkspaceStatusPresenter {
             if state.scratchpadVisible != scratchpadVisible { state.scratchpadVisible = scratchpadVisible }
             if !state.hasData { state.hasData = true }
         }
+    }
+
+    /// The enabled screen that has focus, by the compact badge's rule: the
+    /// one just switched on, else the focused window's, else the cursor's.
+    /// The trackpad swipe cycles here. nil only with no enabled screen.
+    func focusedScreen() -> NSScreen? {
+        let screens = workspaceManager.enabledScreensLeftToRight()
+        let visible = screens.map { workspaceManager.workspaceForScreen($0) }
+        return focusedScreenIndex(screens, visible: visible).map { screens[$0] }
+    }
+
+    private func focusedScreenIndex(_ screens: [NSScreen], visible: [Int]) -> Int? {
+        let cursorID = displayManager.screenUnderCursor().map(workspaceManager.screenID(for:))
+        return StatusSnapshot.focusedScreenIndex(
+            visibleWorkspaces: visible,
+            assigned: workspaceManager.regularWorkspaceWindowIDs(),
+            hidden: stateCache.hiddenWindowIDs,
+            focusedWindowID: focusController.lastFocusedID,
+            cursorScreenIndex: screens.firstIndex { workspaceManager.screenID(for: $0) == cursorID },
+            switchedTo: lastSwitchedWorkspace)
     }
 
     /// Read-only. `windows` is a snapshot the caller already walked, so a
