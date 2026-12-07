@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import HyprMac
 import Carbon
@@ -6,13 +7,13 @@ final class WelcomeContentTests: XCTestCase {
     func testWhatsNewDescribesOnlyThe0300Changes() {
         let features = WhatsNewFeatures.current
 
-        XCTAssertEqual(features.map(\.title), ["Custom Scratchpads", "Trackpad Swipe", "Experimental Switches",
+        XCTAssertEqual(features.map(\.title), ["Custom Scratchpads", "Trackpad Swipe", "Better Switching",
                                                "Focus Next and Previous", "Menu Bar Numbers", "Fixes"])
         XCTAssertEqual(features.compactMap(\.credit), ["gtkatakura", "nasrullo-m and gtkatakura", "nasrullo-m",
                                                        "Amin-El-Sayed"])
         XCTAssertEqual(features[0].tint, .magenta)
-        // Set One Up for custom scratchpads, Show Switches for the Experimental card
-        XCTAssertEqual(features.compactMap { $0.action?.title }, ["Set One Up", "Show Switches"])
+        // Set One Up for custom scratchpads; the switching changes are always on
+        XCTAssertEqual(features.compactMap { $0.action?.title }, ["Set One Up"])
         XCTAssertTrue(features[0].description.contains("taken key"), "the shortcut checker rides on the scratchpads row")
         // swipe is on by default, so its row has no button
         XCTAssertEqual(features[1].tint, .cyan)
@@ -20,24 +21,17 @@ final class WelcomeContentTests: XCTestCase {
         XCTAssertEqual(features[1].credit, "gtkatakura")
         XCTAssertTrue(features[1].description.contains("three fingers"))
         XCTAssertTrue(features[1].description.contains("Settings → Mouse"))
-        XCTAssertFalse(features[2].description.contains("Open and Save panels"), "panels float with no switch")
+        XCTAssertNil(features[2].action)
+        XCTAssertTrue(features[2].description.contains("window you left"))
+        XCTAssertTrue(features[2].description.contains("Hypr+Shift+arrow"))
+        XCTAssertFalse(features[2].description.contains("beta"), "on for everyone, not only betas")
+        XCTAssertNotNil(NSImage(systemSymbolName: features[2].icon, accessibilityDescription: nil))
         XCTAssertTrue(features[3].description.contains("Hypr+]"))
         XCTAssertTrue(features[3].description.contains("Restore Default Keys"))
         XCTAssertTrue(features[5].description.contains("0.28.0"))
         XCTAssertTrue(features[5].description.contains("Open and Save panels"))
         XCTAssertTrue(features[5].description.contains("Dialogs, alerts, palettes and About This Mac"))
         XCTAssertEqual(WelcomeContent.productURL.absoluteString, "https://hyprmac.app/")
-    }
-
-    // Show Switches opens Settings at the Experimental card and stays a button
-    func testShowSwitchesOpensSettingsAtExperimental() {
-        var opened = 0
-        let action = WhatsNewFeatures.openExperimental(open: { opened += 1 })
-        XCTAssertFalse(action.isDone())
-        action.perform()
-        action.perform()
-        XCTAssertEqual(opened, 2)
-        XCTAssertFalse(action.isDone(), "showing the switches flips none of them")
     }
 
     // Set One Up opens Settings at the scratchpads, and is done once one exists

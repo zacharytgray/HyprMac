@@ -51,11 +51,10 @@ enum WhatsNewFeatures {
             credit: "gtkatakura"
         ),
         WhatsNewFeature(
-            icon: "testtube.2",
-            title: "Experimental Switches",
-            description: "Two changes to try: focus returns to the window you left on a workspace, and Hypr+Shift+arrow swaps across monitors. On in betas.",
-            credit: "nasrullo-m and gtkatakura",
-            action: openExperimental()
+            icon: "rectangle.2.swap",
+            title: "Better Switching",
+            description: "Coming back to a workspace focuses the window you left there. At a screen's edge, Hypr+Shift+arrow swaps with the nearest window on the next monitor.",
+            credit: "nasrullo-m and gtkatakura"
         ),
         WhatsNewFeature(
             icon: "arrow.clockwise",
@@ -106,23 +105,6 @@ extension WhatsNewFeatures {
             isDone: { !config.scratchpads.isEmpty },
             perform: {
                 hyprLog(.notice, .lifecycle, "what's new: opened settings at scratchpads")
-                open()
-            })
-    }
-}
-
-extension WhatsNewFeatures {
-    /// Opens Settings → Advanced at the Experimental card. Never done: the
-    /// switches are on in betas already, so the button only shows them.
-    static func openExperimental(open: @escaping () -> Void = {
-                                     SettingsWindow.show(.advanced, at: .experimental)
-                                 }) -> WhatsNewAction {
-        WhatsNewAction(
-            title: "Show Switches",
-            doneTitle: "Shown",
-            isDone: { false },
-            perform: {
-                hyprLog(.notice, .lifecycle, "what's new: opened settings at experimental")
                 open()
             })
     }
