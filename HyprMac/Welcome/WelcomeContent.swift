@@ -45,6 +45,12 @@ enum WhatsNewFeatures {
             action: setUpScratchpad()
         ),
         WhatsNewFeature(
+            icon: "hand.draw",
+            title: "Trackpad Swipe",
+            description: "Swipe three fingers sideways on the trackpad. A quick flick switches workspaces, and a slower swipe opens the overview to pick one. Settings → Mouse turns it off, flips the direction, and flags macOS gestures that clash.",
+            credit: "gtkatakura"
+        ),
+        WhatsNewFeature(
             icon: "testtube.2",
             title: "Experimental Switches",
             description: "Two changes to try: focus returns to the window you left on a workspace, and Hypr+Shift+arrow swaps across monitors. On in betas.",
