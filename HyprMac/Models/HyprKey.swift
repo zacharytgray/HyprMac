@@ -164,6 +164,38 @@ enum HyprKey: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// Device-dependent left/right modifier bit (`NX_DEVICEL*KEYMASK` /
+    /// `NX_DEVICER*KEYMASK` from `IOKit/hidsystem/IOLLEvent.h`). Real
+    /// hardware `flagsChanged` events carry this per-side bit alongside
+    /// `nativeModifierFlag(for:)`; synthetic events may omit it.
+    static func deviceModifierMask(for keyCode: UInt16) -> UInt64? {
+        switch Int(keyCode) {
+        case kVK_Control: return UInt64(NX_DEVICELCTLKEYMASK)
+        case kVK_RightControl: return UInt64(NX_DEVICERCTLKEYMASK)
+        case kVK_Shift: return UInt64(NX_DEVICELSHIFTKEYMASK)
+        case kVK_RightShift: return UInt64(NX_DEVICERSHIFTKEYMASK)
+        case kVK_Command: return UInt64(NX_DEVICELCMDKEYMASK)
+        case kVK_RightCommand: return UInt64(NX_DEVICERCMDKEYMASK)
+        case kVK_Option: return UInt64(NX_DEVICELALTKEYMASK)
+        case kVK_RightOption: return UInt64(NX_DEVICERALTKEYMASK)
+        default: return nil
+        }
+    }
+
+    static func siblingModifierKeyCode(for keyCode: UInt16) -> UInt16? {
+        switch Int(keyCode) {
+        case kVK_Control: return UInt16(kVK_RightControl)
+        case kVK_RightControl: return UInt16(kVK_Control)
+        case kVK_Shift: return UInt16(kVK_RightShift)
+        case kVK_RightShift: return UInt16(kVK_Shift)
+        case kVK_Command: return UInt16(kVK_RightCommand)
+        case kVK_RightCommand: return UInt16(kVK_Command)
+        case kVK_Option: return UInt16(kVK_RightOption)
+        case kVK_RightOption: return UInt16(kVK_Option)
+        default: return nil
+        }
+    }
+
     static func isNativeModifierKeyCode(_ keyCode: UInt16) -> Bool {
         nativeModifierFlag(for: keyCode) != nil
     }

@@ -502,7 +502,16 @@ class HotkeyManager {
     /// on their keyUp, with the sleep/wake/tap-disabled resets as backstop.
     private func isHyprKeyActuallyDown(eventFlags: CGEventFlags) -> Bool? {
         guard let nativeFlag = hyprKey.nativeModifierFlag else { return nil }
-        return eventFlags.contains(nativeFlag)
+        guard eventFlags.contains(nativeFlag) else { return false }
+        if let deviceMask = HyprKey.deviceModifierMask(for: hyprKey.keyCode),
+           let siblingKeyCode = HyprKey.siblingModifierKeyCode(for: hyprKey.keyCode),
+           let siblingMask = HyprKey.deviceModifierMask(for: siblingKeyCode) {
+            let raw = eventFlags.rawValue
+            if (raw & (deviceMask | siblingMask)) != 0 {
+                return (raw & deviceMask) != 0
+            }
+        }
+        return true
     }
 
     /// Runs on the tap thread, per keystroke. Holds `stateLock` for the
@@ -513,7 +522,7 @@ class HotkeyManager {
         defer { stateLock.unlock() }
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         lastKeyEventAt = now()
-        trackModifierState(type, keyCode)
+        trackModifierState(type, event, keyCode)
 
         // track the configured physical key as our logical Hypr modifier
         if keyCode == hyprKey.keyCode {
@@ -546,14 +555,27 @@ class HotkeyManager {
         // and breaks up a double tap
         if type != .keyUp { doubleTap.otherKeyDown() }
 
+        // If a sibling modifier's flagsChanged revealed the native Hypr key is
+        // no longer held (e.g. its release was lost to Secure Input), drop the
+        // stale held state immediately.
+        if type == .flagsChanged, hyprKeyDown, hyprKey.isNativeModifier,
+           !pressedModifierKeyCodes.contains(hyprKey.keyCode) {
+            hyprLog(.notice, .hotkey, "stale hyprKeyDown detected on flagsChanged keyCode=\(keyCode) — HID says \(hyprKey.displayName) is up; clearing")
+            setHyprKeyDown(false)
+        }
+
         // sanity check on every non-Hypr keyDown: if we think Hypr is held
         // but the keyDown's flags say it isn't, our state is stale (dropped
         // keyUp from sleep, lock, modal sheet, etc.). clear before packing
         // flags so this stroke doesn't get routed as a chord. only native
         // modifier Hypr keys can answer; the rest fall back to their keyUp
         // and the sleep/wake/tap-disabled paths.
+        if type == .keyDown {
+            reconcileModifierState(with: event.flags)
+        }
         if type == .keyDown, hyprKeyDown, isHyprKeyActuallyDown(eventFlags: event.flags) == false {
             hyprLog(.notice, .hotkey, "stale hyprKeyDown detected on keyCode=\(keyCode) — HID says \(hyprKey.displayName) is up; clearing")
+            pressedModifierKeyCodes.remove(hyprKey.keyCode)
             setHyprKeyDown(false)
         }
 
@@ -649,11 +671,59 @@ class HotkeyManager {
         return flags
     }
 
-    private func trackModifierState(_ type: CGEventType, _ keyCode: UInt16) {
-        guard type == .flagsChanged,
-              HyprKey.isNativeModifierKeyCode(keyCode) else { return }
+    private func reconcileModifierState(with flags: CGEventFlags) {
+        guard !pressedModifierKeyCodes.isEmpty else { return }
+        let raw = flags.rawValue
+        pressedModifierKeyCodes = pressedModifierKeyCodes.filter { code in
+            guard let nativeFlag = HyprKey.nativeModifierFlag(for: code) else { return false }
+            guard flags.contains(nativeFlag) else { return false }
+            if let deviceMask = HyprKey.deviceModifierMask(for: code),
+               let siblingKeyCode = HyprKey.siblingModifierKeyCode(for: code),
+               let siblingMask = HyprKey.deviceModifierMask(for: siblingKeyCode),
+               (raw & (deviceMask | siblingMask)) != 0 {
+                return (raw & deviceMask) != 0
+            }
+            return true
+        }
+    }
 
-        if pressedModifierKeyCodes.contains(keyCode) {
+    private func trackModifierState(_ type: CGEventType, _ event: CGEvent, _ keyCode: UInt16) {
+        guard type == .flagsChanged,
+              let nativeFlag = HyprKey.nativeModifierFlag(for: keyCode),
+              let deviceMask = HyprKey.deviceModifierMask(for: keyCode),
+              let siblingKeyCode = HyprKey.siblingModifierKeyCode(for: keyCode),
+              let siblingDeviceMask = HyprKey.deviceModifierMask(for: siblingKeyCode) else { return }
+
+        let flags = event.flags
+        // When the generic modifier flag is clear, neither side is held.
+        // Deriving state from the event flags prevents a missed flagsChanged
+        // (Secure Input, USB reconnect, sleep) from inverting tracked state.
+        guard flags.contains(nativeFlag) else {
+            pressedModifierKeyCodes.remove(keyCode)
+            pressedModifierKeyCodes.remove(siblingKeyCode)
+            return
+        }
+
+        let raw = flags.rawValue
+        let pairDeviceMask = deviceMask | siblingDeviceMask
+        if (raw & pairDeviceMask) != 0 {
+            if (raw & deviceMask) != 0 {
+                pressedModifierKeyCodes.insert(keyCode)
+            } else {
+                pressedModifierKeyCodes.remove(keyCode)
+            }
+            if (raw & siblingDeviceMask) != 0 {
+                pressedModifierKeyCodes.insert(siblingKeyCode)
+            } else {
+                pressedModifierKeyCodes.remove(siblingKeyCode)
+            }
+        } else if !pressedModifierKeyCodes.contains(siblingKeyCode) {
+            // Synthetic event carrying only the generic flag, with no sibling
+            // tracked as held: this key must be down.
+            pressedModifierKeyCodes.insert(keyCode)
+        } else if pressedModifierKeyCodes.contains(keyCode) {
+            // Synthetic event with both sides tracked and the generic flag
+            // still set: fall back to toggling this side.
             pressedModifierKeyCodes.remove(keyCode)
         } else {
             pressedModifierKeyCodes.insert(keyCode)

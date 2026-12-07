@@ -381,6 +381,7 @@ final class DefaultKeybindsTests: XCTestCase {
             keyboardEventSource: nil,
             virtualKey: CGKeyCode(HyprKey.rightCommand.keyCode),
             keyDown: true)!
+        hyprDown.flags = .maskCommand
         XCTAssertNotNil(manager.handleEvent(.flagsChanged, hyprDown), "paused: macOS sees the key too")
 
         XCTAssertNil(manager.handleEvent(.keyDown, chord(kVK_ANSI_P)))
