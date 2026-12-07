@@ -122,16 +122,10 @@ final class WorkspaceOrchestrator {
     /// focused at the switch clears the entry and goes in
     /// `departedFocusedTile` instead.
     private(set) var departedFocusedFloater: [Int: CGWindowID] = [:]
-    /// Per workspace, the tile that had focus when a switch hid it. With
-    /// "Return to the window you left" on, coming back focuses it again
-    /// instead of the first tile in the walk. Off, the switch's usual pick
-    /// stands. A floater focused at the switch clears the entry.
+    /// Per workspace, the tile that had focus when a switch hid it. Coming
+    /// back focuses it again instead of the first tile in the walk. A
+    /// floater focused at the switch clears the entry.
     private(set) var departedFocusedTile: [Int: CGWindowID] = [:]
-    /// The Experimental switch "Return to the window you left". A seam so a
-    /// test can set it.
-    var returnsToLeftWindow: () -> Bool = {
-        ExperimentalSettings.shared.isOn(.returnToLeftWindow)
-    }
     // the rule that keeps a window floating (Never tile or a float rule),
     // nil when none does. FloatingWindowController.floatRule(for:)
     var floatRule: (HyprWindow) -> FloatingRuleVerdict? = { _ in nil }
@@ -535,10 +529,10 @@ final class WorkspaceOrchestrator {
         if result.alreadyVisible {
             // workspace is showing on result.screen — just focus it
             let visibleWindows = allWindows.filter { result.toShow.contains($0.windowID) }
-            // with "Return to the window you left" on, the window that
-            // already has focus here keeps it: pressing the key for the
-            // workspace you are on doesn't move focus to the first tile
-            let focusedHere = returnsToLeftWindow() ? focusController.lastFocusedID : 0
+            // the window that already has focus here keeps it: pressing the
+            // key for the workspace you are on doesn't move focus to the
+            // first tile
+            let focusedHere = focusController.lastFocusedID
             if let pick = visibleWindows.first(where: { $0.windowID == preferredWindowID })
                 ?? visibleWindows.first(where: { $0.windowID == maximizedHere })
                 ?? visibleWindows.first(where: { $0.windowID == focusedHere })
@@ -664,10 +658,10 @@ final class WorkspaceOrchestrator {
         }
         let maximized = newWorkspaceWindows.first { $0.windowID == maximizedHere }
         // the tile focused when this workspace was left, still tiled here.
-        // used once either way; only "Return to the window you left" picks it
+        // used once
         let departedTile = departedFocusedTile.removeValue(forKey: number).flatMap { id in
             newWorkspaceWindows.first { $0.windowID == id && !stateCache.floatingWindowIDs.contains(id) }
-        }.flatMap { returnsToLeftWindow() ? $0 : nil }
+        }
         let tiled = newWorkspaceWindows.first { !stateCache.floatingWindowIDs.contains($0.windowID) }
         if let pick = preferred ?? departed ?? maximized ?? departedTile ?? tiled ?? newWorkspaceWindows.first {
             land(on: pick, reason: "switchWorkspace-after-show")

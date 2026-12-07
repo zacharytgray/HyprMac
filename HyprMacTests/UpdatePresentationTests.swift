@@ -164,8 +164,8 @@ final class UpdateChannelTests: XCTestCase {
         XCTAssertTrue(UpdateSettingsText.footer.hasPrefix("Betas come more often"))
         XCTAssertTrue(UpdateSettingsText.footer.contains("next stable release"))
         XCTAssertTrue(UpdateSettingsText.runningBeta("0.30.0-beta.1").contains("0.30.0-beta.1"))
-        // the Experimental card is on in betas, so "beta" finds it too, after the switch
-        XCTAssertEqual(SettingsSearchIndex.matches("beta").map(\.title), ["Get beta updates", "Experimental"])
+        // the Experimental card has no switches in 0.30, so search skips it
+        XCTAssertEqual(SettingsSearchIndex.matches("beta").map(\.title), ["Get beta updates"])
         XCTAssertEqual(SettingsSearchIndex.matches("stable").map(\.title), ["Get beta updates"])
     }
 }

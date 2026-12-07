@@ -21,29 +21,11 @@ struct ExperimentalFeature: Identifiable, Equatable {
     /// "New in 0.30" on the card row
     var tag: String { "New in " + introducedIn }
 
-    /// Coming back to a workspace focuses the tile you left there, and
-    /// pressing the key for the workspace you're on keeps focus where it is.
-    /// Off, a switch focuses the first tile. #116
-    static let returnToLeftWindow = ExperimentalFeature(
-        id: "returnToLeftWindow",
-        title: "Return to the window you left",
-        summary: "Coming back to a workspace focuses the window you left there, not the first one.",
-        icon: "arrow.uturn.backward",
-        introducedIn: "0.30")
-
-    /// Hypr+Shift+arrow at a screen's edge swaps with the next monitor's
-    /// nearest tile. Off, the edge stays a wall. #118
-    static let swapAcrossMonitors = ExperimentalFeature(
-        id: "swapAcrossMonitors",
-        title: "Swap across monitors",
-        summary: "At a screen's edge, Hypr+Shift+arrow swaps the window with the nearest one on the next monitor.",
-        icon: "rectangle.2.swap",
-        introducedIn: "0.30")
-
-    /// Every switch. The card and the checks both read this list. A key
-    /// left behind by a removed switch ("floatFilePanels", now always on)
-    /// is never read.
-    static let all: [ExperimentalFeature] = [returnToLeftWindow, swapAcrossMonitors]
+    /// Every switch. The card and the checks both read this list; the card
+    /// hides while it is empty. A key left behind by a removed switch
+    /// ("floatFilePanels", "returnToLeftWindow", "swapAcrossMonitors", all
+    /// now always on) is never read.
+    static let all: [ExperimentalFeature] = []
 }
 
 /// The switches' stored state. A per-Mac preference in UserDefaults, not a

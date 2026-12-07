@@ -68,45 +68,23 @@ final class ExperimentalFeatureTests: XCTestCase {
         XCTAssertTrue(SettingsSearchIndex.experimentalEntries([]).isEmpty)
     }
 
-    // the registered flags show on the card and in search
-    func testTheRegistryFeedsTheCardAndSearch() {
-        XCTAssertTrue(ExperimentalFeature.all.contains(.returnToLeftWindow))
-        XCTAssertTrue(ExperimentalFeature.all.contains(.swapAcrossMonitors))
+    // no switch is registered in 0.30: the card and its search entries are gone
+    func testTheEmptyRegistryLeavesNoCardOrSearchEntry() {
+        XCTAssertTrue(ExperimentalFeature.all.isEmpty)
         XCTAssertEqual(ExperimentalSettings.shared.features, ExperimentalFeature.all)
-        XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.title == "Experimental" })
-        XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.title == "Return to the window you left" })
-        XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.title == "Swap across monitors" })
+        XCTAssertFalse(SettingsSearchIndex.entries.contains { $0.title == "Experimental" })
+        XCTAssertFalse(SettingsSearchIndex.entries.contains { $0.title == "Return to the window you left" })
+        XCTAssertFalse(SettingsSearchIndex.entries.contains { $0.title == "Swap across monitors" })
     }
 
-    // the id is part of the stored key: never rename it once shipped
-    func testReturnToLeftWindowKeepsItsKey() {
-        XCTAssertEqual(ExperimentalFeature.returnToLeftWindow.defaultsKey,
-                       "HyprMacExperimental.returnToLeftWindow")
-    }
-
-    func testSwapAcrossMonitorsKeepsItsKeyAndIcon() {
-        XCTAssertEqual(ExperimentalFeature.swapAcrossMonitors.defaultsKey,
-                       "HyprMacExperimental.swapAcrossMonitors")
-        XCTAssertNotNil(NSImage(systemSymbolName: ExperimentalFeature.swapAcrossMonitors.icon,
-                                accessibilityDescription: nil))
-    }
-
-    // on in the beta that brings it, off in the 0.30 stable: the edge stays a wall
-    func testSwapAcrossMonitorsFollowsTheBuild() throws {
-        let feature = ExperimentalFeature.swapAcrossMonitors
-        let (beta, defaults) = try settings("0.30.0-beta.1", features: [feature])
-        XCTAssertTrue(beta.isOn(feature))
-        let stable = ExperimentalSettings(features: [feature], defaults: defaults, runningVersion: "0.30.0")
-        XCTAssertFalse(stable.isOn(feature))
-    }
-
-    // Open and Save panels always float now: no row, no search entry, and
-    // a value a 0.30 beta stored changes nothing
-    func testFloatFilePanelsIsNoLongerASwitch() throws {
-        XCTAssertFalse(ExperimentalFeature.all.contains { $0.id == "floatFilePanels" })
+    // the 0.30 beta switches are always on now: no row, no search entry,
+    // and a value a beta stored changes nothing
+    func testRetiredSwitchesAreGone() throws {
+        let retired = ["floatFilePanels", "returnToLeftWindow", "swapAcrossMonitors"]
+        XCTAssertFalse(ExperimentalFeature.all.contains { retired.contains($0.id) })
         XCTAssertFalse(SettingsSearchIndex.entries.contains { $0.title == "Float Open and Save panels" })
         let (store, defaults) = try settings("0.30.0", features: ExperimentalFeature.all)
-        defaults.set(false, forKey: "HyprMacExperimental.floatFilePanels")
+        for id in retired { defaults.set(false, forKey: "HyprMacExperimental." + id) }
         for feature in ExperimentalFeature.all {
             XCTAssertFalse(store.isOn(feature), "\(feature.id) keeps its own default")
         }

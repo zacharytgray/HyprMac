@@ -1227,9 +1227,8 @@ final class ActionDispatcher {
         let intended = tilingEngine.intendedTileRects()
         let frameFor: (HyprWindow) -> CGRect? = { Self.knownFrame($0, intended: intended) }
         guard let target = accessibility.windowInDirection(direction, from: focused, among: windows, frameFor: frameFor) else {
-            // the scratchpad layer is one screen's tree: its edge stays a wall.
-            // with the switch off, every edge is a wall, as before 0.30
-            if layer == nil, ExperimentalSettings.shared.isOn(.swapAcrossMonitors) {
+            // the scratchpad layer is one screen's tree: its edge stays a wall
+            if layer == nil {
                 swapAcrossMonitorEdge(direction, focused: focused, workspace: workspace, screen: screen,
                                       frameFor: frameFor)
             }

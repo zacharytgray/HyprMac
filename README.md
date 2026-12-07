@@ -118,9 +118,9 @@ try them early, turn on **Get beta updates** in Settings → General → Updates
 and you keep the beta you have until the next stable release updates you. **Download Stable**,
 shown there while you run a beta, goes back right away.
 
-Changes to how HyprMac already behaves get a switch in Settings → Advanced → Experimental. They're
-on in betas and off in the first stable release that has them. In 0.30.0 they are "Return to the
-window you left" and "Swap across monitors".
+Changes to how HyprMac already behaves can get a switch in Settings → Advanced → Experimental while
+they're tried. They're on in betas and off in the first stable release that has them. The card only
+shows while there is a switch; 0.30.0 has none.
 
 From the first beta on, Homebrew has `brew install --cask zacharytgray/hyprmac/hyprmac@beta`
 (uninstall `hyprmac` first), and Nix has `packages.<system>.hyprmac-beta`.
@@ -268,7 +268,7 @@ full reference lives at [hyprmac.app/guides/keybinds](https://hyprmac.app/guides
 |----------|--------|
 | `Hypr + ←/→/↑/↓` | Focus window in direction |
 | `Hypr + ]` / `Hypr + [` | Focus the next or previous tile, clockwise from the top left, wrapping around. Floating windows are skipped |
-| `Hypr + Shift + ←/→/↑/↓` | Swap window in direction; at a monitor edge, swap with the nearest tile on the adjacent monitor (Experimental switch) |
+| `Hypr + Shift + ←/→/↑/↓` | Swap window in direction; at a monitor edge, swap with the nearest tile on the adjacent monitor |
 | `Hypr + Ctrl + ←/→/↑/↓` | Move window to the adjacent monitor in that direction |
 | `Hypr + Ctrl + Shift + ←/→/↑/↓` | Resize focused window in direction |
 | `Hypr + 1–9` / `Hypr + 0` | Switch to workspace 1–9 / workspace 10 |

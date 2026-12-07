@@ -55,7 +55,9 @@ switch in Settings → Advanced → Experimental. Add an `ExperimentalFeature` t
 `ExperimentalFeature.all` in `HyprMac/App/ExperimentalFeature.swift` with an
 id, title, one-sentence summary, icon and `introducedIn` (`"0.30"`), and gate
 the change on `ExperimentalSettings.shared.isOn(_:)`. The card and its search
-entries appear once the list has one.
+entries appear once the list has one. The list is empty in 0.30.0: its beta
+switches (`floatFilePanels`, `returnToLeftWindow`, `swapAcrossMonitors`)
+became always on.
 
 The default follows the build: on in any beta, off in the first stable of
 `introducedIn` (0.30.x), and on from the next minor version (0.31.0-beta.1

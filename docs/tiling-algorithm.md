@@ -201,9 +201,9 @@ window on its visible workspace, or the scratchpad layer up, the key does
 nothing, as before. The target is picked only from that screen's tree, so a
 window not admitted yet is never picked. Each arriving window ends a Hypr+F
 maximize on its new screen, as a newcomer does; a refusal that restores the
-trees brings the maximize back. It sits behind the "Swap across monitors"
-switch in Settings → Advanced → Experimental (`swapAcrossMonitors`). Off, every
-screen edge is a wall, as before.
+trees brings the maximize back. It has no setting; 0.30 betas had it behind
+the Experimental switch "Swap across monitors", and the
+`HyprMacExperimental.swapAcrossMonitors` key it may have left is never read.
 
 The swap asks no app before its glide starts. The target comes from the
 focused window's tree (or the other screen's tree), judged by the trees'
