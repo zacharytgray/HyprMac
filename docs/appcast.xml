@@ -3,6 +3,15 @@
     <channel>
         <title>HyprMac</title>
         <item>
+            <title>0.30.1</title>
+            <pubDate>Tue, 08 Dec 2026 14:56:58 -0600</pubDate>
+            <sparkle:phasedRolloutInterval>43200</sparkle:phasedRolloutInterval>
+            <sparkle:version>300199</sparkle:version>
+            <sparkle:shortVersionString>0.30.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/zacharytgray/HyprMac/releases/download/v0.30.1/HyprMac.dmg" length="12641234" type="application/octet-stream" sparkle:edSignature="d9mjJPUdRhXaD7z7BknufaySuGkw+skyikuRjKN7EC7LPs/bVm08HVcPsP7GdlgPUupWA3VVJoirWCxx7a/sDg=="/>
+        </item>
+        <item>
             <title>0.30.0</title>
             <pubDate>Mon, 07 Dec 2026 16:29:38 -0600</pubDate>
             <sparkle:phasedRolloutInterval>43200</sparkle:phasedRolloutInterval>
@@ -28,14 +37,6 @@
             <sparkle:shortVersionString>0.29.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
             <enclosure url="https://github.com/zacharytgray/HyprMac/releases/download/v0.29.1/HyprMac.dmg" length="11175200" type="application/octet-stream" sparkle:edSignature="YJOfX0m4IRtqtO6TLLprR4T5Nm5fL+euQia8ga44jG29KoAv+6MoY+pZ4rqqhpjwUuuVSrYo67VRWGbLbsXzBg=="/>
-        </item>
-        <item>
-            <title>0.29.0</title>
-            <pubDate>Tue, 24 Nov 2026 18:01:42 -0600</pubDate>
-            <sparkle:version>117</sparkle:version>
-            <sparkle:shortVersionString>0.29.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/zacharytgray/HyprMac/releases/download/v0.29.0/HyprMac.dmg" length="11152242" type="application/octet-stream" sparkle:edSignature="oSfWXAUj1HrqBa1wl+cUtnIUAw144+XYW0O5LZlswJI0iigMeGDCE6YS5M0JwuKm0nXMMsnGRNgxtP05y34EDQ=="/>
         </item>
     </channel>
 </rss>
