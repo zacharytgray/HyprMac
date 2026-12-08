@@ -551,8 +551,13 @@ last left (`departedFocusedFloater`), the maximized tile, the tile that had
 focus when it was left (`departedFocusedTile`), the first tile, then any
 window. The floater comes back in front, the way the user left it. A tile
 focused when the workspace was left clears the floater's entry, so the
-floaters tuck behind it as usual. A press for a workspace already showing
-keeps the window that has focus there, ahead of the first tile. Neither has
+floaters tuck behind it as usual. "Left" means hidden by a switch while
+focused, or focus moving to a window on another workspace: a switch to the
+workspace showing on another monitor, the mouse or a direction key
+(`noteFocusLeft`, fed by `FocusStateController.onMove`). A press for a
+workspace already showing keeps the window that has focus there. When focus
+is on another monitor, it takes the same remembered floater or tile instead,
+ahead of the first tile. Neither has
 a setting; 0.30 betas had them behind the Experimental switch "Return to the
 window you left", and the `HyprMacExperimental.returnToLeftWindow` key it
 may have left is never read. A floater whose reveal kept its saved frame (its app could

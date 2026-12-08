@@ -486,6 +486,7 @@
 		E9B9A545BD953008B7AF47A5 /* FloaterStandInPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05717140826ED322F9963258 /* FloaterStandInPlan.swift */; };
 		EA0FCBAAE3BAE750A2FB2E5F /* AdjustedPassKnownFloorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C7692E57D849E1C7214BA9C /* AdjustedPassKnownFloorTests.swift */; };
 		EA8FC0F77CB146BAD8B35CBE /* WindowStateCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 901F153AA3906FE161498E58 /* WindowStateCacheTests.swift */; };
+		EA8FE09C987B2C21526A08C4 /* CrossDisplayFocusMemoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF2350018125461DE8D51BFF /* CrossDisplayFocusMemoryTests.swift */; };
 		EABEFF5EE2EE6EEABE6956EB /* FrameSizingTransaction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D8F5AAFA837B55AEB2831E8 /* FrameSizingTransaction.swift */; };
 		EAD93287EB51947EF49B40DE /* ForceInsertWindowFallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0C8D3EAFB70C82B163D2DAA /* ForceInsertWindowFallbackTests.swift */; };
 		EAF0DF45A4741C259DF350CA /* ForgottenWindowCleanupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFF82BFB0DD5A67058F96BE9 /* ForgottenWindowCleanupTests.swift */; };
@@ -949,6 +950,7 @@
 		FC4754A615E4871D79F5D066 /* WorkspacePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspacePicker.swift; sourceTree = "<group>"; };
 		FD2BC02F0136AD3E9487369D /* HyprKeySystemGuidance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HyprKeySystemGuidance.swift; sourceTree = "<group>"; };
 		FE971E5CC4CD3EC5E67AC60D /* StatusExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusExport.swift; sourceTree = "<group>"; };
+		FF2350018125461DE8D51BFF /* CrossDisplayFocusMemoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrossDisplayFocusMemoryTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1214,6 +1216,7 @@
 				B4661C01D50479A0D4762289 /* ConfigStoreSafetyTests.swift */,
 				B4B8A362BCC405405997D733 /* ConfigStoreWatcherTests.swift */,
 				27E1D4391AFE7A5802FF00C4 /* ConfigUpdateCoordinatorTests.swift */,
+				FF2350018125461DE8D51BFF /* CrossDisplayFocusMemoryTests.swift */,
 				D69DC45709436657D8D4925A /* CrossMonitorMoveRecoveryTests.swift */,
 				0340E39E1A2FD9BE5C2790F4 /* CursorMonitorPlacementTests.swift */,
 				92C350B5FCD0242E1993F822 /* DebugLogFileTests.swift */,
@@ -2058,6 +2061,7 @@
 				02EE6C2183BF202395DDC3C7 /* ConfigStoreSafetyTests.swift in Sources */,
 				DE18F2DAE4D0C80F9135D9A1 /* ConfigStoreWatcherTests.swift in Sources */,
 				C4C0FB5F11923E54D785E16B /* ConfigUpdateCoordinatorTests.swift in Sources */,
+				EA8FE09C987B2C21526A08C4 /* CrossDisplayFocusMemoryTests.swift in Sources */,
 				1572D4138929F7D5B8E2D1A8 /* CrossMonitorMoveRecoveryTests.swift in Sources */,
 				97351C68BADE4C0E663C01BA /* CursorMonitorPlacementTests.swift in Sources */,
 				9A7B1CB7BE53FAD102B90AE5 /* DebugLogFileTests.swift in Sources */,

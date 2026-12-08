@@ -167,6 +167,7 @@ final class WorkspaceOrchestrator {
         }
         self.warpToWindow = { [weak cursorManager] in cursorManager?.warpToCenter(of: $0) }
         self.warpCursor = { [weak cursorManager] in cursorManager?.warp(to: $0) }
+        focusController.onMove = { [weak self] from, to in self?.noteFocusLeft(from, for: to) }
     }
 
     // MARK: - switch
@@ -375,20 +376,52 @@ final class WorkspaceOrchestrator {
     }
 
     /// A switch is hiding `hiding`. When the focused window is among them,
-    /// remember it for that workspace: a floater in `departedFocusedFloater`,
-    /// a tile in `departedFocusedTile`, each clearing the other. Focus on
-    /// another screen says nothing about this workspace, so the entries stay.
+    /// remember it for that workspace. Focus on another screen says nothing
+    /// about this workspace, so the entries stay.
     private func noteDepartedFocus(hiding: Set<CGWindowID>) {
         let focused = focusController.lastFocusedID
         guard focused != 0, hiding.contains(focused),
               let workspace = workspaceManager.workspaceFor(focused) else { return }
-        if stateCache.floatingWindowIDs.contains(focused) {
-            departedFocusedFloater[workspace] = focused
+        rememberDepartedFocus(focused, on: workspace)
+    }
+
+    /// Focus moved from `from` to `to`. When `to` is on another workspace,
+    /// such as one already showing on another screen, remember `from` for
+    /// its workspace. Coming back to that workspace, still showing, focuses
+    /// it again instead of the first tile.
+    func noteFocusLeft(_ from: CGWindowID, for to: CGWindowID) {
+        guard from != 0, to != 0, let workspace = workspaceManager.workspaceFor(from),
+              !ScratchpadID.isScratchpad(workspace),
+              workspaceManager.workspaceFor(to) != workspace else { return }
+        rememberDepartedFocus(from, on: workspace)
+    }
+
+    /// a floater in `departedFocusedFloater`, a tile in
+    /// `departedFocusedTile`, each clearing the other
+    private func rememberDepartedFocus(_ id: CGWindowID, on workspace: Int) {
+        if stateCache.floatingWindowIDs.contains(id) {
+            departedFocusedFloater[workspace] = id
             departedFocusedTile.removeValue(forKey: workspace)
         } else {
             departedFocusedFloater.removeValue(forKey: workspace)
-            departedFocusedTile[workspace] = focused
+            departedFocusedTile[workspace] = id
         }
+    }
+
+    /// The floater and the tile remembered for `number`, each only while it
+    /// is among `windows` and still floating or tiled. A floater still
+    /// parked with its saved frame is not taken: its reveal was deferred.
+    /// Used once.
+    private func takeDepartedFocus(_ number: Int, among windows: [HyprWindow])
+        -> (floater: HyprWindow?, tile: HyprWindow?) {
+        let floater = departedFocusedFloater.removeValue(forKey: number).flatMap { id in
+            windows.first { $0.windowID == id && stateCache.floatingWindowIDs.contains(id)
+                && workspaceManager.savedFloatingFrame(for: id) == nil }
+        }
+        let tile = departedFocusedTile.removeValue(forKey: number).flatMap { id in
+            windows.first { $0.windowID == id && !stateCache.floatingWindowIDs.contains(id) }
+        }
+        return (floater, tile)
     }
 
     private func rejectTransfer(_ window: HyprWindow, message: String) {
@@ -532,10 +565,15 @@ final class WorkspaceOrchestrator {
             // the window that already has focus here keeps it: pressing the
             // key for the workspace you are on doesn't move focus to the
             // first tile
-            let focusedHere = focusController.lastFocusedID
+            let focusedHere = visibleWindows.first { $0.windowID == focusController.lastFocusedID }
+            // focus is on another screen: the window it left this workspace
+            // from, the way a return to a hidden workspace picks it
+            let departed = focusedHere == nil ? takeDepartedFocus(number, among: visibleWindows) : (floater: nil, tile: nil)
             if let pick = visibleWindows.first(where: { $0.windowID == preferredWindowID })
+                ?? departed.floater
                 ?? visibleWindows.first(where: { $0.windowID == maximizedHere })
-                ?? visibleWindows.first(where: { $0.windowID == focusedHere })
+                ?? focusedHere
+                ?? departed.tile
                 ?? visibleWindows.first(where: { !stateCache.floatingWindowIDs.contains($0.windowID) })
                 ?? visibleWindows.first {
                 land(on: pick, reason: "switchWorkspace-already-visible")
@@ -649,21 +687,13 @@ final class WorkspaceOrchestrator {
         // any floating window before giving up. only warp+hide if truly empty.
         let newWorkspaceWindows = allWindows.filter { result.toShow.contains($0.windowID) }
         let preferred = newWorkspaceWindows.first { $0.windowID == preferredWindowID }
-        // the floater focused when this workspace was left, still floating
-        // here, and back on screen: a reveal that kept its saved frame (its
-        // app could not say whether it is in full screen) left it parked
-        let departed = departedFocusedFloater.removeValue(forKey: number).flatMap { id in
-            newWorkspaceWindows.first { $0.windowID == id && stateCache.floatingWindowIDs.contains(id)
-                && workspaceManager.savedFloatingFrame(for: id) == nil }
-        }
+        // the floater or tile focused when this workspace was left, still
+        // here. a reveal that kept a floater's saved frame (its app could not
+        // say whether it is in full screen) left it parked, so it is skipped
+        let departed = takeDepartedFocus(number, among: newWorkspaceWindows)
         let maximized = newWorkspaceWindows.first { $0.windowID == maximizedHere }
-        // the tile focused when this workspace was left, still tiled here.
-        // used once
-        let departedTile = departedFocusedTile.removeValue(forKey: number).flatMap { id in
-            newWorkspaceWindows.first { $0.windowID == id && !stateCache.floatingWindowIDs.contains(id) }
-        }
         let tiled = newWorkspaceWindows.first { !stateCache.floatingWindowIDs.contains($0.windowID) }
-        if let pick = preferred ?? departed ?? maximized ?? departedTile ?? tiled ?? newWorkspaceWindows.first {
+        if let pick = preferred ?? departed.floater ?? maximized ?? departed.tile ?? tiled ?? newWorkspaceWindows.first {
             land(on: pick, reason: "switchWorkspace-after-show")
         } else {
             warpToEmptyScreen(result.screen, cursorScreen: currentScreen)
