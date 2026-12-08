@@ -4,8 +4,15 @@ import XCTest
 import Carbon
 
 final class WelcomeContentTests: XCTestCase {
-    func testWhatsNewDescribesOnlyThe0300Changes() {
-        let features = WhatsNewFeatures.current
+    func testWhatsNewDescribesOnlyThe0301Changes() {
+        // 0.30.1's fix comes first; 0.30.0's entries stay for anyone skipping it
+        let all = WhatsNewFeatures.current
+        XCTAssertEqual(all[0].title, "Focus Returns Across Monitors")
+        XCTAssertTrue(all[0].description.contains("other monitor"))
+        XCTAssertNil(all[0].action)
+        XCTAssertNil(all[0].credit)
+        XCTAssertNotNil(NSImage(systemSymbolName: all[0].icon, accessibilityDescription: nil))
+        let features = Array(all.dropFirst())
 
         XCTAssertEqual(features.map(\.title), ["Custom Scratchpads", "Trackpad Swipe", "Better Switching",
                                                "Focus Next and Previous", "Menu Bar Numbers", "Fixes"])

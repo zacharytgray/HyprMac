@@ -38,6 +38,11 @@ enum WhatsNewFeatures {
     // update this before each release — see docs/release.md
     static let current: [WhatsNewFeature] = [
         WhatsNewFeature(
+            icon: "display.2",
+            title: "Focus Returns Across Monitors",
+            description: "Switch to the workspace on your other monitor and back, and focus returns to the window you left instead of the first tile."
+        ),
+        WhatsNewFeature(
             icon: "tray.2",
             title: "Custom Scratchpads",
             description: "Give an app its own scratchpad and key. The key opens the app and shows or hides its windows. Key recorders now say what holds a taken key.",
