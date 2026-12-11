@@ -1008,6 +1008,7 @@ Synced over iCloud when sync is on.
 | `restoreLayoutOnLaunch` | boolean | — | `false` | General → Startup |
 | `overlayAppearance` | string | `system`, `light`, `dark` | `system` | Appearance → Overlays → Overlay look |
 | `overlayAccentHex` | hex color | — | none (cyan and magenta) | Appearance → Overlays → Overlay accent |
+| `showWorkspaceSwitchHUD` | boolean | — | `true` | Appearance → Overlays → Workspace switch HUD |
 | `showFocusBorder` | boolean | — | `false` | Appearance → Focus indicator |
 | `focusBracketStyle` | string | `rounded`, `off` | `rounded` | Appearance → Focus indicator |
 | `focusBracketColorHex` | hex color | — | none (black) | Appearance → Colors → Corner marks |
