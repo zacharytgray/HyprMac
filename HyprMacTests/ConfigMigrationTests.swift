@@ -163,6 +163,7 @@ final class ConfigMigrationTests: XCTestCase {
         workspaceNames: ["4": "term"],
         keepFloatingWindowsInFront: true,
         focusBorderFlash: false,
+        showWorkspaceSwitchHUD: false,
         doubleTapHyprTogglesCapsLock: true,
         offeredDefaultKeys: ["toggleMaximize"],
         // both differ from the defaults
@@ -177,6 +178,7 @@ final class ConfigMigrationTests: XCTestCase {
         "dimInactiveWindows", "dimIntensity", "mouseHoverPollHz", "chromeFadeDurationSec",
         "windowCornerRadius", "scratchpadTileByDefault", "scratchpadRegionInset",
         "restoreLayoutOnLaunch", "windowRules", "workspaceNames", "focusBorderFlash",
+        "showWorkspaceSwitchHUD",
         "doubleTapHyprTogglesCapsLock", "keepFloatingWindowsInFront", "offeredDefaultKeys",
         "swipeBetweenWorkspaces", "swipeDirection",
     ]

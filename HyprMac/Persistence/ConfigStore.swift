@@ -916,6 +916,7 @@ struct SavedConfig: Codable {
     var keepFloatingWindowsInFront: Bool? = nil
     var animateFocusIndicator: Bool? = nil
     var focusBorderFlash: Bool? = nil
+    var showWorkspaceSwitchHUD: Bool? = nil
     var doubleTapHyprTogglesCapsLock: Bool? = nil
     // custom scratchpads. nil when there are none, so a config without one
     // is written as before. an older build drops it on save; UserConfig
@@ -965,6 +966,7 @@ extension SavedConfig {
         case keepFloatingWindowsInFront
         case animateFocusIndicator
         case focusBorderFlash
+        case showWorkspaceSwitchHUD
         case doubleTapHyprTogglesCapsLock
         case scratchpads
         case offeredDefaultKeys
@@ -1045,6 +1047,7 @@ extension SavedConfig {
         self.keepFloatingWindowsInFront = Self.tolerant(c, .keepFloatingWindowsInFront)
         self.animateFocusIndicator = Self.tolerant(c, .animateFocusIndicator)
         self.focusBorderFlash = Self.tolerant(c, .focusBorderFlash)
+        self.showWorkspaceSwitchHUD = Self.tolerant(c, .showWorkspaceSwitchHUD)
         self.doubleTapHyprTogglesCapsLock = Self.tolerant(c, .doubleTapHyprTogglesCapsLock)
         self.scratchpads = Self.tolerantScratchpads(c)
         self.offeredDefaultKeys = Self.tolerant(c, .offeredDefaultKeys)

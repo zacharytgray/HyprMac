@@ -113,6 +113,10 @@ class UserConfig: ObservableObject {
     @Published var focusBorderFlash: Bool {
         didSet { persistRuntimeChange() }
     }
+    // the workspace number HUD on a switch. read at each switch
+    @Published var showWorkspaceSwitchHUD: Bool {
+        didSet { persistRuntimeChange() }
+    }
     // hex string like "007AFF" — nil means brand cyan
     @Published var focusBorderColorHex: String? {
         didSet { persistRuntimeChange() }
@@ -383,6 +387,7 @@ class UserConfig: ObservableObject {
             self.overlayAppearance = saved.overlayAppearance ?? UserConfigDefaults.overlayAppearance
             self.showFocusBorder = saved.showFocusBorder ?? UserConfigDefaults.showFocusBorder
             self.focusBorderFlash = saved.focusBorderFlash ?? UserConfigDefaults.focusBorderFlash
+            self.showWorkspaceSwitchHUD = saved.showWorkspaceSwitchHUD ?? UserConfigDefaults.showWorkspaceSwitchHUD
             self.focusBorderColorHex = saved.focusBorderColorHex
             self.floatingBorderColorHex = saved.floatingBorderColorHex
             self.focusBracketStyle = saved.focusBracketStyle ?? UserConfigDefaults.focusBracketStyle
@@ -428,6 +433,7 @@ class UserConfig: ObservableObject {
             self.overlayAppearance = UserConfigDefaults.overlayAppearance
             self.showFocusBorder = UserConfigDefaults.showFocusBorder
             self.focusBorderFlash = UserConfigDefaults.focusBorderFlash
+            self.showWorkspaceSwitchHUD = UserConfigDefaults.showWorkspaceSwitchHUD
             self.focusBorderColorHex = nil
             self.floatingBorderColorHex = nil
             self.focusBracketStyle = UserConfigDefaults.focusBracketStyle
@@ -634,6 +640,7 @@ class UserConfig: ObservableObject {
             keepFloatingWindowsInFront: keepFloatingWindowsInFront,
             animateFocusIndicator: animateFocusIndicator,
             focusBorderFlash: focusBorderFlash,
+            showWorkspaceSwitchHUD: showWorkspaceSwitchHUD,
             doubleTapHyprTogglesCapsLock: doubleTapHyprTogglesCapsLock,
             scratchpads: scratchpads.isEmpty ? nil : scratchpads,
             // every default has been offered once a load is done. names a
@@ -674,6 +681,7 @@ class UserConfig: ObservableObject {
         workspaceMonitorsPerDisplaySet = []
         showFocusBorder = UserConfigDefaults.showFocusBorder
         focusBorderFlash = UserConfigDefaults.focusBorderFlash
+        showWorkspaceSwitchHUD = UserConfigDefaults.showWorkspaceSwitchHUD
         focusBorderColorHex = nil
         floatingBorderColorHex = nil
         overlayAccentHex = nil
@@ -744,6 +752,7 @@ class UserConfig: ObservableObject {
         windowCornerRadiusOverride = nil
         showFocusBorder = UserConfigDefaults.showFocusBorder
         focusBorderFlash = UserConfigDefaults.focusBorderFlash
+        showWorkspaceSwitchHUD = UserConfigDefaults.showWorkspaceSwitchHUD
         focusBorderColorHex = nil
         floatingBorderColorHex = nil
         overlayAccentHex = nil
@@ -878,6 +887,7 @@ class UserConfig: ObservableObject {
         overlayAppearance = saved.overlayAppearance ?? UserConfigDefaults.overlayAppearance
         showFocusBorder = saved.showFocusBorder ?? UserConfigDefaults.showFocusBorder
         focusBorderFlash = saved.focusBorderFlash ?? UserConfigDefaults.focusBorderFlash
+        showWorkspaceSwitchHUD = saved.showWorkspaceSwitchHUD ?? UserConfigDefaults.showWorkspaceSwitchHUD
         focusBorderColorHex = saved.focusBorderColorHex
         floatingBorderColorHex = saved.floatingBorderColorHex
         focusBracketStyle = saved.focusBracketStyle ?? UserConfigDefaults.focusBracketStyle

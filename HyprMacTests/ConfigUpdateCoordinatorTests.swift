@@ -646,6 +646,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         config.focusBracketRadiusOverride = 2
         config.showFocusBorder = true
         config.focusBorderFlash = false
+        config.showWorkspaceSwitchHUD = false
         config.dimInactiveWindows = false
         config.animateFocusIndicator = false
         config.overlayAppearance = .dark
@@ -664,6 +665,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         XCTAssertEqual(config.focusBracketStyle, .rounded)
         XCTAssertFalse(config.showFocusBorder)
         XCTAssertTrue(config.focusBorderFlash)
+        XCTAssertTrue(config.showWorkspaceSwitchHUD, "the switch HUD row is in Overlays")
         XCTAssertTrue(config.dimInactiveWindows)
         XCTAssertTrue(config.animateFocusIndicator, "Animate focus moves is in the same panel")
         XCTAssertEqual(config.overlayAppearance, UserConfigDefaults.overlayAppearance,
@@ -764,6 +766,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         config.workspaceMonitorsPerDisplaySet = [DisplaySetWorkspaces(displays: ["Screen"], workspaceMonitors: ["Screen": [2]])]
         config.showFocusBorder = true
         config.focusBorderFlash = false
+        config.showWorkspaceSwitchHUD = false
         config.focusBorderColorHex = "111111"
         config.floatingBorderColorHex = "222222"
         config.focusBracketStyle = .off
@@ -805,6 +808,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         XCTAssertEqual(config.workspaceMonitorsPerDisplaySet, [])
         XCTAssertEqual(config.showFocusBorder, UserConfigDefaults.showFocusBorder)
         XCTAssertEqual(config.focusBorderFlash, UserConfigDefaults.focusBorderFlash)
+        XCTAssertEqual(config.showWorkspaceSwitchHUD, UserConfigDefaults.showWorkspaceSwitchHUD)
         XCTAssertNil(config.focusBorderColorHex)
         XCTAssertNil(config.floatingBorderColorHex)
         XCTAssertEqual(config.focusBracketStyle, UserConfigDefaults.focusBracketStyle)

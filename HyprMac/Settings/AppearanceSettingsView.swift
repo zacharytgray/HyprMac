@@ -39,7 +39,7 @@ struct AppearanceSettingsView: View {
             windowsCard
             overlaysCard
             SectionResetFooter(title: "Reset Appearance to defaults",
-                               message: "Puts back corner marks, dimming, the brand colors, the suggested window corners, the default fade and the system overlay look. Nothing outside Appearance changes.") {
+                               message: "Puts back corner marks, dimming, the brand colors, the suggested window corners, the default fade, the system overlay look and the switch HUD. Nothing outside Appearance changes.") {
                 config.resetAppearanceToDefaults()
             }
         }
@@ -220,12 +220,19 @@ struct AppearanceSettingsView: View {
                                   selection: $config.overlayAppearance)
             }
             SettingsRow("Overlay accent", icon: "paintpalette",
-                        subtitle: "One color in place of the cyan and magenta pair.", divider: false) {
+                        subtitle: "One color in place of the cyan and magenta pair.") {
                 ColorPickerRow(label: "", isCustom: config.overlayAccentHex != nil,
                                onReset: { config.overlayAccentHex = nil },
                                color: Binding(get: { Color.overlayPrimary },
                                               set: { config.overlayAccentHex = NSColor($0).hexString }),
                                defaultLabel: "cyan · default", accessibilityTitle: "Overlay accent")
+            }
+            SettingsRow("Workspace switch HUD", icon: "number.square",
+                        subtitle: "Shows the workspace number in the middle of the screen when you switch.",
+                        divider: false) {
+                Toggle("", isOn: $config.showWorkspaceSwitchHUD)
+                    .toggleStyle(HyprToggleStyle())
+                    .labelsHidden()
             }
         }
     }

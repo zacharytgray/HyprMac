@@ -352,7 +352,8 @@ class WindowManager {
         }
         // the HUD goes up before the hide/retile/focus pass, not after it
         self.workspaceOrchestrator.onWillSwitch = { [weak self] workspace, screen in
-            self?.workspaceOverview.showSwitchHUD(workspace: workspace, screen: screen)
+            guard let self, self.config.showWorkspaceSwitchHUD else { return }
+            self.workspaceOverview.showSwitchHUD(workspace: workspace, screen: screen)
         }
         self.workspaceOrchestrator.didRevealFloaters = { [weak self] ids in
             guard let self, self.isRunning, self.floaterStandIn.isEnabled, !self.scratchpad.isVisible,
