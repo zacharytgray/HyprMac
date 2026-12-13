@@ -161,6 +161,67 @@ either side.
 
 </details>
 
+<details>
+<summary><b>Caps Lock over Universal Control</b></summary>
+<br>
+
+With Caps Lock as the Hypr key, Hypr chords typed on another Mac through Universal Control do
+nothing. HyprMac maps Caps Lock to F18 only on keyboards of the Mac it runs on, so Caps Lock from
+the other Mac arrives as a plain Caps Lock. To fix it, map Caps Lock to F18 on the other Mac too.
+On that Mac, Caps Lock is then no longer a Caps Lock.
+
+For a quick test, run this on the other Mac. It lasts until that Mac restarts:
+
+```sh
+hidutil property --set '{"UserKeyMapping":[{"HIDKeyboardModifierMappingSrc":0x700000039,"HIDKeyboardModifierMappingDst":0x70000006D}]}'
+```
+
+To keep it, save this as `~/Library/LaunchAgents/local.capslock-f18.plist` on the other Mac:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.capslock-f18</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/hidutil</string>
+    <string>property</string>
+    <string>--set</string>
+    <string>{"UserKeyMapping":[{"HIDKeyboardModifierMappingSrc":0x700000039,"HIDKeyboardModifierMappingDst":0x70000006D}]}</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+</dict>
+</plist>
+```
+
+Then load it once with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.capslock-f18.plist`.
+It runs again at every login.
+If `launchctl` answers `Bootstrap failed: 5: Input/output error`, the agent is already loaded.
+
+Another app on the other Mac can map Caps Lock on each keyboard by itself, and that mapping
+wins. Raycast's Hyper Key on Caps Lock does this, for example, and sets it again at every login.
+If Hypr chords still do nothing, run `hidutil property --get UserKeyMapping` on the other Mac.
+Every keyboard should map Caps Lock (`30064771129`) to F18 (`30064771181`). If one maps it to
+another key, turn off that app's Caps Lock setting (in Raycast: Settings → Keyboard → Hyper Key →
+None).
+
+To undo it on the other Mac:
+
+```sh
+launchctl bootout gui/$(id -u)/local.capslock-f18
+rm ~/Library/LaunchAgents/local.capslock-f18.plist
+hidutil property --set '{"UserKeyMapping":[]}'
+```
+
+The last line clears every `hidutil` mapping on that Mac, not just this one. If you set other
+mappings there, set them again afterwards.
+
+</details>
+
 ## More than tiling
 
 <table>
