@@ -86,6 +86,15 @@ so the candidate collection skips it instead of asking `workspaceForScreen`,
 which logged a warning, re-ran `initializeMonitors` and fell back to
 workspace 1 on every press.
 
+The window an action applies to (`FocusResolver.currentFocusedWindow`) and
+the bare Hypr repair (`ensureFocus`) are scoped to the cursor's workspace. With
+the cursor on a display with tiling off, what that display shows stands in for
+it (`FocusResolution.resolveOnUntiledDisplay`): the border, the last focused or
+the AX focused window, each only when that display shows it (or a Cmd-Tab
+still holds it), then the one focused there last, else the frontmost. A
+display that shows nothing resolves nothing. The tiles of another display
+never count there, which the workspace 1 fallback used to allow.
+
 `focusMonitor(Direction)` (issue #131) moves focus to the nearest display that
 way, tiling on or off. The neighbor is the one `moveWindowToMonitor` picks
 (`WorkspaceOrchestrator.nearestScreenIndex`), with displays that have tiling

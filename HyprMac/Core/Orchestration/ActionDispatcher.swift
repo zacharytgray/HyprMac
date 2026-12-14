@@ -165,6 +165,8 @@ final class ActionDispatcher {
     /// comes from the engine.
     var onFloaterMaximizeChanged: (_ screen: NSScreen, _ isOn: Bool) -> Void = { _, _ in }
     var screenUnderCursor: () -> NSScreen? = { NSScreen.main }
+    /// the window list, front to back, for the keyboard focus moves
+    var windowList: () -> [StackedWindow]? = { WindowStacking.onScreen() }
     // closures used by applyChanges
     var applyForgottenIDCleanup: (CGWindowID) -> Void = { _ in }
     var retile: ([HyprWindow]) -> [TilingEngine.AdmissionResult] = { _ in [] }
@@ -1057,7 +1059,7 @@ final class ActionDispatcher {
         let layer = scratchpadLayer()
         let known = knownWindows(layer: layer)
         // nil when the list is unavailable: then nothing is dropped for it
-        let stack = WindowStacking.onScreen()
+        let stack = windowList()
         let listed = stack.map { WindowManager.listedFrames($0) }
         let held = tilingEngine.heldWindowIDsSource()
         // only windows on visible workspaces: hidden-corner windows are out.
@@ -1153,7 +1155,7 @@ final class ActionDispatcher {
             return
         }
         let target = screens[index]
-        let stack = WindowStacking.onScreen()
+        let stack = windowList()
         let listed = stack.map { WindowManager.listedFrames($0) }
         let held = tilingEngine.heldWindowIDsSource()
         let intended = tilingEngine.intendedTileRects()

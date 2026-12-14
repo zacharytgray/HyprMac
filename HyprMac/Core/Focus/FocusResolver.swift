@@ -16,6 +16,8 @@ final class FocusResolver {
 
     var updateFocusBorder: (HyprWindow) -> Void = { _ in }
     var frontmostPID: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+    /// the window list, front to back. read only for a display with tiling off
+    var listedWindows: () -> [StackedWindow]? = { WindowStacking.onScreen() }
 
     init(displayManager: DisplayManager,
          workspaceManager: WorkspaceManager,
@@ -48,9 +50,13 @@ final class FocusResolver {
     ///
     /// Resolution order: `focusBorder.trackedWindowID` → `lastFocusedID`
     /// → AX's reported focused window → `nil`. Each candidate must be
-    /// selectable in the cursor's current workspace.
+    /// selectable in the cursor's current workspace. A display with tiling
+    /// off has no workspace: see `currentFocusedOnUntiled`.
     func currentFocusedWindow() -> HyprWindow? {
         guard let screen = displayManager.screenUnderCursor() else { return nil }
+        // asking for its workspace reinitialized the monitors and answered
+        // ws1, whose tiles then counted as the cursor's
+        if workspaceManager.isMonitorDisabled(screen) { return currentFocusedOnUntiled(screen) }
         let workspace = workspaceManager.workspaceForScreen(screen)
         let wsWindows = workspaceManager.windowIDs(onWorkspace: workspace)
         let bid = focusBorder.trackedWindowID ?? 0
@@ -79,8 +85,57 @@ final class FocusResolver {
             hyprLog(.debug, .focus, "currentFocused → ax=\(id) ws=\(workspace) screen=\(screen.localizedName) (border=\(bid) last=\(lid))")
         case .scratchpadMember:
             hyprLog(.debug, .focus, "currentFocused → scratchpad member=\(id) (border=\(bid) last=\(lid))")
+        case .shownOnDisplay:
+            break
         }
         return resolved.window
+    }
+
+    /// `currentFocusedWindow` with the cursor on a display with tiling off.
+    /// While the scratchpad is up its members decide, as anywhere.
+    private func currentFocusedOnUntiled(_ screen: NSScreen) -> HyprWindow? {
+        let resolved: FocusResolution.Resolved?
+        if scratchpad.isVisible {
+            resolved = FocusResolution.resolve(
+                borderID: focusBorder.trackedWindowID,
+                lastFocusedID: focusController.lastFocusedID,
+                isSelectable: { isSelectableInCurrentContext($0, workspaceWindows: []) },
+                cachedWindow: { stateCache.cachedWindows[$0] },
+                axFocused: { accessibility.getFocusedWindow() },
+                scratchpadMember: { scratchpad.focusTarget })
+        } else {
+            resolved = resolveOnUntiled(screen, held: heldUserActivation())
+        }
+        hyprLog(.debug, .focus, "currentFocused → \(resolved.map { "\($0.source)=\($0.window.windowID)" } ?? "nil")"
+                + " on '\(screen.localizedName)', tiling off")
+        return resolved?.window
+    }
+
+    /// See `FocusResolution.resolveOnUntiledDisplay`.
+    private func resolveOnUntiled(_ screen: NSScreen, held: CGWindowID?) -> FocusResolution.Resolved? {
+        let stack = listedWindows()
+        return FocusResolution.resolveOnUntiledDisplay(
+            borderID: focusBorder.trackedWindowID,
+            lastFocusedID: focusController.lastFocusedID,
+            shown: windowsShown(on: screen, listed: stack.map { WindowManager.listedFrames($0) }),
+            heldActivationID: held,
+            recent: focusController.recentIDs,
+            frontToBack: stack?.map(\.windowID),
+            cachedWindow: { stateCache.cachedWindows[$0] },
+            axFocused: { accessibility.getFocusedWindow() })
+    }
+
+    /// The windows `screen` shows, by the center of their listed frame:
+    /// visible, not hidden. With no list, by the last frame read.
+    private func windowsShown(on screen: NSScreen, listed: [CGWindowID: CGRect]?) -> Set<CGWindowID> {
+        let bounds = displayManager.cgFullRect(for: screen)
+        var shown: Set<CGWindowID> = []
+        for (id, window) in stateCache.cachedWindows
+        where workspaceManager.isWindowVisible(id) && !stateCache.hiddenWindowIDs.contains(id) {
+            let frame = listed != nil ? listed?[id] : window.cachedFrame
+            if let frame, bounds.contains(CGPoint(x: frame.midX, y: frame.midY)) { shown.insert(id) }
+        }
+        return shown
     }
 
     /// `true` when `id` may take focus now. While the scratchpad is up only
@@ -157,8 +212,10 @@ final class FocusResolver {
         }
 
         guard let screen = displayManager.screenUnderCursor() else { return }
-        let workspace = workspaceManager.workspaceForScreen(screen)
-        let wsWindows = workspaceManager.windowIDs(onWorkspace: workspace)
+        // a display with tiling off has no workspace (see currentFocusedWindow)
+        let untiled = workspaceManager.isMonitorDisabled(screen)
+        let wsWindows = untiled ? []
+            : workspaceManager.windowIDs(onWorkspace: workspaceManager.workspaceForScreen(screen))
         // a window the user brought forward (Cmd-Tab, a Dock click) counts on
         // any screen. scoped to the cursor's workspace alone, a press with the
         // cursor on the other monitor focused the tile under it instead
@@ -181,6 +238,11 @@ final class FocusResolver {
             hyprLog(.notice, .focus, "ensureFocus: front app changed to \(focused.windowID) — adopting it")
             focusController.recordUserActivation(focused.windowID, reason: "ensureFocus-frontApp")
             updateFocusBorder(focused)
+            return
+        }
+
+        if untiled {
+            ensureFocusOnUntiled(screen, held: held)
             return
         }
 
@@ -247,6 +309,23 @@ final class FocusResolver {
             tiledFocusRouter.focus(w, reason: "ensureFocus", fallback: .activate)
             updateFocusBorder(w)
         }
+    }
+
+    /// `ensureFocus` with the cursor on a display with tiling off: what that
+    /// display shows, never a tile of another one. Nothing when it shows no
+    /// window.
+    private func ensureFocusOnUntiled(_ screen: NSScreen, held: CGWindowID?) {
+        guard let resolved = resolveOnUntiled(screen, held: held) else {
+            hyprLog(.debug, .focus, "ensureFocus: '\(screen.localizedName)' has tiling off and shows no window")
+            return
+        }
+        let w = resolved.window
+        focusController.recordFocus(w.windowID, reason: "ensureFocus-untiled")
+        // AX has it focused already
+        if resolved.source != .accessibility {
+            tiledFocusRouter.focus(w, reason: "ensureFocus", fallback: .activate)
+        }
+        updateFocusBorder(w)
     }
 
     private func distanceSquared(_ a: CGPoint, _ b: CGPoint) -> CGFloat {

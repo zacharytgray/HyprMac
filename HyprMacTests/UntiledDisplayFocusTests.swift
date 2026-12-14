@@ -1,0 +1,352 @@
+import Cocoa
+import XCTest
+@testable import HyprMac
+
+// a display with tiling off has no workspace. with the cursor there, the
+// focus resolver asked for one anyway: workspaceForScreen reinitialized the
+// monitors on every press and answered ws1, so a tile of another display
+// counted as the cursor's. focus-monitor and directional focus put the
+// cursor there all the time now.
+
+private final class WideScreen: SyntheticScreen {
+    let bounds: NSRect
+    let name: String
+
+    init(x: CGFloat, name: String) {
+        bounds = NSRect(x: x, y: 0, width: 2000, height: 1200)
+        self.name = name
+        super.init()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var frame: NSRect { bounds }
+    override var visibleFrame: NSRect { bounds }
+    override var localizedName: String { name }
+}
+
+/// counts the monitor reinit a missing workspace triggers
+private final class CountingWorkspaces: WorkspaceManager {
+    var reinits = 0
+    override func initializeMonitors() {
+        reinits += 1
+        super.initializeMonitors()
+    }
+}
+
+private final class PickedAX: AccessibilityManager {
+    var focused: HyprWindow?
+    override func getFocusedWindow() -> HyprWindow? { focused }
+}
+
+/// a window that stands where the test put it, with no AX read
+private final class PlacedWindow: HyprWindow {
+    let rect: CGRect
+    init(id: CGWindowID, rect: CGRect) {
+        self.rect = rect
+        let pid = pid_t(70000 + Int(id))
+        super.init(element: AXUIElementCreateApplication(pid), windowID: id, ownerPID: pid)
+    }
+    override var frame: CGRect? { rect }
+}
+
+private final class StillCursor: CursorManager {
+    var warps: [CGWindowID] = []
+    override func warpToCenter(of window: HyprWindow) { warps.append(window.windowID) }
+    override func warp(to point: CGPoint) {}
+}
+
+private final class UntiledRig {
+    let screens: [WideScreen]
+    let displayManager: DisplayManager
+    let workspaceManager: CountingWorkspaces
+    let cache = WindowStateCache()
+    let ax = PickedAX()
+    let focusController: FocusStateController
+    let resolver: FocusResolver
+    let dispatcher: ActionDispatcher
+    var routed: [CGWindowID] = []
+    var bordered: [CGWindowID] = []
+    var focused: [CGWindowID] = []
+    var shakes: [CGWindowID] = []
+    var cursor = NSPoint.zero
+    /// the window list, front to back
+    var stack: [PlacedWindow] = []
+
+    init() {
+        // tiling on the left display, off on the right one
+        let screens = [WideScreen(x: 0, name: "Left"), WideScreen(x: 2000, name: "Right")]
+        self.screens = screens
+        displayManager = DisplayManager(screenSource: { screens })
+        workspaceManager = CountingWorkspaces(displayManager: displayManager)
+        workspaceManager.disabledMonitors = ["Right"]
+        workspaceManager.initializeMonitors()
+        workspaceManager.reinits = 0
+        let border = FocusBorder()
+        focusController = FocusStateController(focusBorder: border)
+        let engine = TilingEngine(displayManager: displayManager)
+        let suppressions = SuppressionRegistry()
+        let scratchpad = ScratchpadController(
+            workspaceManager: workspaceManager, stateCache: cache, accessibility: ax,
+            displayManager: displayManager, tilingEngine: engine,
+            focusController: focusController, focusBorder: border,
+            suppressions: suppressions)
+        let router = TiledFocusRouter()
+        resolver = FocusResolver(
+            displayManager: displayManager, workspaceManager: workspaceManager,
+            stateCache: cache, accessibility: ax, focusController: focusController,
+            focusBorder: border, scratchpad: scratchpad, suppressions: suppressions,
+            tiledFocusRouter: router)
+        let cursorManager = StillCursor()
+        let orchestrator = WorkspaceOrchestrator(
+            workspaceManager: workspaceManager, tilingEngine: engine,
+            accessibility: ax, displayManager: displayManager,
+            cursorManager: cursorManager, stateCache: cache,
+            focusController: focusController, focusBorder: border,
+            dimmingOverlay: DimmingOverlay(), suppressions: suppressions,
+            revalidation: MinimaRevalidation())
+        let floating = FloatingWindowController(
+            stateCache: cache, suppressions: suppressions,
+            workspaceManager: workspaceManager, tilingEngine: engine,
+            displayManager: displayManager, accessibility: ax,
+            cursorManager: cursorManager, focusController: focusController,
+            focusBorder: border, dimmingOverlay: DimmingOverlay())
+        dispatcher = ActionDispatcher(
+            stateCache: cache, accessibility: ax,
+            displayManager: displayManager, cursorManager: cursorManager,
+            workspaceManager: workspaceManager, tilingEngine: engine,
+            focusController: focusController, focusBorder: border,
+            keybindOverlay: KeybindOverlayController(), appLauncher: AppLauncherManager(),
+            workspaceOrchestrator: orchestrator, floatingController: floating,
+            config: UserConfig())
+
+        router.usualFocus = { [unowned self] window, _ in routed.append(window.windowID) }
+        resolver.updateFocusBorder = { [unowned self] in bordered.append($0.windowID) }
+        resolver.frontmostPID = { nil }
+        resolver.listedWindows = { [unowned self] in listed }
+        displayManager.mouseLocation = { [unowned self] in cursor }
+        dispatcher.currentFocusedWindow = { [unowned self] in resolver.currentFocusedWindow() }
+        dispatcher.screenUnderCursor = { [unowned self] in displayManager.screenUnderCursor() }
+        dispatcher.windowList = { [unowned self] in listed }
+        dispatcher.updateFocusBorder = { [unowned self] in bordered.append($0.windowID) }
+        dispatcher.focusWindow = { [unowned self] window, _ in focused.append(window.windowID) }
+        dispatcher.layoutRefused = { [unowned self] id, _, _ in shakes.append(id) }
+    }
+
+    var listed: [StackedWindow] {
+        stack.map { StackedWindow(windowID: $0.windowID, ownerPID: $0.ownerPID, bounds: $0.rect) }
+    }
+
+    var leftWorkspace: Int { workspaceManager.workspaceForScreen(screens[0]) }
+
+    /// a tile on the left display, its left or right half
+    func tile(_ id: CGWindowID, right: Bool) -> PlacedWindow {
+        let w = PlacedWindow(id: id, rect: CGRect(x: right ? 1000 : 0, y: 0, width: 1000, height: 1200))
+        cache.cachedWindows[id] = w
+        cache.tiledPositions[id] = w.rect
+        workspaceManager.assignWindow(id, toWorkspace: leftWorkspace)
+        stack.append(w)
+        return w
+    }
+
+    /// a floater on the right display. it has no workspace there
+    func floater(_ id: CGWindowID, at rect: CGRect) -> PlacedWindow {
+        let w = PlacedWindow(id: id, rect: rect)
+        cache.cachedWindows[id] = w
+        cache.floatingWindowIDs.insert(id)
+        stack.insert(w, at: 0)
+        return w
+    }
+
+    func cursor(onScreen index: Int) {
+        let frame = screens[index].frame
+        cursor = NSPoint(x: frame.midX, y: frame.midY)
+    }
+}
+
+final class UntiledDisplayFocusTests: XCTestCase {
+    private var rig: UntiledRig!
+    // a and b tile the left display, f and g float on the right one
+    private var a: PlacedWindow!
+    private var b: PlacedWindow!
+    private var f: PlacedWindow!
+    private var g: PlacedWindow!
+
+    override func setUp() {
+        super.setUp()
+        rig = UntiledRig()
+        a = rig.tile(1, right: false)
+        b = rig.tile(2, right: true)
+        f = rig.floater(10, at: CGRect(x: 2400, y: 200, width: 800, height: 600))
+        g = rig.floater(11, at: CGRect(x: 3000, y: 300, width: 600, height: 400))
+        rig.workspaceManager.reinits = 0
+    }
+
+    // MARK: resolver
+
+    func testCursorOnUntiledDisplayNeverReinitializesTheMonitors() {
+        rig.cursor(onScreen: 1)
+        rig.focusController.recordFocus(f.windowID, reason: "test")
+
+        _ = rig.resolver.currentFocusedWindow()
+        rig.resolver.ensureFocus()
+
+        XCTAssertEqual(rig.workspaceManager.reinits, 0)
+    }
+
+    func testFocusedWindowOnTheUntiledDisplayIsTheCurrentOne() {
+        rig.cursor(onScreen: 1)
+        rig.focusController.recordFocus(g.windowID, reason: "test")
+
+        XCTAssertEqual(rig.resolver.currentFocusedWindow()?.windowID, g.windowID)
+    }
+
+    func testTileOfAnotherDisplayIsNotTheCurrentOne() {
+        // the old ws1 fallback made the left display's tile count here
+        rig.focusController.recordFocus(f.windowID, reason: "test")
+        rig.focusController.recordFocus(a.windowID, reason: "test")
+        rig.cursor(onScreen: 1)
+
+        XCTAssertEqual(rig.resolver.currentFocusedWindow()?.windowID, f.windowID,
+                       "the window focused there last")
+        XCTAssertEqual(rig.workspaceManager.reinits, 0)
+    }
+
+    func testAXFocusOnTheDisplayBeatsRecency() {
+        rig.focusController.recordFocus(f.windowID, reason: "test")
+        rig.focusController.recordFocus(a.windowID, reason: "test")
+        rig.ax.focused = g
+        rig.cursor(onScreen: 1)
+
+        XCTAssertEqual(rig.resolver.currentFocusedWindow()?.windowID, g.windowID)
+    }
+
+    func testFrontmostWhenNothingWasFocusedThere() {
+        rig.focusController.recordFocus(a.windowID, reason: "test")
+        rig.cursor(onScreen: 1)
+
+        // g went on the list last, so it is in front
+        XCTAssertEqual(rig.resolver.currentFocusedWindow()?.windowID, g.windowID)
+    }
+
+    func testEnsureFocusTakesWhatTheUntiledDisplayShows() {
+        rig.focusController.recordFocus(f.windowID, reason: "test")
+        rig.focusController.recordFocus(a.windowID, reason: "test")
+        rig.cursor(onScreen: 1)
+
+        rig.resolver.ensureFocus()
+
+        XCTAssertEqual(rig.focusController.lastFocusedID, f.windowID)
+        XCTAssertEqual(rig.routed, [f.windowID])
+        XCTAssertEqual(rig.bordered.last, f.windowID)
+        XCTAssertEqual(rig.workspaceManager.reinits, 0)
+    }
+
+    func testEnsureFocusOnAnEmptyUntiledDisplayDoesNothing() {
+        rig.cache.cachedWindows[f.windowID] = nil
+        rig.cache.cachedWindows[g.windowID] = nil
+        rig.focusController.recordFocus(a.windowID, reason: "test")
+        rig.cursor(onScreen: 1)
+
+        rig.resolver.ensureFocus()
+
+        XCTAssertEqual(rig.focusController.lastFocusedID, a.windowID)
+        XCTAssertTrue(rig.routed.isEmpty, "no ws1 fallback onto the other display")
+        XCTAssertEqual(rig.workspaceManager.reinits, 0)
+    }
+
+    func testTiledDisplayStillResolvesItsWorkspace() {
+        rig.focusController.recordFocus(b.windowID, reason: "test")
+        rig.cursor(onScreen: 0)
+
+        XCTAssertEqual(rig.resolver.currentFocusedWindow()?.windowID, b.windowID)
+        rig.focusController.recordFocus(f.windowID, reason: "test")
+        // a floater counts on any display, as before
+        XCTAssertEqual(rig.resolver.currentFocusedWindow()?.windowID, f.windowID)
+        XCTAssertEqual(rig.workspaceManager.reinits, 0)
+    }
+
+    // MARK: actions from an untiled display
+
+    func testFocusLeftLeavesTheUntiledDisplayFromWhatItShows() {
+        // focus last on a, then the cursor went over to the right display
+        rig.focusController.recordFocus(f.windowID, reason: "test")
+        rig.focusController.recordFocus(a.windowID, reason: "test")
+        rig.cursor(onScreen: 1)
+
+        rig.dispatcher.dispatch(.focusDirection(.left))
+
+        XCTAssertEqual(rig.focused, [b.windowID], "from f, the nearest tile to the left")
+        XCTAssertEqual(rig.workspaceManager.reinits, 0)
+    }
+
+    func testFocusMonitorLeftLandsOnTheTileFocusedThereLast() {
+        rig.focusController.recordFocus(a.windowID, reason: "test")
+        rig.focusController.recordFocus(b.windowID, reason: "test")
+        rig.focusController.recordFocus(f.windowID, reason: "test")
+        rig.cursor(onScreen: 1)
+
+        rig.dispatcher.dispatch(.focusMonitor(.left))
+
+        XCTAssertEqual(rig.focused, [b.windowID])
+        XCTAssertEqual(rig.workspaceManager.reinits, 0)
+    }
+
+    func testFocusMonitorRightWithNoMonitorShakesTheWindowThere() {
+        rig.focusController.recordFocus(g.windowID, reason: "test")
+        rig.cursor(onScreen: 1)
+
+        rig.dispatcher.dispatch(.focusMonitor(.right))
+
+        XCTAssertTrue(rig.focused.isEmpty)
+        XCTAssertEqual(rig.shakes, [g.windowID])
+        XCTAssertEqual(rig.workspaceManager.reinits, 0)
+    }
+}
+
+final class UntiledDisplayResolutionTests: XCTestCase {
+    private let windows: [CGWindowID: HyprWindow] = Dictionary(uniqueKeysWithValues: ([1, 2, 3, 4] as [CGWindowID]).map {
+        ($0, HyprWindow(element: AXUIElementCreateApplication(0), windowID: $0, ownerPID: 0))
+    })
+
+    private func resolve(border: CGWindowID? = nil, last: CGWindowID = 0, shown: Set<CGWindowID>,
+                         held: CGWindowID? = nil, recent: [CGWindowID] = [], front: [CGWindowID]? = nil,
+                         ax: CGWindowID? = nil) -> FocusResolution.Resolved? {
+        FocusResolution.resolveOnUntiledDisplay(
+            borderID: border, lastFocusedID: last, shown: shown, heldActivationID: held,
+            recent: recent, frontToBack: front, cachedWindow: { windows[$0] },
+            axFocused: { ax.flatMap { windows[$0] } })
+    }
+
+    func testBorderShownThereWins() {
+        let r = resolve(border: 2, last: 3, shown: [2, 3], ax: 3)
+        XCTAssertEqual(r?.source, .border)
+        XCTAssertEqual(r?.window.windowID, 2)
+    }
+
+    func testNothingOffTheDisplayCounts() {
+        let r = resolve(border: 1, last: 1, shown: [2, 3], recent: [1, 3], front: [2, 3], ax: 4)
+        XCTAssertEqual(r?.source, .shownOnDisplay)
+        XCTAssertEqual(r?.window.windowID, 3)
+    }
+
+    func testAXShownThereBeatsRecency() {
+        let r = resolve(last: 1, shown: [2, 3], recent: [1, 3], ax: 2)
+        XCTAssertEqual(r?.source, .accessibility)
+        XCTAssertEqual(r?.window.windowID, 2)
+    }
+
+    func testHeldActivationCountsFromAnotherDisplay() {
+        let r = resolve(border: 1, shown: [2], held: 1)
+        XCTAssertEqual(r?.source, .border)
+        XCTAssertEqual(r?.window.windowID, 1)
+    }
+
+    func testFrontmostWithNoRecency() {
+        XCTAssertEqual(resolve(shown: [2, 3], front: [4, 3, 2])?.window.windowID, 3)
+    }
+
+    func testEmptyDisplayResolvesNothing() {
+        XCTAssertNil(resolve(border: 1, last: 1, shown: [], recent: [1], ax: 1))
+    }
+}
