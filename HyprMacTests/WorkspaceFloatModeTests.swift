@@ -1,0 +1,427 @@
+import Carbon
+import Cocoa
+import XCTest
+@testable import HyprMac
+
+// Hypr+L: a workspace where every window floats where it stands, and the
+// fresh retile that brings it back. The mode lives in memory only.
+final class WorkspaceFloatModeTests: XCTestCase {
+
+    // MARK: - the action
+
+    func testItDefaultsToHyprL() throws {
+        let bind = try XCTUnwrap(Keybind.defaults.first { $0.action == .toggleWorkspaceFloating })
+        XCTAssertEqual(bind.keyCode, UInt16(kVK_ANSI_L))
+        XCTAssertEqual(bind.modifiers, .hypr)
+        XCTAssertEqual(Keybind.defaults.filter { $0.keyCode == UInt16(kVK_ANSI_L) && $0.modifiers == .hypr }.count, 1,
+                       "no other default sits on Hypr+L")
+    }
+
+    // a user who already bound Hypr+L keeps it, and the new action is left out
+    func testAUserBindOnHyprLIsKept() {
+        let mine = Keybind(keyCode: UInt16(kVK_ANSI_L), modifiers: .hypr,
+                           action: .launchApp(bundleID: "com.example.locker"))
+        let merged = UserConfig.mergeNewDefaults(saved: [mine])
+        XCTAssertEqual(merged.filter { $0.keyCode == UInt16(kVK_ANSI_L) && $0.modifiers == .hypr }, [mine])
+        XCTAssertFalse(merged.contains { $0.action == .toggleWorkspaceFloating })
+
+        // a config from 0.30, offered every default but this one, gets it once
+        let offered = Keybind.defaultKeyNames.subtracting(["toggleWorkspaceFloating"])
+        let upgraded = UserConfig.mergeDefaults(saved: [Keybind(keyCode: 15, modifiers: .hypr, action: .retileAll)],
+                                                offered: offered)
+        XCTAssertTrue(upgraded.contains(Keybind(keyCode: UInt16(kVK_ANSI_L), modifiers: .hypr,
+                                                action: .toggleWorkspaceFloating)))
+        let taken = UserConfig.mergeDefaults(saved: [mine], offered: offered)
+        XCTAssertEqual(taken, [mine])
+    }
+
+    func testItsDefaultKeyNameIsItsWireKey() {
+        XCTAssertEqual(Action.toggleWorkspaceFloating.defaultKeyName, "toggleWorkspaceFloating")
+        XCTAssertTrue(Keybind.defaultKeyNames.contains("toggleWorkspaceFloating"))
+    }
+
+    func testItIsAWorkspaceKeyThatFiresOncePerPress() {
+        let bind = Keybind(keyCode: UInt16(kVK_ANSI_L), modifiers: .hypr, action: .toggleWorkspaceFloating)
+        XCTAssertEqual(KeybindCategory.from(.toggleWorkspaceFloating), .workspaces)
+        XCTAssertEqual(bind.actionDescription, "Float or Tile Workspace")
+        XCTAssertTrue(HotkeyManager.ignoresAutorepeat(.toggleWorkspaceFloating))
+        XCTAssertTrue(ActionPolicy.isDroppedMidDisplayTransition(.toggleWorkspaceFloating))
+        XCTAssertFalse(ActionPolicy.endsMaximize(.toggleWorkspaceFloating), "it ends its own workspace's")
+        XCTAssertNil(ScratchpadActionRoute.route(for: .toggleWorkspaceFloating), "it shakes on its own")
+        XCTAssertFalse(TeleportPlanner.animates(.toggleWorkspaceFloating))
+        XCTAssertFalse(WindowManager.actionTouchesWindow(.toggleWorkspaceFloating), "a bulk move, like Retile All")
+        XCTAssertEqual(ActionDispatcher.discriminator(for: .toggleWorkspaceFloating), "toggleWorkspaceFloating")
+    }
+
+    // paused, it does nothing, like every other key but pause and the two overlays
+    func testPausedItIsNotDispatched() {
+        XCTAssertFalse(HotkeyManager.actionIsAvailable(.toggleWorkspaceFloating, tilingEnabled: false))
+        XCTAssertFalse(WindowManager.runsWhilePaused(.toggleWorkspaceFloating))
+    }
+
+    @MainActor
+    func testTheEditorRoundTripsIt() {
+        let model = KeybindEditorViewModel()
+        model.load(Keybind(keyCode: UInt16(kVK_ANSI_L), modifiers: .hypr, action: .toggleWorkspaceFloating))
+        XCTAssertEqual(model.selectedAction, .toggleWorkspaceFloating)
+        XCTAssertEqual(model.buildKeybind().action, .toggleWorkspaceFloating)
+    }
+
+    // MARK: - the HUD
+
+    func testTheHUDNamesTheWorkspaceAndTheMode() {
+        let plain = WorkspaceOverviewPresentation.workspaceFloatingHUDText(workspace: 3, names: [:], floating: true)
+        XCTAssertEqual(plain.caption, "WORKSPACE 3")
+        XCTAssertEqual(plain.number, "Floating")
+        let named = WorkspaceOverviewPresentation.workspaceFloatingHUDText(workspace: 3, names: ["3": "Code"],
+                                                                          floating: false)
+        XCTAssertEqual(named.caption, "CODE")
+        XCTAssertEqual(named.number, "Tiled")
+    }
+
+    // MARK: - refusals
+
+    func testADisplayWithTilingOffOrAScratchpadIsRefused() {
+        XCTAssertEqual(WorkspaceFloatMode.refusal(monitorDisabled: true, workspace: nil, scratchpadVisible: false),
+                       WorkspaceFloatMode.monitorDisabledMessage)
+        XCTAssertEqual(WorkspaceFloatMode.refusal(monitorDisabled: false, workspace: 2, scratchpadVisible: true),
+                       WorkspaceFloatMode.scratchpadMessage)
+        XCTAssertEqual(WorkspaceFloatMode.refusal(monitorDisabled: false, workspace: ScratchpadID.main.workspace,
+                                                  scratchpadVisible: false),
+                       WorkspaceFloatMode.scratchpadMessage)
+        XCTAssertEqual(WorkspaceFloatMode.refusal(monitorDisabled: false, workspace: ScratchpadID.firstCustom,
+                                                  scratchpadVisible: false),
+                       WorkspaceFloatMode.scratchpadMessage)
+        XCTAssertNil(WorkspaceFloatMode.refusal(monitorDisabled: false, workspace: 10, scratchpadVisible: false))
+    }
+
+    // MARK: - picks
+
+    func testStraysAreTheStillTiledWindowsOfAFloatingWorkspace() {
+        XCTAssertEqual(WorkspaceFloatMode.strays(onWorkspace: [1, 2, 3, 4], floatingMode: true,
+                                                 floating: [2], hidden: [3]), [1, 4])
+        XCTAssertEqual(WorkspaceFloatMode.strays(onWorkspace: [1, 2], floatingMode: false,
+                                                 floating: [], hidden: []), [])
+    }
+
+    func testTilingAgainSkipsHiddenUnlistedAndOwnFloaters() {
+        let ids = WorkspaceFloatMode.windowsToTile(
+            onWorkspace: [1, 2, 3, 4, 5, 6], listed: [1, 2, 3, 4, 6],
+            floating: [1, 2, 3, 5, 6], hidden: [6], floatsOnItsOwn: { $0 == 3 })
+        XCTAssertEqual(ids, [1, 2], "3 floats on its own, 4 already tiles, 5 isn't listed, 6 is hidden")
+    }
+}
+
+// the controller end: the mode floats in place, new windows float, and the
+// toggle back tiles what a fresh retile would
+final class WorkspaceFloatModeControllerTests: XCTestCase {
+
+    private struct Harness {
+        let controller: FloatingWindowController
+        let cache: WindowStateCache
+        let workspaces: WorkspaceManager
+        let engine: TilingEngine
+        let screen: NSScreen
+        let workspace: Int
+        /// every window the walk lists
+        var walk: [HyprWindow]
+
+        func treeIDs() -> Set<CGWindowID> {
+            Set(engine.windowIDs(inTreeForWorkspace: workspace, screen: screen))
+        }
+    }
+
+    private final class Box { var windows: [HyprWindow] = [] }
+
+    private func makeHarness(_ ids: [CGWindowID]) -> (Harness, Box) {
+        let screen = FloatModeTestScreen()
+        let display = DisplayManager(screenSource: { [screen] })
+        let workspaces = WorkspaceManager(displayManager: display)
+        workspaces.initializeMonitors()
+        let cache = WindowStateCache()
+        let engine = TilingEngine(displayManager: display, frameSizingIOFactory: acceptingFrameSizingIOFactory())
+        let border = FocusBorder()
+        let controller = FloatingWindowController(
+            stateCache: cache, suppressions: SuppressionRegistry(), workspaceManager: workspaces,
+            tilingEngine: engine, displayManager: display, accessibility: AccessibilityManager(),
+            cursorManager: CursorManager(), focusController: FocusStateController(focusBorder: border),
+            focusBorder: border, dimmingOverlay: DimmingOverlay())
+        controller.isWindowSizeSettable = { _ in true }
+        let workspace = workspaces.workspaceForScreen(screen)
+        let box = Box()
+        box.windows = ids.map { makeWindow(id: $0, pid: 900 + pid_t($0)) }
+        for w in box.windows { workspaces.assignWindow(w.windowID, toWorkspace: workspace) }
+        // WindowManager's retile: prepare, then each visible workspace's pass
+        controller.retile = { [box] prepare in
+            prepare()
+            let onWorkspace = box.windows.filter { workspaces.windowIDs(onWorkspace: workspace).contains($0.windowID) }
+            cache.stampFloating(onWorkspace)
+            controller.floatStrays(onWorkspace, onWorkspace: workspace, screen: screen)
+            engine.tileWindows(onWorkspace, onWorkspace: workspace, screen: screen)
+        }
+        let h = Harness(controller: controller, cache: cache, workspaces: workspaces, engine: engine,
+                        screen: screen, workspace: workspace, walk: box.windows)
+        controller.retile? {}
+        return (h, box)
+    }
+
+    private func toggle(_ h: Harness, _ box: Box) -> Bool {
+        h.controller.toggleWorkspaceFloating(h.workspace, on: h.screen, walk: { box.windows })
+    }
+
+    func testFloatingFloatsEveryWindowAndEmptiesTheTree() {
+        let (h, box) = makeHarness([11, 12, 13])
+        XCTAssertEqual(h.treeIDs(), [11, 12, 13])
+
+        XCTAssertTrue(toggle(h, box))
+
+        XCTAssertTrue(h.controller.isFloatingWorkspace(h.workspace))
+        XCTAssertEqual(h.cache.floatingWindowIDs, [11, 12, 13])
+        XCTAssertTrue(box.windows.allSatisfy(\.isFloating), "both flags move together")
+        XCTAssertTrue(h.treeIDs().isEmpty)
+        XCTAssertTrue(h.controller.manualChoices.isEmpty, "the mode is no hand choice")
+    }
+
+    func testANewWindowOnAFloatingWorkspaceFloats() {
+        let (h, box) = makeHarness([21, 22])
+        _ = toggle(h, box)
+
+        let newcomer = makeWindow(id: 23, pid: 923)
+        box.windows.append(newcomer)
+        h.workspaces.assignWindow(23, toWorkspace: h.workspace)
+        h.controller.retile? {}
+
+        XCTAssertTrue(h.cache.floatingWindowIDs.contains(23))
+        XCTAssertTrue(newcomer.isFloating)
+        XCTAssertTrue(h.treeIDs().isEmpty)
+    }
+
+    func testAHiddenWindowWaitsUntilItComesBack() {
+        let (h, box) = makeHarness([31, 32])
+        h.cache.hiddenWindowIDs.insert(32)
+        _ = toggle(h, box)
+        XCTAssertFalse(h.cache.floatingWindowIDs.contains(32))
+
+        h.cache.hiddenWindowIDs.remove(32)
+        h.controller.retile? {}
+        XCTAssertTrue(h.cache.floatingWindowIDs.contains(32), "back from hiding, it floats")
+    }
+
+    func testAnotherWorkspaceStillTiles() {
+        let (h, box) = makeHarness([41])
+        _ = toggle(h, box)
+        let other = makeWindow(id: 42, pid: 942)
+        XCTAssertFalse(h.controller.isFloatingWorkspace(h.workspace + 1))
+        h.controller.floatStrays([other], onWorkspace: h.workspace + 1, screen: h.screen)
+        XCTAssertFalse(h.cache.floatingWindowIDs.contains(42))
+    }
+
+    func testTilingAgainTilesEverythingThatCanTile() {
+        let (h, box) = makeHarness([51, 52, 53])
+        _ = toggle(h, box)
+        let newcomer = makeWindow(id: 54, pid: 954)
+        box.windows.append(newcomer)
+        h.workspaces.assignWindow(54, toWorkspace: h.workspace)
+        h.controller.retile? {}
+
+        XCTAssertFalse(toggle(h, box))
+
+        XCTAssertFalse(h.controller.isFloatingWorkspace(h.workspace))
+        XCTAssertEqual(h.treeIDs(), [51, 52, 53, 54])
+        XCTAssertTrue(h.cache.floatingWindowIDs.isEmpty)
+        XCTAssertFalse(box.windows.contains(where: \.isFloating))
+    }
+
+    // a fresh retile keeps what floats on its own floating: a pop-up, an
+    // Open or Save panel, a Never tile app, a float rule, a fixed size
+    func testTilingAgainLeavesPopUpsPanelsRulesAndFixedSizesFloating() {
+        let (h, box) = makeHarness([61, 62, 63, 64, 65, 66])
+        box.windows[1].popUp = .init(subrole: "AXDialog", isModal: false, layer: 0)
+        h.cache.filePanelWindowIDs.insert(63)
+        box.windows[3].bundleID = "com.example.nevertile"
+        box.windows[4].bundleID = "com.example.floatrule"
+        h.controller.excludedBundleIDs = { ["com.example.nevertile"] }
+        h.controller.floatingRules = { [FloatingRule(bundleID: "com.example.floatrule", action: .float, match: nil)] }
+        h.controller.isWindowSizeSettable = { $0.windowID == 66 ? false : true }
+        // they float as admission would have floated them
+        for id: CGWindowID in [62, 63, 64, 65, 66] {
+            h.cache.setFloating(true, window: box.windows.first { $0.windowID == id }!)
+        }
+        h.controller.retile? {}
+        XCTAssertEqual(h.treeIDs(), [61])
+
+        _ = toggle(h, box)
+        XCTAssertFalse(toggle(h, box))
+
+        XCTAssertEqual(h.treeIDs(), [61])
+        XCTAssertEqual(h.cache.floatingWindowIDs, [62, 63, 64, 65, 66])
+    }
+
+    // Hypr+T floated it by hand: a fresh retile tiles it, as Retile All does
+    func testAWindowFloatedByHandTilesAgain() {
+        let (h, box) = makeHarness([71, 72])
+        h.controller.toggle(box.windows[1], on: h.screen, in: h.workspace)
+        XCTAssertEqual(h.controller.manualChoice(for: 72), true)
+        XCTAssertEqual(h.treeIDs(), [71])
+
+        _ = toggle(h, box)
+        XCTAssertFalse(toggle(h, box))
+
+        XCTAssertEqual(h.treeIDs(), [71, 72])
+        XCTAssertFalse(h.cache.floatingWindowIDs.contains(72))
+    }
+
+    func testHyprTWillNotTileAWindowOfAFloatingWorkspace() {
+        let (h, box) = makeHarness([81, 82])
+        _ = toggle(h, box)
+        var refused: [String] = []
+        h.controller.refuseFloatToTile = { _, message in refused.append(message) }
+
+        h.controller.toggle(box.windows[0], on: h.screen, in: h.workspace)
+
+        XCTAssertEqual(refused, [WorkspaceFloatMode.floatingWorkspaceTileMessage])
+        XCTAssertTrue(h.cache.floatingWindowIDs.contains(81))
+        XCTAssertTrue(h.treeIDs().isEmpty)
+    }
+
+    // memory only: a new process (a relaunch) starts with every workspace
+    // tiling, and nothing in config.json carries the mode
+    func testTheModeIsNotPersisted() {
+        let (h, box) = makeHarness([91])
+        _ = toggle(h, box)
+        XCTAssertEqual(h.controller.floatingWorkspaces, [h.workspace])
+
+        let (fresh, _) = makeHarness([92])
+        XCTAssertTrue(fresh.controller.floatingWorkspaces.isEmpty)
+
+        h.controller.clearFloatingWorkspaces(reason: "test")
+        XCTAssertTrue(h.controller.floatingWorkspaces.isEmpty)
+
+        // no config field for it, synced or per Mac
+        let fields = Mirror(reflecting: SavedConfig.empty).children.compactMap { $0.label?.lowercased() }
+        XCTAssertFalse(fields.isEmpty)
+        XCTAssertFalse(fields.contains { $0.contains("floatingworkspace") || $0.contains("workspacefloat") }, "\(fields)")
+    }
+}
+
+// the dispatcher end: where Hypr+L is refused, it shakes and changes nothing
+final class WorkspaceFloatModeDispatchTests: XCTestCase {
+
+    private var configDir: URL?
+    private var store: ConfigStore?
+
+    override func tearDownWithError() throws {
+        store?.stopFileWatcher()
+        store = nil
+        if let configDir { try? FileManager.default.removeItem(at: configDir) }
+    }
+
+    private struct Harness {
+        let dispatcher: ActionDispatcher
+        let floating: FloatingWindowController
+        let workspaces: WorkspaceManager
+        let screen: NSScreen
+        let shakes: () -> [String]
+        let retiles: () -> Int
+    }
+
+    private func makeHarness() throws -> Harness {
+        let screen = FloatModeTestScreen()
+        let displayManager = DisplayManager(screenSource: { [screen] })
+        let engine = TilingEngine(displayManager: displayManager, frameSizingIOFactory: acceptingFrameSizingIOFactory())
+        let stateCache = WindowStateCache()
+        let suppressions = SuppressionRegistry()
+        let focusBorder = FocusBorder()
+        let focusController = FocusStateController(focusBorder: focusBorder)
+        let dimmingOverlay = DimmingOverlay()
+        let accessibility = AccessibilityManager()
+        let cursorManager = CursorManager()
+        let workspaceManager = WorkspaceManager(displayManager: displayManager)
+        workspaceManager.initializeMonitors()
+        let orchestrator = WorkspaceOrchestrator(
+            workspaceManager: workspaceManager, tilingEngine: engine,
+            accessibility: accessibility, displayManager: displayManager,
+            cursorManager: cursorManager, stateCache: stateCache,
+            focusController: focusController, focusBorder: focusBorder,
+            dimmingOverlay: dimmingOverlay, suppressions: suppressions,
+            revalidation: MinimaRevalidation())
+        let floating = FloatingWindowController(
+            stateCache: stateCache, suppressions: suppressions,
+            workspaceManager: workspaceManager, tilingEngine: engine,
+            displayManager: displayManager, accessibility: accessibility,
+            cursorManager: cursorManager, focusController: focusController,
+            focusBorder: focusBorder, dimmingOverlay: dimmingOverlay)
+        var retiles = 0
+        floating.retile = { prepare in retiles += 1; prepare() }
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkspaceFloatMode-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        configDir = dir
+        let store = ConfigStore(localConfigURL: dir.appendingPathComponent("config.json"),
+                                monitorConfigURL: dir.appendingPathComponent("monitor-config.json"),
+                                iCloudRootURL: dir.appendingPathComponent("cloud", isDirectory: true))
+        self.store = store
+        let config = UserConfig(store: store, iCloudSyncEnabled: false)
+        let dispatcher = ActionDispatcher(
+            stateCache: stateCache, accessibility: accessibility,
+            displayManager: displayManager, cursorManager: cursorManager,
+            workspaceManager: workspaceManager, tilingEngine: engine,
+            focusController: focusController, focusBorder: focusBorder,
+            keybindOverlay: KeybindOverlayController(), appLauncher: AppLauncherManager(),
+            workspaceOrchestrator: orchestrator, floatingController: floating,
+            config: config)
+        dispatcher.screenUnderCursor = { screen }
+        dispatcher.currentFocusedWindow = { nil }
+        var shakes: [String] = []
+        dispatcher.layoutRefused = { _, _, message in shakes.append(message) }
+        return Harness(dispatcher: dispatcher, floating: floating, workspaces: workspaceManager, screen: screen,
+                       shakes: { shakes }, retiles: { retiles })
+    }
+
+    func testADisplayWithTilingOffShakesAndChangesNothing() throws {
+        let h = try makeHarness()
+        h.workspaces.disabledMonitors = [h.screen.localizedName]
+
+        h.dispatcher.dispatch(.toggleWorkspaceFloating)
+
+        XCTAssertEqual(h.shakes(), [WorkspaceFloatMode.monitorDisabledMessage])
+        XCTAssertTrue(h.floating.floatingWorkspaces.isEmpty)
+        XCTAssertEqual(h.retiles(), 0)
+    }
+
+    func testAShowingScratchpadShakesAndChangesNothing() throws {
+        let h = try makeHarness()
+        h.dispatcher.scratchpadLayer = { [screen = h.screen] in
+            ScratchpadController.Layer(id: .main, screen: screen, members: [])
+        }
+
+        h.dispatcher.dispatch(.toggleWorkspaceFloating)
+
+        XCTAssertEqual(h.shakes(), [WorkspaceFloatMode.scratchpadMessage])
+        XCTAssertTrue(h.floating.floatingWorkspaces.isEmpty)
+        XCTAssertEqual(h.retiles(), 0)
+    }
+
+    func testTheWorkspaceUnderTheCursorToggles() throws {
+        let h = try makeHarness()
+        var changes: [(Int, Bool)] = []
+        h.dispatcher.onWorkspaceFloatingChanged = { workspace, _, floating in changes.append((workspace, floating)) }
+        let workspace = h.workspaces.workspaceForScreen(h.screen)
+
+        h.dispatcher.dispatch(.toggleWorkspaceFloating)
+        XCTAssertEqual(h.floating.floatingWorkspaces, [workspace])
+        h.dispatcher.dispatch(.toggleWorkspaceFloating)
+        XCTAssertTrue(h.floating.floatingWorkspaces.isEmpty)
+
+        XCTAssertEqual(changes.map(\.0), [workspace, workspace])
+        XCTAssertEqual(changes.map(\.1), [true, false])
+        XCTAssertEqual(h.shakes(), [])
+        XCTAssertEqual(h.retiles(), 2)
+    }
+}
+
+private final class FloatModeTestScreen: SyntheticScreen {
+    override var frame: NSRect { NSRect(x: 0, y: 0, width: 1600, height: 1000) }
+    override var visibleFrame: NSRect { frame }
+    override var localizedName: String { "float-mode-test" }
+}

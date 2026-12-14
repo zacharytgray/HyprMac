@@ -1567,12 +1567,11 @@ final class ActionDispatcher {
     private func shakeWorkspaceRefusal(on screen: NSScreen, message: String) {
         if let focused = currentFocusedWindow(), let frame = focused.frame,
            displayManager.screen(containingMostOf: frame) == screen {
-            focusBorder.flashError(around: frame, windowID: focused.windowID, message: message)
+            shake(focused.windowID, frame: frame, message: message)
             return
         }
-        guard let point = CGEvent(source: nil)?.location else { return }
-        focusBorder.flashError(around: CGRect(x: point.x - 1, y: point.y - 1, width: 2, height: 2),
-                               windowID: 0, message: message)
+        let point = CGEvent(source: nil)?.location ?? .zero
+        shake(0, frame: CGRect(x: point.x - 1, y: point.y - 1, width: 2, height: 2), message: message)
     }
 
     /// Resolve the focused window, its physical screen, and the active

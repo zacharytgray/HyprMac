@@ -312,6 +312,35 @@ final class KeybindDecoderToleranceTests: XCTestCase {
         XCTAssertEqual(saved.floatingRules?.count, 1)
     }
 
+    func testToggleWorkspaceFloatingRoundTripsThroughSavedConfig() throws {
+        let bind = Keybind(keyCode: 37, modifiers: .hypr, action: .toggleWorkspaceFloating)
+        let encoded = String(data: try JSONEncoder().encode(bind), encoding: .utf8)!
+        XCTAssertTrue(encoded.contains(#""toggleWorkspaceFloating":{}"#), encoded)
+        let json = """
+        {"keybinds":[\(encoded)],"gapSize":8,"outerPadding":8,"enabled":true}
+        """
+        let saved = try JSONDecoder().decode(SavedConfig.self, from: Data(json.utf8))
+        let reloaded = try JSONDecoder().decode(SavedConfig.self, from: try JSONEncoder().encode(saved))
+        XCTAssertEqual(reloaded.keybinds.map(\.action), [.toggleWorkspaceFloating])
+    }
+
+    // an older build meets toggleWorkspaceFloating as unknown and drops only
+    // that bind; this build drops an unknown one beside it the same way
+    func testAnUnknownBindBesideToggleWorkspaceFloatingKeepsTheRest() throws {
+        let json = """
+        {"keybinds":[
+            {"action":{"futureWorkspaceThing":{}},"keyCode":1,"modifiers":1},
+            {"action":{"toggleWorkspaceFloating":{}},"keyCode":37,"modifiers":1},
+            {"action":{"retileAll":{}},"keyCode":15,"modifiers":1}
+        ],"gapSize":8,"outerPadding":8,"enabled":true}
+        """
+        let saved = try JSONDecoder().decode(SavedConfig.self, from: Data(json.utf8))
+        XCTAssertEqual(saved.keybinds.map(\.action), [.toggleWorkspaceFloating, .retileAll])
+        XCTAssertThrowsError(try JSONDecoder().decode(
+            Keybind.self, from: Data(#"{"action":{"toggleWorkspaceFloat":{}},"keyCode":37,"modifiers":1}"#.utf8)),
+            "a misspelled key is no alias")
+    }
+
     // the unreleased one-click actions are gone: a config that has one drops
     // that bind alone
     func testTheDroppedRuleActionsDecodeAsUnknown() throws {
