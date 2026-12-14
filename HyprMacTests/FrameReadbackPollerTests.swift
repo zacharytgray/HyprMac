@@ -150,6 +150,72 @@ final class FrameReadbackPollerTests: XCTestCase {
         XCTAssertEqual(app.frame.size, CGSize(width: 1708, height: 905))
     }
 
+    // Orca at 12:07:13: parked, written position-first onto the portrait,
+    // read back 1096x1429 against 1064x1874. it had taken neither axis, so
+    // the oversize is no floor. the conflict still stands for this pass
+    private func orcaPass(readback: CGSize, positionFirst: Bool) -> FrameReadbackPoller.Result {
+        let window = makeWindow(id: 108863)
+        let target = CGRect(x: -1072, y: -88, width: 1064, height: 1874)
+        let portrait = CGRect(x: -1080, y: -96, width: 1080, height: 1890)
+        var frame = CGRect(x: 3439, y: 1347, width: 1096, height: 900)
+        var time: TimeInterval = 0
+        let io = FrameSizingIO(
+            setMessagingTimeout: { _, _ in .success },
+            writeSize: { _, _, _ in frame.size = readback; return .success },
+            writePosition: { _, position, _ in frame.origin = position; return .success },
+            readPosition: { _, _ in (.success, frame.origin) },
+            readSize: { _, _ in (.success, frame.size) },
+            now: { time }, sleep: { time += $0 }, currentGeneration: { 1 })
+        let poller = FrameReadbackPoller(generation: { 1 }, ioFactory: { _, _ in io })
+        return positionFirst
+            ? poller.applyWorkspaceReveal([(window, target)], positionFirstWindowIDs: [108863],
+                                          usableFrame: portrait, gap: 8, generation: 1)
+            : poller.applyLayout([(window, target)], usableFrame: portrait, gap: 8, generation: 1)
+    }
+
+    func testAPositionFirstReadbackShortOnTheOtherAxisIsUnsettled() throws {
+        let result = orcaPass(readback: CGSize(width: 1096, height: 1429), positionFirst: true)
+
+        guard case .rejected = result.verdict else { return XCTFail("\(result.verdict)") }
+        XCTAssertEqual(result.conflicts.map(\.actual), [CGSize(width: 1096, height: 1429)],
+                       "the pass still answers the conflict")
+        let observation = try XCTUnwrap(result.observations.first)
+        XCTAssertTrue(observation.widthConflict)
+        XCTAssertFalse(observation.heightConflict)
+        XCTAssertTrue(observation.positionFirst)
+        XCTAssertTrue(observation.unsettled)
+    }
+
+    func testAPositionFirstReadbackThatTookTheOtherAxisIsSettled() throws {
+        let result = orcaPass(readback: CGSize(width: 1096, height: 1874), positionFirst: true)
+
+        let observation = try XCTUnwrap(result.observations.first)
+        XCTAssertTrue(observation.widthConflict)
+        XCTAssertTrue(observation.positionFirst)
+        XCTAssertFalse(observation.unsettled)
+    }
+
+    func testAnInPlaceReadbackShortOnTheOtherAxisIsSettled() throws {
+        let result = orcaPass(readback: CGSize(width: 1096, height: 1429), positionFirst: false)
+
+        guard case .rejected = result.verdict else { return XCTFail("\(result.verdict)") }
+        let observation = try XCTUnwrap(result.observations.first)
+        XCTAssertTrue(observation.widthConflict)
+        XCTAssertFalse(observation.positionFirst)
+        XCTAssertFalse(observation.unsettled, "only a window moved before it was sized is held back")
+    }
+
+    func testAPositionFirstReadbackOverOnBothAxesIsSettled() {
+        // the parked Ghostty of issue #43 keeps teaching its own floor
+        let window = makeWindow(id: 47)
+        let app = Ghostty(parked)
+        let result = FrameReadbackPoller(generation: { 1 }, ioFactory: { _, _ in app.io(screen: self.dellUsable) })
+            .applyWorkspaceReveal([(window, bottomSlot)], positionFirstWindowIDs: [47],
+                                usableFrame: dellUsable, gap: 8, generation: 1)
+
+        XCTAssertEqual(result.observations.map(\.unsettled), [false])
+    }
+
     // the floor this teaches is the width it stood at in the corner. the
     // observation carries that width so the engine can say so
     func testObservationCarriesThePreWriteSize() throws {

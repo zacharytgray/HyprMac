@@ -47,6 +47,9 @@ private final class HopTrace {
     var screens: [CGRect] = []
     var hopShortfall: [CGWindowID: CGFloat] = [:]
     var heightCap: [CGWindowID: CGFloat] = [:]
+    /// a width a hopped window stands at or over in the same batch, like
+    /// Orca read back wider than its target before it had settled
+    var hopWidthFloor: [CGWindowID: CGFloat] = [:]
     var failNextSizeWriteID: CGWindowID?
     /// seconds every AX call on a window costs once its position write has
     /// hopped it to another screen, until its next batch: the app redrawing
@@ -81,7 +84,9 @@ private final class HopTrace {
                 cost(id)
                 var height = size.height - (hopped.contains(id) ? hopShortfall[id] ?? 0 : 0)
                 if let cap = heightCap[id] { height = min(height, cap) }
-                frames[id]?.size = CGSize(width: size.width, height: height)
+                var width = size.width
+                if hopped.contains(id), let floor = hopWidthFloor[id] { width = max(width, floor) }
+                frames[id]?.size = CGSize(width: width, height: height)
                 return .success
             },
             writePosition: { [self] id, position, _ in
@@ -369,6 +374,44 @@ final class CrossMonitorArrivalEngineTests: XCTestCase {
         XCTAssertEqual(retry.strandedIDs, [74], "left for the recovery to hold")
         XCTAssertEqual(rig.treeIDs(1, rig.dell), [115])
         XCTAssertEqual(rig.trace.frames[74], moverOriginal)
+    }
+
+    // MARK: - a readback that had taken neither axis
+
+    /// the mover's tile on the DELL beside the incumbent
+    private var moverTarget: CGRect {
+        let tree = BSPTree()
+        tree.insert(incumbent)
+        tree.insert(mover)
+        return tree.layout(in: rig.dellRect, gap: rig.engine.gapSize, padding: rig.engine.outerPadding)
+            .first { $0.0.windowID == 74 }!.1
+    }
+
+    // the Orca trace at 12:07:13: written position-first, read back wider
+    // than its target and short on height. that taught a floor it never had
+    func testAPositionFirstReadbackShortOnTheOtherAxisTeachesNoFloor() {
+        let width = moverTarget.width + 32
+        rig.trace.hopWidthFloor[74] = width
+        var result: TilingEngine.AdmissionResult?
+        let lines = loggedLines { result = arrive() }
+
+        // the pass itself goes as before: the adjusted pass gives the
+        // conflict its width and is accepted
+        XCTAssertEqual(result?.published, true)
+        XCTAssertEqual(rig.trace.frames[74]?.width, width)
+        XCTAssertNil(mover.observedMinSize)
+        XCTAssertNotEqual(mover.minSizeProvenance, .observed)
+        XCTAssertTrue(lines.contains { $0.contains("min-size not learned: wid=74") }, "\(lines)")
+    }
+
+    func testAPositionFirstReadbackThatTookTheOtherAxisStillTeachesTheFloor() {
+        rig.trace.hopShortfall = [:]
+        let width = moverTarget.width + 32
+        rig.trace.hopWidthFloor[74] = width
+        _ = arrive()
+
+        XCTAssertEqual(mover.observedMinSize?.width, width)
+        XCTAssertEqual(mover.minSizeProvenance, .observed)
     }
 
     func testWithTheReachTheMoverStillGoesBackToTheScreenItCameFrom() {

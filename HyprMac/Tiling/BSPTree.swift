@@ -606,8 +606,11 @@ class BSPTree {
 
     /// Convert a manual user resize back into split-ratio updates.
     ///
-    /// Walks from the resized leaf upward, recomputing each ancestor's
-    /// splitRatio from the new frame's edge position. Touched ancestors are
+    /// Walks from the resized leaf upward, recomputing an ancestor's
+    /// splitRatio from the new frame's edge position when that ancestor's
+    /// split line is the leaf's edge. Each leaf edge borders at most one
+    /// split, the lowest ancestor on that side of that axis, so a higher
+    /// split on the same axis stays put. Touched ancestors are
     /// flagged `userSetRatio = true` so subsequent retiles preserve them.
     /// Sub-pixel changes below `TilingConfig.manualResizeRatioTolerance` are
     /// skipped to avoid AX writes from drag jitter.
@@ -615,6 +618,11 @@ class BSPTree {
                           in rect: CGRect, gap: CGFloat, padding: CGFloat) {
         let padded = rect.insetBy(dx: padding, dy: padding)
         guard let leaf = root.find(window) else { return }
+
+        // whether each leaf edge still lies on the border of node's subtree.
+        // a split moves only when its line is the edge the leaf has there;
+        // a higher split on the same side sits past a sibling instead
+        var onMinX = true, onMaxX = true, onMinY = true, onMaxY = true
 
         var node = leaf
         while let parent = node.parent {
@@ -628,6 +636,9 @@ class BSPTree {
 
             switch dir {
             case .horizontal:
+                let ownsEdge = isLeft ? onMaxX : onMinX
+                if isLeft { onMaxX = false } else { onMinX = false }
+                guard ownsEdge else { node = parent; continue }
                 // the shared edge is at: origin.x + width * ratio
                 // if this node is the left child, its right edge = the split line
                 // if right child, its left edge = the split line
@@ -646,6 +657,9 @@ class BSPTree {
                 }
 
             case .vertical:
+                let ownsEdge = isLeft ? onMaxY : onMinY
+                if isLeft { onMaxY = false } else { onMinY = false }
+                guard ownsEdge else { node = parent; continue }
                 let splitY: CGFloat
                 if isLeft {
                     splitY = newFrame.maxY + gap / 2

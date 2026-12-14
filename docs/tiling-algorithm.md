@@ -1464,6 +1464,19 @@ window that never moved is the case this exists for: its size is whatever
 it already was, and reading it as a minimum is how a stale full-screen
 bound gets invented.
 
+A position-first window that is over its target on one axis and more than
+the undershoot tolerance (20 px) short on the other has taken neither axis
+yet (`Observation.unsettled`). Its oversize is where it stood, not a floor.
+The pass still answers it as a conflict, so the adjusted pass runs as
+before, but the engine records nothing and logs `min-size not learned:`.
+Orca, parked and then written 1064x1874 onto the portrait display, read back
+1096x1429. That taught a 1096 floor, which the retry 250 ms later lowered to
+the 1064 it took and never cleared, so every layout and drag kept Orca at
+1064 or wider while it declares 600. A window over its target on both axes,
+the parked Ghostty of issue #43, is still learned, and so is one that took
+the other axis. A real floor shows again on the next in-place pass that
+asks for less.
+
 **Provenance.** Each entry records one of three things. `seeded` is an
 `AXMinimumSize` value or a per-bundle-id guess, which nothing has refused.
 `observed` is a bound the app actually refused to shrink below. `appHint`
@@ -1861,6 +1874,16 @@ writes. Restoration writes remain available when a candidate fails preflight.
 This hard limit also applies to Hypr swaps and manual resize candidates;
 an existing tree deeper than a newly lowered limit is restored rather than
 applied. Keyboard swapping retains its existing path.
+
+A resize candidate moves only the splits whose lines the dragged edges
+were (`BSPTree.applyResizeDelta`). Each edge of a leaf lies on at most one
+split: the lowest ancestor on that axis with the leaf on that side. A higher
+split on the same axis sits past a sibling, so it keeps its ratio. On an
+ultrawide `[A | [B | C]]` with both splits horizontal, dragging C's left
+edge moves only the inner split; the old walk also moved the root to C's
+edge and squeezed B to 417 pt. A corner drag moves at most one split per
+axis. Where no two ancestors share an axis, as in a three-window dwindle,
+the ratios are the same as before.
 
 The candidate's layout gets the known-minimum ratio adjustment. If a known
 minimum still overflows its slot by more than 20 points
