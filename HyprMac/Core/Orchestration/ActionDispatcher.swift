@@ -1050,7 +1050,8 @@ final class ActionDispatcher {
         // the cache holds the last walk's visible windows; a window tiled
         // since then is in its tree already
         var known: [CGWindowID: HyprWindow] = [:]
-        for screen in displayManager.screens {
+        // a display with tiling off has no workspace and no tree
+        for screen in displayManager.screens where !workspaceManager.isMonitorDisabled(screen) {
             for w in tilingEngine.windows(inTreeForWorkspace: workspaceManager.workspaceForScreen(screen),
                                           screen: screen) {
                 known[w.windowID] = w
@@ -1327,7 +1328,8 @@ final class ActionDispatcher {
         }
         // the visible tree that holds it, with no app asked. a window in no
         // tree is placed by its frame
-        for screen in displayManager.screens {
+        // a display with tiling off has no workspace and no tree
+        for screen in displayManager.screens where !workspaceManager.isMonitorDisabled(screen) {
             let workspace = workspaceManager.workspaceForScreen(screen)
             if tilingEngine.windowIDs(inTreeForWorkspace: workspace, screen: screen).contains(window.windowID) {
                 return (workspace, screen)
