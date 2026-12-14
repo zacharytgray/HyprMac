@@ -1465,17 +1465,23 @@ it already was, and reading it as a minimum is how a stale full-screen
 bound gets invented.
 
 A position-first window that is over its target on one axis and more than
-the undershoot tolerance (20 px) short on the other has taken neither axis
-yet (`Observation.unsettled`). Its oversize is where it stood, not a floor.
-The pass still answers it as a conflict, so the adjusted pass runs as
-before, but the engine records nothing and logs `min-size not learned:`.
-Orca, parked and then written 1064x1874 onto the portrait display, read back
-1096x1429. That taught a 1096 floor, which the retry 250 ms later lowered to
-the 1064 it took and never cleared, so every layout and drag kept Orca at
-1064 or wider while it declares 600. A window over its target on both axes,
-the parked Ghostty of issue #43, is still learned, and so is one that took
-the other axis. A real floor shows again on the next in-place pass that
-asks for less.
+the undershoot tolerance (20 px) short on the other may not have settled
+(`Observation.unsettled`). Its floor is recorded exactly as any other, so
+every fit check, the adjusted pass, the recovery and a tiled drag honour it,
+but the memory marks that axis provisional and logs `min-size provisional:`.
+The mark only changes how the floor comes down: when the window later takes
+a size more than 10 pt below it on that axis, the floor goes back to the
+window's own bound from before the provisional raise (none, usually)
+instead of to the size taken, and `min-size provisional dropped:` is logged.
+A settled refusal on the axis confirms the floor (`min-size provisional
+confirmed:`), and from then on it only lowers. Orca, parked and then written
+1064x1874 onto the portrait display, read back 1096x1429. Before this, the
+retry 250 ms later lowered its 1096 floor to the 1064 it took, and every
+layout and drag kept it at 1064 or wider while it declares 600. Now the
+retry's accept drops the floor. A window that really cannot be smaller
+never takes a size below its floor, so it keeps it; one that is short on
+its other axis on every write (a terminal rounding to rows, an
+aspect-locked window) is learned as before.
 
 **Provenance.** Each entry records one of three things. `seeded` is an
 `AXMinimumSize` value or a per-bundle-id guess, which nothing has refused.
@@ -1580,7 +1586,9 @@ Hysteresis on both ends:
   accept that size, so a floor above it was false. What the gate stops is
   a purely sub-pixel accept relaxing anything at all. Lowering keeps the
   entry's provenance: relaxing an estimate is not the same as watching
-  the app refuse something.
+  the app refuse something. A provisional axis is the one exception: it
+  drops back to the bound it had before the provisional raise (see "What
+  may teach a minimum").
 
 Both tiling passes reconcile against the memory. The adjusted pass is
 where a window that was given a bigger tile finally accepts a frame
