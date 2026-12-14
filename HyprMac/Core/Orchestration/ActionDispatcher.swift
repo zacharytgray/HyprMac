@@ -1590,9 +1590,18 @@ final class ActionDispatcher {
     /// occupied workspaces in `delta` direction (`+1` next, `-1` previous),
     /// wrapping around, so a coalesced `+3` lands where three `+1` presses
     /// would. Workspaces on other monitors are skipped — the cycle stays on
-    /// the current screen.
+    /// the current screen. A display with tiling off has no workspace to
+    /// cycle: the press beeps and shakes the focused window there.
     private func cycleOccupiedWorkspace(delta: Int) {
         guard let screen = screenUnderCursor() else { return }
+        guard !workspaceManager.isMonitorDisabled(screen) else {
+            hyprLog(.debug, .orchestration, "cycleWorkspace: '\(screen.localizedName)' has tiling off")
+            NSSound.beep()
+            if let focused = currentFocusedWindow(), let frame = focused.frame {
+                shake(focused.windowID, frame: frame, message: Self.tilingOffMessage)
+            }
+            return
+        }
         let current = workspaceManager.workspaceForScreen(screen)
         let screenSID = workspaceManager.screenID(for: screen)
 
@@ -1696,6 +1705,7 @@ final class ActionDispatcher {
     }
 
     private static let layoutRefusedMessage = "Won't fit this layout"
+    private static let tilingOffMessage = "Tiling is off on this display"
 
     /// One red shake for a layout key the engine refused and rolled back
     /// (#102), on the window that did not fit, where it stands now. Only

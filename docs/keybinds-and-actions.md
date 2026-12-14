@@ -94,6 +94,8 @@ the AX focused window, each only when that display shows it (or a Cmd-Tab
 still holds it), then the one focused there last, else the frontmost. A
 display that shows nothing resolves nothing. The tiles of another display
 never count there, which the workspace 1 fallback used to allow.
+`cycleWorkspace` from such a display beeps and shakes the focused window:
+no workspace has its home there.
 
 `focusMonitor(Direction)` (issue #131) moves focus to the nearest display that
 way, tiling on or off. The neighbor is the one `moveWindowToMonitor` picks

@@ -302,6 +302,18 @@ final class UntiledDisplayFocusTests: XCTestCase {
         XCTAssertEqual(rig.shakes, [g.windowID])
         XCTAssertEqual(rig.workspaceManager.reinits, 0)
     }
+
+    func testCycleWorkspaceOnAnUntiledDisplayShakesAndSwitchesNothing() {
+        rig.focusController.recordFocus(f.windowID, reason: "test")
+        rig.cursor(onScreen: 1)
+        let before = rig.leftWorkspace
+
+        rig.dispatcher.dispatch(.cycleWorkspace(1))
+
+        XCTAssertEqual(rig.shakes, [f.windowID])
+        XCTAssertEqual(rig.leftWorkspace, before)
+        XCTAssertEqual(rig.workspaceManager.reinits, 0)
+    }
 }
 
 final class UntiledDisplayResolutionTests: XCTestCase {
