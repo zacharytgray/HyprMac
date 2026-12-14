@@ -1753,8 +1753,11 @@ class WindowManager {
             guard let self, let cursorScreen = self.displayManager.screenUnderCursor() else { return }
             let screen = self.workspaceManager.screenID(for: cursorScreen)
             guard self.cursorScreenWatch.check(screen: screen) else { return }
-            // the switch's own warp lands on the switched-to screen, so that one doesn't count
-            if self.workspaceManager.workspaceForScreen(cursorScreen) != self.statusPresenter.lastSwitchedWorkspace {
+            // the switch's own warp lands on the switched-to screen, so that one doesn't count.
+            // a display with tiling off has no workspace, and no switch lands there
+            let shown = self.workspaceManager.isMonitorDisabled(cursorScreen)
+                ? nil : self.workspaceManager.workspaceForScreen(cursorScreen)
+            if shown != self.statusPresenter.lastSwitchedWorkspace {
                 self.statusPresenter.lastSwitchedWorkspace = nil
             }
             // no-op with the export off
@@ -2852,7 +2855,7 @@ class WindowManager {
     }
 
     private static let untouchingActions: Set<String> = [
-        "switchWorkspace", "cycleWorkspace", "focusDirection", "cycleWindowFocus", "focusFloating", "focusMenuBar",
+        "switchWorkspace", "cycleWorkspace", "focusDirection", "cycleWindowFocus", "focusMonitor", "focusFloating", "focusMenuBar",
         "showKeybinds", "showWorkspaceOverview", "showWindowRules", "toggleTiling", "retileAll",
         "saveLayout", "restoreLayout", "toggleScratchpad", "toggleCustomScratchpad", "launchApp", "runCommand",
     ]

@@ -51,7 +51,7 @@ enum ExternalCommand: Equatable {
         "toggleFloating", "toggleSplit", "showKeybinds", "showWorkspaceOverview",
         "focusMenuBar", "focusFloating", "moveToNextEmptyWorkspace", "closeWindow",
         "toggleScratchpad", "moveToScratchpad", "toggleTiling", "restoreLayout", "retileAll",
-        "toggleMaximize",
+        "toggleMaximize", "focusMonitor",
     ]
 
     private typealias Builder = ([URLQueryItem]) -> Action?
@@ -70,6 +70,7 @@ enum ExternalCommand: Equatable {
             "swapDirection": direction(Action.swapDirection),
             "resizeDirection": direction(Action.resizeDirection),
             "moveWindowToMonitor": direction(Action.moveWindowToMonitor),
+            "focusMonitor": direction(Action.focusMonitor),
             "switchWorkspace": workspace(Action.switchWorkspace),
             "moveToWorkspace": workspace(Action.moveToWorkspace),
             "moveToWorkspaceAndFollow": workspace(Action.moveToWorkspaceAndFollow),

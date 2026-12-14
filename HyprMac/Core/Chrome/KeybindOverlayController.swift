@@ -393,13 +393,14 @@ enum KeybindOverlayContent {
     }
 
     // direction-bind families that coalesce into one arrow row
-    private enum DirFamily { case focus, swap, monitor, resize }
+    private enum DirFamily { case focus, swap, monitor, focusMonitor, resize }
 
     private static func direction(of action: Action) -> (family: DirFamily, direction: Direction)? {
         switch action {
         case .focusDirection(let d):      return (.focus, d)
         case .swapDirection(let d):       return (.swap, d)
         case .moveWindowToMonitor(let d): return (.monitor, d)
+        case .focusMonitor(let d):        return (.focusMonitor, d)
         case .resizeDirection(let d):     return (.resize, d)
         default:                          return nil
         }
@@ -409,7 +410,7 @@ enum KeybindOverlayContent {
     private static func coalescedRow(from bind: Keybind, in binds: [Keybind],
                                      consuming consumed: inout Set<Int>) -> RowParts? {
         switch bind.action {
-        case .focusDirection, .swapDirection, .moveWindowToMonitor, .resizeDirection:
+        case .focusDirection, .swapDirection, .moveWindowToMonitor, .focusMonitor, .resizeDirection:
             return directionRow(matching: bind, in: binds, consuming: &consumed)
         case .switchWorkspace, .moveToWorkspace, .moveToWorkspaceAndFollow:
             return workspaceRow(matching: bind, in: binds, consuming: &consumed)
@@ -442,6 +443,7 @@ enum KeybindOverlayContent {
         case .focus:   desc = "Focus direction"
         case .swap:    desc = "Swap direction"
         case .monitor: desc = "Move to monitor"
+        case .focusMonitor: desc = "Focus monitor"
         case .resize:  desc = "Resize window"
         }
         return (desc, chordLabels(modifiers: seed.modifiers, key: arrowGlyphs(for: arrows)), false)

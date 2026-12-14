@@ -69,6 +69,8 @@ extension Keybind {
             return "arrow.up.right.square.fill"
         case .moveWindowToMonitor:
             return "rectangle.2.swap"
+        case .focusMonitor:
+            return "display"
         case .toggleFloating:
             return "macwindow.and.cursorarrow"
         case .toggleSplit:
@@ -138,6 +140,13 @@ extension Keybind {
             case .right: return "Move Window to Right Monitor"
             case .up:    return "Move Window to Upper Monitor"
             case .down:  return "Move Window to Lower Monitor"
+            }
+        case .focusMonitor(let d):
+            switch d {
+            case .left:  return "Focus Left Monitor"
+            case .right: return "Focus Right Monitor"
+            case .up:    return "Focus Upper Monitor"
+            case .down:  return "Focus Lower Monitor"
             }
         case .toggleFloating:               return "Toggle Floating"
         case .toggleSplit:                  return "Toggle Split Direction"

@@ -65,8 +65,8 @@ enum ActionPolicy {
     /// nothing scheduled.
     static func cancelsPendingRecovery(_ action: Action) -> Bool {
         switch action {
-        case .switchWorkspace, .cycleWorkspace, .focusDirection, .cycleWindowFocus, .focusFloating,
-             .focusMenuBar, .showKeybinds, .showWorkspaceOverview, .showWindowRules, .launchApp,
+        case .switchWorkspace, .cycleWorkspace, .focusDirection, .cycleWindowFocus, .focusMonitor,
+             .focusFloating, .focusMenuBar, .showKeybinds, .showWorkspaceOverview, .showWindowRules, .launchApp,
              .runCommand, .saveLayout, .resizeDirection, .swapDirection, .toggleSplit,
              .toggleMaximize:
             return false
@@ -112,7 +112,7 @@ enum ScratchpadActionRoute: Equatable {
         switch action {
         case .moveToWorkspace, .moveToWorkspaceAndFollow, .moveWindowToMonitor:
             return .ejectThenDispatch
-        case .switchWorkspace, .cycleWorkspace:
+        case .switchWorkspace, .cycleWorkspace, .focusMonitor:
             return .hideThenDispatch
         case .moveToNextEmptyWorkspace, .toggleMaximize:
             return .refuse

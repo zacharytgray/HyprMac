@@ -532,7 +532,7 @@ struct KeybindEditorSheet: View {
                 .labelsHidden()
 
                 switch vm.selectedAction {
-                case .focusDirection, .swapDirection, .moveWindowToMonitor, .resizeDirection:
+                case .focusDirection, .swapDirection, .moveWindowToMonitor, .focusMonitor, .resizeDirection:
                     DirectionPicker(direction: $vm.directionParam)
                 case .switchWorkspace, .moveToWorkspace, .moveToWorkspaceAndFollow:
                     WorkspacePicker(workspace: $vm.workspaceParam)

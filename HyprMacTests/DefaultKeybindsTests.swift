@@ -81,6 +81,54 @@ final class DefaultKeybindsTests: XCTestCase {
         XCTAssertEqual(actions, [.toggleMaximize, .focusFloating])
     }
 
+    // hypr + shift + [ and ] focus the monitor to the left and right. up and
+    // down are actions with no default
+    func testFocusMonitorDefaults() {
+        let binds = Keybind.defaults.filter { if case .focusMonitor = $0.action { return true }; return false }
+        XCTAssertEqual(binds, [
+            Keybind(keyCode: UInt16(kVK_ANSI_LeftBracket), modifiers: [.hypr, .shift], action: .focusMonitor(.left)),
+            Keybind(keyCode: UInt16(kVK_ANSI_RightBracket), modifiers: [.hypr, .shift], action: .focusMonitor(.right)),
+        ])
+        XCTAssertEqual(binds.map { $0.badgeLabels() }, [["HYPR", "⇧", "["], ["HYPR", "⇧", "]"]])
+        XCTAssertEqual(binds.map(\.actionDescription), ["Focus Left Monitor", "Focus Right Monitor"])
+        XCTAssertEqual(binds.map { KeybindCategory.from($0.action) }, [.focusNav, .focusNav])
+        // the plain bracket chords stay the focus cycle
+        XCTAssertTrue(Keybind.defaults.contains {
+            $0.keyCode == UInt16(kVK_ANSI_LeftBracket) && $0.modifiers == .hypr && $0.action == .cycleWindowFocus(-1)
+        })
+    }
+
+    func testFocusMonitorDispatchesOnShiftedBrackets() {
+        let manager = HotkeyManager()
+        manager.updateKeybinds(Keybind.defaults)
+        let dispatched = expectation(description: "both monitor keys dispatched")
+        dispatched.expectedFulfillmentCount = 2
+        var actions: [Action] = []
+        manager.onAction = { actions.append($0); dispatched.fulfill() }
+        let hypr = CGEvent(keyboardEventSource: nil,
+                           virtualKey: CGKeyCode(HyprKey.capsLock.keyCode), keyDown: true)!
+        XCTAssertNil(manager.handleEvent(.keyDown, hypr))
+        for key in [kVK_ANSI_LeftBracket, kVK_ANSI_RightBracket] {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key), keyDown: true)!
+            event.flags = .maskShift
+            XCTAssertNil(manager.handleEvent(.keyDown, event))
+        }
+        wait(for: [dispatched], timeout: 1)
+        XCTAssertEqual(actions, [.focusMonitor(.left), .focusMonitor(.right)])
+    }
+
+    @MainActor
+    func testFocusMonitorEditorRoundTrip() {
+        for direction in [Direction.left, .right, .up, .down] {
+            let bind = Keybind(keyCode: UInt16(kVK_ANSI_LeftBracket), modifiers: [.hypr, .shift],
+                               action: .focusMonitor(direction))
+            let vm = KeybindEditorViewModel()
+            vm.load(bind)
+            XCTAssertEqual(vm.selectedAction, .focusMonitor)
+            XCTAssertEqual(vm.buildKeybind().action, bind.action)
+        }
+    }
+
     func testBadgeFormatterPreservesModifierOrder() {
         let bind = Keybind(keyCode: UInt16(kVK_ANSI_T),
                           modifiers: [.hypr, .control, .option, .shift, .command], action: .toggleFloating)

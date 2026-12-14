@@ -28,6 +28,7 @@ final class KeybindEditorViewModel: ObservableObject {
         case focusDirection         = "Focus Direction"
         case focusNextWindow        = "Focus Next Window"
         case focusPreviousWindow    = "Focus Previous Window"
+        case focusMonitor           = "Focus Monitor"
         case swapDirection          = "Swap Direction"
         case switchWorkspace        = "Switch Workspace"
         case moveToWorkspace        = "Move to Workspace"
@@ -98,6 +99,7 @@ final class KeybindEditorViewModel: ObservableObject {
         case .moveToWorkspace(let n):        selectedAction = .moveToWorkspace;        workspaceParam = n
         case .moveToWorkspaceAndFollow(let n): selectedAction = .moveToWorkspaceAndFollow; workspaceParam = n
         case .moveWindowToMonitor(let d):    selectedAction = .moveWindowToMonitor;    directionParam = d
+        case .focusMonitor(let d):           selectedAction = .focusMonitor;           directionParam = d
         case .toggleFloating:                selectedAction = .toggleFloating
         case .toggleSplit:                   selectedAction = .toggleSplit
         case .showKeybinds:                  selectedAction = .showKeybinds
@@ -139,6 +141,7 @@ final class KeybindEditorViewModel: ObservableObject {
         case .moveToWorkspace:        action = .moveToWorkspace(workspaceParam)
         case .moveToWorkspaceAndFollow: action = .moveToWorkspaceAndFollow(workspaceParam)
         case .moveWindowToMonitor:    action = .moveWindowToMonitor(directionParam)
+        case .focusMonitor:           action = .focusMonitor(directionParam)
         case .toggleFloating:         action = .toggleFloating
         case .toggleSplit:            action = .toggleSplit
         case .showKeybinds:           action = .showKeybinds

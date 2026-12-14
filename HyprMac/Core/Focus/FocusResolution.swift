@@ -5,7 +5,7 @@ import CoreGraphics
 
 enum FocusResolution {
     enum Source: Equatable {
-        case border, lastFocused, accessibility, scratchpadMember
+        case border, lastFocused, accessibility, scratchpadMember, shownOnDisplay
     }
 
     struct Resolved {
@@ -35,6 +35,31 @@ enum FocusResolution {
             return Resolved(source: .scratchpadMember, window: member)
         }
         return nil
+    }
+
+    /// The same order on a display with tiling off, which has no workspace:
+    /// what the display shows stands in for one. Border, last focused, then
+    /// the AX focused window, each only when that display shows it or a user
+    /// activation holds it. Then the window focused there last, else its
+    /// frontmost (`DirectionalGeometry.entryWindow`). AX is not first: hover
+    /// focus does not move it, and floaters are all such a display has.
+    static func resolveOnUntiledDisplay(borderID: CGWindowID?,
+                                        lastFocusedID: CGWindowID,
+                                        shown: Set<CGWindowID>,
+                                        heldActivationID: CGWindowID?,
+                                        recent: [CGWindowID],
+                                        frontToBack: [CGWindowID]?,
+                                        cachedWindow: (CGWindowID) -> HyprWindow?,
+                                        axFocused: () -> HyprWindow?) -> Resolved? {
+        if let resolved = resolve(borderID: borderID, lastFocusedID: lastFocusedID,
+                                  isSelectable: { shown.contains($0) || $0 == heldActivationID },
+                                  cachedWindow: cachedWindow, axFocused: axFocused,
+                                  scratchpadMember: { nil }) {
+            return resolved
+        }
+        guard let id = DirectionalGeometry.entryWindow(among: shown, recent: recent, frontToBack: frontToBack),
+              let window = cachedWindow(id) else { return nil }
+        return Resolved(source: .shownOnDisplay, window: window)
     }
 
     /// `true` when `windowID` is a valid focus target right now. While the

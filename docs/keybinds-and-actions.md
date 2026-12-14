@@ -15,6 +15,7 @@ enum Action: Equatable {
     case moveToWorkspace(Int)
     case moveToWorkspaceAndFollow(Int)
     case moveWindowToMonitor(Direction)
+    case focusMonitor(Direction)
     case toggleFloating
     case toggleSplit
     case showKeybinds
@@ -58,7 +59,7 @@ the monitor sharing the most extent with the source on the cross axis.
 Nothing that way beeps and flashes. Defaults are Hypr+Ctrl+arrow. It
 ignores key autorepeat, as do `swapDirection`, `moveToWorkspace`,
 `moveToWorkspaceAndFollow`, `toggleFloating` and `toggleSplit`: holding the
-chord does it once. `focusDirection`, `cycleWindowFocus` and
+chord does it once. `focusDirection`, `cycleWindowFocus`, `focusMonitor` and
 `resizeDirection` still repeat. The case was repurposed from the old workspace-to-monitor move, which static
 anchoring made a permanent no-op; its wire key is unchanged (see below).
 
@@ -71,6 +72,53 @@ Each is judged by its intended rect, so a maximized window keeps its tile's
 place, else by the window list's frame (`DirectionalGeometry.frame`). Only a
 window the list can't size is asked for its AX frame. It used to walk every
 app first, which cost 41–67 ms a press on the MacBook (Debug).
+
+A display with tiling off (Settings → Monitors, `disabledMonitors`) has no
+workspace, and every window on it floats. It still counts as one candidate:
+the window focus enters it on, judged by the display's visible frame
+(`DirectionalGeometry.withUntiledDisplays`). That window is the one focused
+there last, while it is still on screen there, else the frontmost
+(`DirectionalGeometry.entryWindow`). A focused window on such a display is
+judged by that frame too, so Hypr+Right from it lands on the nearest tile of
+the display to its right. Floaters on a tiled display stay out, and while the
+scratchpad is up the pick is unchanged. A display with tiling off has no tree,
+so the candidate collection skips it instead of asking `workspaceForScreen`,
+which logged a warning, re-ran `initializeMonitors` and fell back to
+workspace 1 on every press.
+
+The window an action applies to (`FocusResolver.currentFocusedWindow`) and
+the bare Hypr repair (`ensureFocus`) are scoped to the cursor's workspace. With
+the cursor on a display with tiling off, what that display shows stands in for
+it (`FocusResolution.resolveOnUntiledDisplay`): the border, the last focused or
+the AX focused window, each only when that display shows it (or a Cmd-Tab
+still holds it), then the one focused there last, else the frontmost. A
+display that shows nothing resolves nothing. The tiles of another display
+never count there, which the workspace 1 fallback used to allow.
+`cycleWorkspace` from such a display beeps and shakes the focused window:
+no workspace has its home there.
+
+`focusMonitor(Direction)` (issue #131) moves focus to the nearest display that
+way, tiling on or off. The neighbor is the one `moveWindowToMonitor` picks
+(`WorkspaceOrchestrator.nearestScreenIndex`), with displays that have tiling
+off included. It counts from the display under the cursor, so an empty display
+it just went to is where the next press starts. It lands on the window focused
+there last, while it is still on screen there, else the frontmost, tiled or
+floating (`DirectionalGeometry.entryWindow`). `FocusStateController.recentIDs`
+holds the last 32 focused windows for that. A tile under a maximized window
+doesn't count. It lands like `focusDirection` (`landKeyboardFocus`: border, app
+focus, cursor warp) and glides as a traversal. A display with no window takes
+the cursor the way a switch to an empty workspace does
+(`WorkspaceOrchestrator.landOnEmptyScreen`): the cursor goes to the middle of
+its visible frame and the focus marks go. Nothing that way beeps and shakes the
+focused window ("No monitor to the left"). While the scratchpad is up it puts
+the layer away first, like a workspace switch. Defaults are Hypr+Shift+[ for
+left and Hypr+Shift+] for right; up and down have no default. An existing config
+gets the two defaults once, on free chords (see Default keybinds). No
+`ConfigMigration` step is involved.
+
+```json
+{"action":{"focusMonitor":{"_0":"left"}},"keyCode":33,"modifiers":3}
+```
 
 `cycleWindowFocus(Int)` (issue #124) takes `+1` (Focus Next Window) or `-1`
 (Focus Previous Window). It walks the tiles of the focused window's tree, or
@@ -565,8 +613,8 @@ This pattern generalizes — any future case rename should add an
 alias entry rather than break the wire format.
 
 A case added later is frozen at the key it first shipped with, such as
-`moveToNextEmptyWorkspace`, `moveToWorkspaceAndFollow`, `retileAll` or
-`cycleWindowFocus`.
+`moveToNextEmptyWorkspace`, `moveToWorkspaceAndFollow`, `retileAll`,
+`cycleWindowFocus` or `focusMonitor`.
 
 The `hyprmac://action/<name>` link names (`ExternalCommand.actionNames`,
 `docs/external-control.md`) are a second frozen list. They use the Swift
@@ -783,6 +831,11 @@ deleted one, and Hypr+] and Hypr+[ (Focus Next and Previous Window, new in
 0.30.0) arrive once where their chords are free. A deleted default that an
 older build would have put back comes back once on that load, as it always
 did, and stays deleted after that.
+
+Hypr+Shift+[ and Hypr+Shift+] (Focus Monitor, added after 0.30.1) arrive the
+same way: a saved list without them offers each once, on its chord when no
+bind holds it. A user's own bind on either chord stays, and that side gets no
+default (`testFocusMonitorDefaultsNeverTakeAUsersChord`).
 
 Read-only configs, such as the Nix module's, are never saved, so they never
 get the list. Every load adds every missing default on a free chord, as
