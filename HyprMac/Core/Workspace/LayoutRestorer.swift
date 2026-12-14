@@ -143,8 +143,9 @@ struct LayoutRestorer {
     let ref: (HyprWindow) -> SavedWindowRef?
     /// Hypr+L's floating mode off on the workspaces a restore lays out, and
     /// their windows that can tile unfloated, as Retile All does. Runs
-    /// before matching, so those windows take their saved slots.
-    var endFloatingMode: (_ workspaces: Set<Int>, _ windows: [HyprWindow]) -> Void = { _, _ in }
+    /// before matching, so those windows take their saved slots. Returns
+    /// the windows it unfloated.
+    var endFloatingMode: (_ workspaces: Set<Int>, _ windows: [HyprWindow]) -> Set<CGWindowID> = { _, _ in [] }
 
     /// Every regular workspace's saved form: its tree shape, plus the
     /// windows assigned to it that have not joined the tree yet (sent to a
@@ -170,7 +171,7 @@ struct LayoutRestorer {
                  exactOnly: Bool = false) -> LayoutRestoreOutcome {
         guard let snapshot else { return .noSnapshot }
         var outcome = LayoutRestoreOutcome()
-        endFloatingMode(Set(snapshot.workspaces.map(\.workspace)), allWindows)
+        let unfloated = endFloatingMode(Set(snapshot.workspaces.map(\.workspace)), allWindows)
 
         let excluded = { (id: CGWindowID) in
             stateCache.floatingWindowIDs.contains(id) || isScratchpad(id)
@@ -246,7 +247,28 @@ struct LayoutRestorer {
             // incumbents no layout could hold float in place at the next turn
             recovery.noteDropped(engine.takeFitDrops())
         }
+        tileUnfloated(unfloated, outcome: &outcome)
         return outcome
+    }
+
+    /// Windows the floating mode let go of on a shown workspace that no move
+    /// and no rebuild laid out (a saved workspace with no tree, its windows
+    /// already there): one pass tiles them, as the toggle back would.
+    private func tileUnfloated(_ unfloated: Set<CGWindowID>, outcome: inout LayoutRestoreOutcome) {
+        var waiting: Set<Int> = []
+        for id in unfloated {
+            guard let ws = workspaceManager.workspaceFor(id), workspaceManager.isWorkspaceVisible(ws),
+                  !stateCache.floatingWindowIDs.contains(id),
+                  !engine.windowIDs(inAnyTreeForWorkspace: ws).contains(id) else { continue }
+            waiting.insert(ws)
+        }
+        guard !waiting.isEmpty else { return }
+        let before = Dictionary(uniqueKeysWithValues: waiting.map { ($0, engine.layoutTree(forWorkspace: $0, ref: ref)) })
+        orchestrator.tileAllVisibleSpaces(nil)
+        for ws in waiting.sorted() where engine.layoutTree(forWorkspace: ws, ref: ref) != before[ws] ?? nil {
+            if !outcome.rebuilt.contains(ws) { outcome.rebuilt.append(ws) }
+            if !outcome.reshaped.contains(ws) { outcome.reshaped.append(ws) }
+        }
     }
 
     /// Refused newcomers go to the bounded admission recovery exactly as a
