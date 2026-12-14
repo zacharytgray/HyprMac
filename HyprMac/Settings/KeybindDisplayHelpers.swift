@@ -11,7 +11,8 @@ extension Action {
     /// the setting (`UserConfig.scratchpadTileByDefault`).
     func showsFloatingMarker(scratchpadTilesSentWindows: Bool) -> Bool {
         switch self {
-        case .toggleFloating, .focusFloating, .toggleScratchpad, .toggleCustomScratchpad:
+        case .toggleFloating, .focusFloating, .toggleScratchpad, .toggleCustomScratchpad,
+             .toggleWorkspaceFloating:
             return true
         case .moveToScratchpad:
             return !scratchpadTilesSentWindows
@@ -115,6 +116,8 @@ extension Keybind {
             return "rectangle.3.group"
         case .showWindowRules:
             return "slider.horizontal.3"
+        case .toggleWorkspaceFloating:
+            return "square.on.square"
         }
     }
 
@@ -171,6 +174,7 @@ extension Keybind {
         case .restoreLayout:                return "Restore Layout"
         case .retileAll:                    return "Retile All Spaces"
         case .showWindowRules:              return "Show Window Rules"
+        case .toggleWorkspaceFloating:      return "Float or Tile Workspace"
         }
     }
 

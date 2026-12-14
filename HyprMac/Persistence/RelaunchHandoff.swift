@@ -67,6 +67,23 @@ struct RelaunchHandoff: Codable, Equatable {
         SavedWindowRef(bundleID: "pid:\(pid)", title: "wid:\(id)")
     }
 
+    /// `layouts` with more windows to place: each workspace's go into its
+    /// `unplaced`, and a workspace with no layout gets one with no tree. The
+    /// restore sends them there and the next tile pass lays them out.
+    /// Workspaces stay in ascending order.
+    static func placing(_ tiles: [Int: [WindowKey]], into layouts: [WorkspaceLayout]) -> [WorkspaceLayout] {
+        let tiles = tiles.filter { !$0.value.isEmpty }
+        guard !tiles.isEmpty else { return layouts }
+        var byWorkspace = Dictionary(layouts.map { ($0.workspace, $0) }, uniquingKeysWith: { first, _ in first })
+        for (workspace, keys) in tiles {
+            var layout = byWorkspace[workspace] ?? WorkspaceLayout(workspace: workspace, root: nil)
+            let have = Set(layout.refs)
+            layout.unplaced += keys.map { ref(id: $0.id, pid: $0.pid) }.filter { !have.contains($0) }
+            byWorkspace[workspace] = layout
+        }
+        return byWorkspace.keys.sorted().compactMap { byWorkspace[$0] }
+    }
+
     /// The window id a leaf written by `ref(id:pid:)` names.
     static func windowID(_ ref: SavedWindowRef) -> CGWindowID? {
         guard ref.title.hasPrefix("wid:") else { return nil }

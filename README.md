@@ -279,6 +279,7 @@ full reference lives at [hyprmac.app/guides/keybinds](https://hyprmac.app/guides
 | `Hypr + F` | Maximize the window, or put it back |
 | `Hypr + T` | Toggle floating and tiled |
 | `Hypr + Shift + T` | Cycle focus through floating windows |
+| `Hypr + L` | Float every window on this workspace where it stands, or tile the workspace again |
 | `Hypr + J` | Toggle split direction |
 | `Hypr + S` / `Hypr + Shift + S` | Toggle scratchpad / send window to scratchpad, or back to its app's custom scratchpad |
 | `Hypr + W` | Close window |

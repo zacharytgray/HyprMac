@@ -272,6 +272,43 @@ final class FullscreenWorkspaceOrchestratorTests: XCTestCase {
         XCTAssertEqual(sibling.testFrame.origin.y, display.cgFullRect(for: cursorScreen).maxY - 1 - 63)
     }
 
+    // Hypr+L: the next empty workspace floats every window, so the tile is
+    // moved there as a floater at its size, and the view follows it
+    func testANextEmptyWorkspaceInFloatingModeTakesTheTileAsAFloater() throws {
+        let screen = TransferScreen(x: 0)
+        let display = DisplayManager(screenSource: { [screen] })
+        let manager = WorkspaceManager(displayManager: display)
+        manager.initializeMonitors()
+        let state = WindowStateCache()
+        let mover = TransferWindow(id: 4311, frame: CGRect(x: 80, y: 90, width: 600, height: 500))
+        let sibling = TransferWindow(id: 4312, frame: CGRect(x: 700, y: 90, width: 600, height: 500))
+        let source = manager.workspaceForScreen(screen)
+        let destination = try XCTUnwrap(manager.nextEmptyWorkspace(after: source, on: screen))
+        for window in [mover, sibling] {
+            manager.assignWindow(window.windowID, toWorkspace: source)
+            state.cachedWindows[window.windowID] = window
+        }
+        let engine = TilingEngine(displayManager: display)
+        engine.seedTree([mover, sibling], onWorkspace: source, screen: screen)
+        let orchestrator = makeOrchestrator(manager, engine, display, state)
+        orchestrator.isFloatingWorkspace = { $0 == destination }
+        orchestrator.actualFocusedWindow = { mover }
+        orchestrator.currentFocusedWindow = { mover }
+        orchestrator.screenUnderCursor = { screen }
+        orchestrator.allWindows = { [mover, sibling] }
+        orchestrator.transferRejected = { _, _ in XCTFail("unexpected rejection") }
+
+        orchestrator.moveToNextEmptyWorkspace()
+
+        XCTAssertEqual(manager.workspaceFor(mover.windowID), destination)
+        XCTAssertEqual(manager.workspaceForScreen(screen), destination)
+        XCTAssertTrue(state.floatingWindowIDs.contains(mover.windowID))
+        XCTAssertNil(engine.existingTree(forWorkspace: destination, screen: screen)?.allWindows.first)
+        XCTAssertEqual(engine.existingTree(forWorkspace: source, screen: screen)?.allWindows.map(\.windowID),
+                       [sibling.windowID])
+        XCTAssertEqual(mover.sizeWriteCount, 0, "no tile frame written")
+    }
+
     func testParkingPredicateAcceptsClampedSliverAndRejectsVisibleWindow() {
         let display = CGRect(x: 0, y: 0, width: 1600, height: 1000)
         XCTAssertTrue(ParkAttempt.isHiddenParkedFrame(

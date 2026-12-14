@@ -129,6 +129,8 @@ final class WorkspaceOrchestrator {
     // the rule that keeps a window floating (Never tile or a float rule),
     // nil when none does. FloatingWindowController.floatRule(for:)
     var floatRule: (HyprWindow) -> FloatingRuleVerdict? = { _ in nil }
+    // Hypr+L: a workspace where every window floats
+    var isFloatingWorkspace: (Int) -> Bool = { _ in false }
     // the dedicated-workspace move tiles the window on the user's word
     var noteManualTile: (CGWindowID) -> Void = { _ in }
     var isScratchpadWindow: (CGWindowID) -> Bool = { _ in false }
@@ -205,6 +207,16 @@ final class WorkspaceOrchestrator {
         // the desired end state. Repeating this action is therefore a no-op, even if
         // that sole window is currently floating.
         guard sourceIDs.count > 1 else { return }
+        // a floating workspace takes it as a floater, so it is the ordinary
+        // move and follow, which floats it there at its size
+        if let destination = workspaceManager.nextEmptyWorkspace(
+            after: sourceWorkspace, on: initialPhysicalScreen, ignoring: stateCache.hiddenWindowIDs),
+           isFloatingWorkspace(destination) {
+            hyprLog(.notice, .workspace, "moveToNextEmptyWorkspace: ws\(destination) floats every window"
+                    + " — moving \(focused.windowID) there as a floater")
+            moveToWorkspace(destination, follow: true)
+            return
+        }
         // a direct ask: no rule refuses it. only a window that can't take a
         // tile is turned away
         if FloatingAdmissionPolicy.reason(rule: nil, isSizeSettable: focused.isResizable) != nil {
@@ -1012,7 +1024,10 @@ final class WorkspaceOrchestrator {
         // target. a quick look preview, or an app in Never tile, stays
         // floating wherever it goes. so does a window a float rule covers.
         let isNeverTile = floatRule(focused) != nil
+        // a floating workspace takes every window as a floater, kept at its size
+        let destinationFloats = isFloatingWorkspace(number)
         let willTile = ((onDisabledMonitor && !isNeverTile) || !isFloating) && !focused.isQuickLookPanel
+            && !destinationFloats
 
         // target screen is the workspace's static home — same answer
         // whether the workspace is currently visible or hidden.
@@ -1089,6 +1104,13 @@ final class WorkspaceOrchestrator {
             break
         }
 
+        // a tile bound for a floating workspace floats from here on. the
+        // source tree still lets go of it below, as for any tile
+        if destinationFloats && !isFloating {
+            stateCache.setFloating(true, window: focused)
+            hyprLog(.notice, .workspace, "moveToWorkspace(\(number)): ws\(number) floats every window — '\(focused.title ?? "?")' (\(focused.windowID)) floats")
+        }
+
         // unfloat if coming from disabled monitor
         if onDisabledMonitor && isFloating && willTile {
             stateCache.setFloating(false, window: focused)
@@ -1140,9 +1162,9 @@ final class WorkspaceOrchestrator {
             } else {
                 // target hidden — park at the global hide corner until the
                 // workspace is shown.
-                if isFloating && !onDisabledMonitor {
+                if (isFloating || destinationFloats) && !onDisabledMonitor {
                     workspaceManager.saveFloatingFrame(focused)
-                } else if isFloating && isNeverTile, let frame = focused.frame {
+                } else if isFloating && (isNeverTile || destinationFloats), let frame = focused.frame {
                     // still floating off a disabled monitor: save a frame on
                     // the target's display for the reveal to restore
                     workspaceManager.setSavedFloatingFrame(
@@ -1373,6 +1395,10 @@ final class WorkspaceOrchestrator {
         let source: Int?
         let destination: Int
         let tiled: Bool
+        /// a tile bound for a floating workspace: it leaves its tree and floats
+        /// where it stands. a parked one is floated by the pass that shows
+        /// it (`floatStrays`), which brings it out of the hide corner
+        let floatsOnArrival: Bool
         let sourceScreen: NSScreen
         let targetScreen: NSScreen
         let targetVisible: Bool
@@ -1440,9 +1466,11 @@ final class WorkspaceOrchestrator {
                 result.refused[id] = .destinationMonitorDisabled
                 continue
             }
+            let wasTiled = !stateCache.floatingWindowIDs.contains(id)
+            let floatsOnArrival = wasTiled && isFloatingWorkspace(number)
             plans.append(PlannedMove(
                 window: window, source: source, destination: number,
-                tiled: !stateCache.floatingWindowIDs.contains(id),
+                tiled: wasTiled && !floatsOnArrival, floatsOnArrival: floatsOnArrival,
                 sourceScreen: physical ?? source.flatMap(workspaceManager.homeScreenForWorkspace) ?? targetScreen,
                 targetScreen: targetScreen,
                 targetVisible: workspaceManager.screenForWorkspace(number) != nil))
@@ -1471,16 +1499,22 @@ final class WorkspaceOrchestrator {
 
         for plan in accepted {
             revalidation.cancel(plan.id, reason: "moved again")
-            if plan.tiled, let source = plan.source {
+            if plan.tiled || plan.floatsOnArrival, let source = plan.source {
                 // membership only: the one retile below lays the source out
                 tilingEngine.removeWindowMembershipOnly(plan.window, fromWorkspace: source)
             }
+            let floatsHere = plan.floatsOnArrival && plan.source.map(workspaceManager.isWorkspaceVisible) == true
+            if floatsHere {
+                stateCache.setFloating(true, window: plan.window)
+                hyprLog(.notice, .workspace, "moveWindows: ws\(plan.destination) floats every window — \(plan.id) floats")
+            }
+            let floater = !plan.tiled && (!plan.floatsOnArrival || floatsHere)
             workspaceManager.moveWindow(plan.id, toWorkspace: plan.destination)
             if plan.targetVisible {
                 // tiled arrivals already hold their verified slot
-                if !plan.tiled { carryFloaterToScreen(plan.window, plan.targetScreen) }
+                if floater { carryFloaterToScreen(plan.window, plan.targetScreen) }
             } else {
-                if !plan.tiled { workspaceManager.saveFloatingFrame(plan.window) }
+                if floater { workspaceManager.saveFloatingFrame(plan.window) }
                 workspaceManager.hideInCorner(plan.window, on: plan.targetScreen)
                 if plan.tiled, case .revalidatable = outlooks[plan.destination] {
                     revalidation.park(plan.id, toWorkspace: plan.destination, screen: plan.targetScreen,

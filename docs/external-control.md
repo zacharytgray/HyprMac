@@ -25,8 +25,9 @@ Macs. Off writes no key.
 A link runs exactly like the keybind for the same action. While tiling is
 paused, only `toggleTiling`, `showKeybinds` and `showWorkspaceOverview` run.
 While a display transition is pending, a workspace action, `restoreLayout` and
-`retileAll` are dropped with a beep, as is `toggleMaximize`. A workspace action closes the scratchpad first, and so does
-`focusMonitor`. `moveToNextEmptyWorkspace` and `toggleMaximize` beep and do nothing while it is up.
+`retileAll` are dropped with a beep, as are `toggleMaximize` and `toggleWorkspaceFloating`. A workspace action closes the scratchpad first, and so does
+`focusMonitor`. `moveToNextEmptyWorkspace` and `toggleMaximize` beep and do nothing while it is up, and
+`toggleWorkspaceFloating` beeps and shakes.
 
 | Link | Does |
 |---|---|
@@ -54,6 +55,7 @@ While a display transition is pending, a workspace action, `restoreLayout` and
 | `toggleTiling` | pause or resume tiling |
 | `restoreLayout` | restore the saved layout |
 | `retileAll` | retile every workspace |
+| `toggleWorkspaceFloating` | float every window on the workspace under the pointer, or tile it again |
 
 Each link starts with `hyprmac://action/`. Names and `dir` values ignore
 case. Extra query keys are ignored, so a tool can tag its links. A wrong

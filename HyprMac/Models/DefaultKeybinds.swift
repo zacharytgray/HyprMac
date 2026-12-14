@@ -108,6 +108,10 @@ extension Keybind {
         binds.append(Keybind(keyCode: UInt16(kVK_ANSI_T), modifiers: .hypr,
                              action: .toggleFloating))
 
+        // hypr + l: float every window on the workspace, or tile it again
+        binds.append(Keybind(keyCode: UInt16(kVK_ANSI_L), modifiers: .hypr,
+                             action: .toggleWorkspaceFloating))
+
         // hypr + j: toggle split direction (transpose)
         binds.append(Keybind(keyCode: UInt16(kVK_ANSI_J), modifiers: .hypr,
                              action: .toggleSplit))

@@ -55,6 +55,7 @@ final class ExternalCommandTests: XCTestCase {
             ("toggleTiling", .toggleTiling),
             ("restoreLayout", .restoreLayout),
             ("retileAll", .retileAll),
+            ("toggleWorkspaceFloating", .toggleWorkspaceFloating),
         ]
         for (link, action) in cases {
             XCTAssertEqual(parse("hyprmac://action/\(link)"), .action(action), link)
@@ -74,7 +75,7 @@ final class ExternalCommandTests: XCTestCase {
             "toggleFloating", "toggleSplit", "showKeybinds", "showWorkspaceOverview",
             "focusMenuBar", "focusFloating", "moveToNextEmptyWorkspace", "closeWindow",
             "toggleScratchpad", "moveToScratchpad", "toggleTiling", "restoreLayout", "retileAll",
-            "toggleMaximize", "focusMonitor",
+            "toggleMaximize", "focusMonitor", "toggleWorkspaceFloating",
         ])
     }
 

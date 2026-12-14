@@ -83,11 +83,40 @@ private final class RestorerRig {
 
     var scratchpadIDs: Set<CGWindowID> = []
 
+    /// Hypr+L's controller, made on first use
+    private(set) lazy var floating: FloatingWindowController = {
+        let border = FocusBorder()
+        let controller = FloatingWindowController(
+            stateCache: cache, suppressions: SuppressionRegistry(), workspaceManager: workspaceManager,
+            tilingEngine: engine, displayManager: displayManager, accessibility: AccessibilityManager(),
+            cursorManager: CursorManager(), focusController: FocusStateController(focusBorder: border),
+            focusBorder: border, dimmingOverlay: DimmingOverlay())
+        controller.isWindowSizeSettable = { _ in true }
+        controller.retile = { [unowned self] prepare in prepare(); retileVisible() }
+        orchestrator.isFloatingWorkspace = { [unowned controller] in controller.isFloatingWorkspace($0) }
+        hasFloating = true
+        return controller
+    }()
+    private var hasFloating = false
+    var wiresFloatingMode = false
+
     var restorer: LayoutRestorer {
-        LayoutRestorer(engine: engine, orchestrator: orchestrator, workspaceManager: workspaceManager,
-                       stateCache: cache, recovery: recovery,
-                       isScratchpad: { [scratchpadIDs] in scratchpadIDs.contains($0) },
-                       ref: { Self.ref($0.windowID) })
+        var restorer = LayoutRestorer(engine: engine, orchestrator: orchestrator, workspaceManager: workspaceManager,
+                                      stateCache: cache, recovery: recovery,
+                                      isScratchpad: { [scratchpadIDs] in scratchpadIDs.contains($0) },
+                                      ref: { Self.ref($0.windowID) })
+        if wiresFloatingMode {
+            restorer.endFloatingMode = { [floating] workspaces, windows in
+                floating.endFloatingMode(on: workspaces, windows: windows, reason: "layout restore")
+            }
+        }
+        return restorer
+    }
+
+    /// Hypr+L on screen `index`'s workspace. its retile floats every window
+    func floatWorkspace(on index: Int = 0) {
+        let ws = visible(on: index)
+        floating.toggleWorkspaceFloating(ws, on: screens[index], walk: { [unowned self] in all })
     }
 
     static func ref(_ id: CGWindowID) -> SavedWindowRef {
@@ -180,6 +209,11 @@ private final class RestorerRig {
     func retileVisible() {
         for screen in screens where !workspaceManager.isMonitorDisabled(screen) {
             let ws = workspaceManager.workspaceForScreen(screen)
+            // the production pass floats a floating workspace's strays first
+            if hasFloating {
+                let onWorkspace = workspaceManager.windowIDs(onWorkspace: ws).sorted().compactMap { windows[$0] }
+                floating.floatStrays(onWorkspace, onWorkspace: ws, screen: screen)
+            }
             let list = workspaceManager.windowIDs(onWorkspace: ws).sorted().compactMap { windows[$0] }
                 .filter { !cache.floatingWindowIDs.contains($0.windowID) }
             let result = engine.tileWindows(list, onWorkspace: ws, screen: screen)
@@ -791,6 +825,104 @@ final class LayoutRestorerTests: XCTestCase {
         XCTAssertEqual(rig.workspace(of: 3), hidden)
         XCTAssertEqual(outcome.verdict, .complete)
         rig.assertEachWindowInOneTree()
+    }
+
+    // MARK: - Hypr+L's floating mode
+
+    // a restore ends the mode on the workspaces it lays out, so the saved
+    // shape is what the user gets, as after Retile All
+    func testARestoreEndsTheFloatingModeAndHonorsTheLayout() {
+        let rig = RestorerRig()
+        rig.wiresFloatingMode = true
+        let visible = rig.visible(on: 0)
+        rig.fill(visible, [1, 2, 3])
+        rig.floatWorkspace()
+        XCTAssertTrue(rig.floating.isFloatingWorkspace(visible))
+        XCTAssertTrue(rig.treeIDs(visible).isEmpty)
+        let saved = split(leaf(3), split(leaf(1), leaf(2), .horizontal), .vertical)
+
+        let outcome = rig.restore([visible: saved])
+
+        XCTAssertFalse(rig.floating.isFloatingWorkspace(visible))
+        XCTAssertTrue(rig.cache.floatingWindowIDs.isEmpty)
+        XCTAssertEqual(outcome.matched, 3)
+        XCTAssertEqual(rig.shape(visible), saved)
+        rig.assertEachWindowInOneTree()
+    }
+
+    // the mode stays on a workspace the snapshot does not name
+    func testARestoreLeavesTheModeOnAnotherWorkspace() {
+        let rig = RestorerRig()
+        rig.wiresFloatingMode = true
+        let visible = rig.visible(on: 0)
+        let hidden = rig.hidden(on: 0)
+        rig.fill(visible, [1, 2])
+        rig.floatWorkspace()
+
+        _ = rig.restore([:], unplaced: [hidden: [RestorerRig.ref(9)]])
+
+        XCTAssertTrue(rig.floating.isFloatingWorkspace(visible))
+        XCTAssertEqual(rig.cache.floatingWindowIDs, [1, 2])
+    }
+
+    // a batch move onto a floating workspace: the tile leaves its tree and
+    // floats where it stands, as moveToWorkspace sends one
+    func testABatchMoveOntoAFloatingWorkspaceFloatsTheTile() {
+        let rig = RestorerRig(screenCount: 2)
+        let source = rig.visible(on: 0)
+        let target = rig.visible(on: 1)
+        rig.fill(source, [1, 2])
+        rig.fill(target, [3])
+        rig.floatWorkspace(on: 1)
+        let before = rig.frames[1]
+
+        let result = rig.orchestrator.moveWindows([(rig.windows[1]!, target)])
+
+        XCTAssertEqual(result.moved, [1: target])
+        XCTAssertTrue(rig.cache.floatingWindowIDs.contains(1))
+        XCTAssertEqual(rig.treeIDs(source), [2])
+        XCTAssertTrue(rig.treeIDs(target).isEmpty)
+        XCTAssertEqual(rig.frames[1]?.size, before?.size, "no tile frame written")
+        rig.assertEachWindowInOneTree()
+    }
+
+    // a parked tile is floated by the pass that lays the workspace out
+    // (`floatStrays`), which brings it out of the hide corner. without that
+    // pass it is still no tile
+    func testABatchMoveOfAParkedTileLeavesTheFloatToThePass() {
+        let rig = RestorerRig(screenCount: 2)
+        let target = rig.visible(on: 1)
+        let parked = rig.hidden(on: 0)
+        rig.fill(parked, [5], tile: false)
+        rig.floatWorkspace(on: 1)
+        var floatedByTheMove: Bool?
+        rig.orchestrator.tileAllVisibleSpaces = { [unowned rig] _ in
+            floatedByTheMove = rig.cache.floatingWindowIDs.contains(5)
+            rig.retileVisible()
+        }
+
+        let result = rig.orchestrator.moveWindows([(rig.windows[5]!, target)])
+
+        XCTAssertEqual(result.moved, [5: target])
+        XCTAssertEqual(floatedByTheMove, false)
+        XCTAssertTrue(rig.cache.floatingWindowIDs.contains(5), "the pass floats it")
+        XCTAssertTrue(rig.treeIDs(target).isEmpty)
+    }
+
+    // a tiling destination takes the tile as before
+    func testABatchMoveOntoATilingWorkspaceStillTiles() {
+        let rig = RestorerRig(screenCount: 2)
+        let source = rig.visible(on: 0)
+        let target = rig.visible(on: 1)
+        rig.fill(source, [1, 2])
+        rig.fill(target, [3])
+        rig.orchestrator.isFloatingWorkspace = { _ in false }
+
+        let result = rig.orchestrator.moveWindows([(rig.windows[1]!, target)])
+
+        XCTAssertEqual(result.moved, [1: target])
+        XCTAssertFalse(rig.cache.floatingWindowIDs.contains(1))
+        XCTAssertEqual(rig.treeIDs(target), [1, 3])
     }
 
     // mid-transition the key and the trees are in flux; save and restore wait

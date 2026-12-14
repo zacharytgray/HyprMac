@@ -35,6 +35,7 @@ final class ActionWireKeyTests: XCTestCase {
         case .restoreLayout: "restoreLayout"
         case .retileAll: "retileAll"
         case .showWindowRules: "showWindowRules"
+        case .toggleWorkspaceFloating: "toggleWorkspaceFloating"
         }
     }
 
@@ -68,6 +69,7 @@ final class ActionWireKeyTests: XCTestCase {
         (.restoreLayout, #"{"restoreLayout":{}}"#),
         (.retileAll, #"{"retileAll":{}}"#),
         (.showWindowRules, #"{"showWindowRules":{}}"#),
+        (.toggleWorkspaceFloating, #"{"toggleWorkspaceFloating":{}}"#),
     ]
 
     func testTableCoversEveryKeyOnce() {
