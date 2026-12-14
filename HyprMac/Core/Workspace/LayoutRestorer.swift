@@ -141,6 +141,10 @@ struct LayoutRestorer {
     let recovery: AdmissionRecovery
     let isScratchpad: (CGWindowID) -> Bool
     let ref: (HyprWindow) -> SavedWindowRef?
+    /// Hypr+L's floating mode off on the workspaces a restore lays out, and
+    /// their windows that can tile unfloated, as Retile All does. Runs
+    /// before matching, so those windows take their saved slots.
+    var endFloatingMode: (_ workspaces: Set<Int>, _ windows: [HyprWindow]) -> Void = { _, _ in }
 
     /// Every regular workspace's saved form: its tree shape, plus the
     /// windows assigned to it that have not joined the tree yet (sent to a
@@ -166,6 +170,7 @@ struct LayoutRestorer {
                  exactOnly: Bool = false) -> LayoutRestoreOutcome {
         guard let snapshot else { return .noSnapshot }
         var outcome = LayoutRestoreOutcome()
+        endFloatingMode(Set(snapshot.workspaces.map(\.workspace)), allWindows)
 
         let excluded = { (id: CGWindowID) in
             stateCache.floatingWindowIDs.contains(id) || isScratchpad(id)

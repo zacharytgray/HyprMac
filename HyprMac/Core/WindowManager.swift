@@ -2790,12 +2790,16 @@ class WindowManager {
     }
 
     private func layoutRestorer(ref: @escaping (HyprWindow) -> SavedWindowRef?) -> LayoutRestorer {
-        LayoutRestorer(
+        var restorer = LayoutRestorer(
             engine: tilingEngine, orchestrator: workspaceOrchestrator,
             workspaceManager: workspaceManager, stateCache: stateCache,
             recovery: admissionRecovery,
             isScratchpad: { [scratchpad = scratchpad!] in scratchpad.contains($0) },
             ref: ref)
+        restorer.endFloatingMode = { [floatingController = floatingController!] workspaces, windows in
+            floatingController.endFloatingMode(on: workspaces, windows: windows, reason: "layout restore")
+        }
+        return restorer
     }
 
     // MARK: - update relaunch
