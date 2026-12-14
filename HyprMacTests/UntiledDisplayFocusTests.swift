@@ -65,6 +65,8 @@ private final class UntiledRig {
     let focusController: FocusStateController
     let resolver: FocusResolver
     let dispatcher: ActionDispatcher
+    let brackets = FocusBrackets()
+    var warps: [CGPoint] = []
     var routed: [CGWindowID] = []
     var bordered: [CGWindowID] = []
     var focused: [CGWindowID] = []
@@ -120,6 +122,9 @@ private final class UntiledRig {
             keybindOverlay: KeybindOverlayController(), appLauncher: AppLauncherManager(),
             workspaceOrchestrator: orchestrator, floatingController: floating,
             config: UserConfig())
+        brackets.primaryScreenHeight = 1200
+        orchestrator.focusBrackets = brackets
+        orchestrator.warpCursor = { [unowned self] in warps.append($0) }
 
         router.usualFocus = { [unowned self] window, _ in routed.append(window.windowID) }
         resolver.updateFocusBorder = { [unowned self] in bordered.append($0.windowID) }
@@ -342,6 +347,43 @@ final class UntiledDisplayFocusTests: XCTestCase {
         XCTAssertTrue(rig.focused.isEmpty)
         XCTAssertEqual(rig.shakes, [g.windowID])
         XCTAssertEqual(rig.workspaceManager.reinits, 0)
+    }
+
+    func testFocusMonitorOntoAnEmptyDisplayDropsTheBrackets() {
+        rig.focusController.recordFocus(b.windowID, reason: "test")
+        rig.brackets.show(around: b.rect, windowID: b.windowID)
+        rig.cache.cachedWindows[f.windowID] = nil
+        rig.cache.cachedWindows[g.windowID] = nil
+        rig.stack.removeAll { $0 === f || $0 === g }
+        rig.cursor(onScreen: 0)
+
+        rig.dispatcher.dispatch(.focusMonitor(.right))
+
+        XCTAssertTrue(rig.focused.isEmpty)
+        XCTAssertEqual(rig.warps.count, 1, "the cursor goes to the empty display")
+        XCTAssertFalse(rig.brackets.isVisible)
+    }
+
+    func testFocusMonitorWithNoMonitorAndNoWindowStillShakes() {
+        rig.cache.cachedWindows[f.windowID] = nil
+        rig.cache.cachedWindows[g.windowID] = nil
+        rig.focusController.recordFocus(a.windowID, reason: "test")
+        rig.cursor(onScreen: 1)
+
+        rig.dispatcher.dispatch(.focusMonitor(.right))
+
+        XCTAssertEqual(rig.shakes, [0], "the flash at the cursor")
+    }
+
+    func testCycleWorkspaceOnAnEmptyUntiledDisplayStillShakes() {
+        rig.cache.cachedWindows[f.windowID] = nil
+        rig.cache.cachedWindows[g.windowID] = nil
+        rig.focusController.recordFocus(a.windowID, reason: "test")
+        rig.cursor(onScreen: 1)
+
+        rig.dispatcher.dispatch(.cycleWorkspace(1))
+
+        XCTAssertEqual(rig.shakes, [0])
     }
 
     func testCycleWorkspaceOnAnUntiledDisplayShakesAndSwitchesNothing() {

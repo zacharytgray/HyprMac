@@ -97,8 +97,9 @@ So a floater Cmd-Tab brought forward on another display with tiling off stays
 the one Hypr+W closes. Then the one focused there last, else the frontmost. A
 display that shows nothing resolves nothing. The tiles of another display
 never count there, which the workspace 1 fallback used to allow.
-`cycleWorkspace` from such a display beeps and shakes the focused window:
-no workspace has its home there.
+`cycleWorkspace` from such a display beeps and shakes the focused window
+there, or flashes at the cursor when it shows none: no workspace has its home
+there.
 
 `focusMonitor(Direction)` (issue #131) moves focus to the nearest display that
 way, tiling on or off. The neighbor is the one `moveWindowToMonitor` picks
@@ -112,8 +113,9 @@ doesn't count. It lands like `focusDirection` (`landKeyboardFocus`: border, app
 focus, cursor warp) and glides as a traversal. A display with no window takes
 the cursor the way a switch to an empty workspace does
 (`WorkspaceOrchestrator.landOnEmptyScreen`): the cursor goes to the middle of
-its visible frame and the focus marks go. Nothing that way beeps and shakes the
-focused window ("No monitor to the left"). While the scratchpad is up it puts
+its visible frame and the focus marks go, the Hypr-held brackets included.
+Nothing that way beeps and shakes the focused window on the cursor's display,
+or flashes at the cursor when it has none ("No monitor to the left"). While the scratchpad is up it puts
 the layer away first, like a workspace switch. Defaults are Hypr+Shift+[ for
 left and Hypr+Shift+] for right; up and down have no default. An existing config
 gets the two defaults once, on free chords (see Default keybinds). No

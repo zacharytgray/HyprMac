@@ -1162,10 +1162,8 @@ final class ActionDispatcher {
             from: source.frame, direction: direction, among: screens.map(\.frame)) else {
             hyprLog(.debug, .orchestration, "focusMonitor(\(direction.rawValue)): no monitor in that direction")
             NSSound.beep()
-            if let focused, let frame = focused.frame {
-                shake(focused.windowID, frame: frame,
-                      message: "No monitor \(WorkspaceOrchestrator.monitorDirectionLabel(direction))")
-            }
+            shakeWorkspaceRefusal(on: source,
+                                  message: "No monitor \(WorkspaceOrchestrator.monitorDirectionLabel(direction))")
             return
         }
         let target = screens[index]
@@ -1598,15 +1596,13 @@ final class ActionDispatcher {
     /// wrapping around, so a coalesced `+3` lands where three `+1` presses
     /// would. Workspaces on other monitors are skipped — the cycle stays on
     /// the current screen. A display with tiling off has no workspace to
-    /// cycle: the press beeps and shakes the focused window there.
+    /// cycle: the press beeps and shakes (`shakeWorkspaceRefusal`).
     private func cycleOccupiedWorkspace(delta: Int) {
         guard let screen = screenUnderCursor() else { return }
         guard !workspaceManager.isMonitorDisabled(screen) else {
             hyprLog(.debug, .orchestration, "cycleWorkspace: '\(screen.localizedName)' has tiling off")
             NSSound.beep()
-            if let focused = currentFocusedWindow(), let frame = focused.frame {
-                shake(focused.windowID, frame: frame, message: Self.tilingOffMessage)
-            }
+            shakeWorkspaceRefusal(on: screen, message: Self.tilingOffMessage)
             return
         }
         let current = workspaceManager.workspaceForScreen(screen)
@@ -1667,8 +1663,9 @@ final class ActionDispatcher {
         onWorkspaceFloatingChanged(workspace, screen, floating)
     }
 
-    /// The red shake for a Hypr+L that did nothing: on the focused window
-    /// when it is on that display, else at the cursor.
+    /// The red shake for a Hypr+L, Hypr+Tab or Focus Monitor that did
+    /// nothing on `screen`: on the focused window when it is on that
+    /// display, else at the cursor.
     private func shakeWorkspaceRefusal(on screen: NSScreen, message: String) {
         if let focused = currentFocusedWindow(), let frame = focused.frame,
            displayManager.screen(containingMostOf: frame) == screen {
