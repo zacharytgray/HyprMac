@@ -75,6 +75,12 @@ final class FocusStateController {
         onChange()
     }
 
+    /// `id` is gone, or its number now names another window: it leaves
+    /// the recency list, so a recycled id starts with none.
+    func forget(_ id: CGWindowID) {
+        recentIDs.removeAll { $0 == id }
+    }
+
     /// Record `id` as focus the user chose by activating its app. Unlike a
     /// plain `recordFocus`, it holds over the cursor's screen until another
     /// window is recorded (see `FocusResolution.heldUserActivation`).

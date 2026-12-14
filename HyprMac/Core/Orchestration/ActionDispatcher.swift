@@ -473,6 +473,9 @@ final class ActionDispatcher {
         // place in admission recovery.
         for w in changes.newWindows {
             tilingEngine.forgetAdmittedIdentity(windowID: w.windowID)
+            // nor its place in the focus recency, unless focus already went
+            // to it before the walk found it
+            if w.windowID != focusController.lastFocusedID { focusController.forget(w.windowID) }
         }
 
         // a new window of an app a scratchpad owns goes there and brings it
