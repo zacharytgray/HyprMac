@@ -1432,8 +1432,14 @@ whatever reached the workspace tiled, so the tree never sees it. The toggle
 itself is one such pass. Two places ask the flag up front because they plan
 before any pass: `WorkspaceOrchestrator.moveToWorkspace` treats the window as
 a floater, and the cursor placement of a new window skips a floating
-workspace. The behavior is in `docs/keybinds-and-actions.md`, "Workspace
-floating mode".
+workspace. `moveToNextEmptyWorkspace` hands a floating destination to
+`moveToWorkspace`, and the batch `moveWindows` floats a tile arriving from
+a visible workspace (a parked one is left to `floatStrays`). A tiled drag
+released on a floating workspace skips the tiled drop: `TiledDragController`
+sends the window with `moveWindows` and shows no preview. Ending the mode is
+`endFloatingMode`, shared by the toggle and `LayoutRestorer.restore`; the
+update relaunch handoff writes `relaunchTiles()` as `unplaced` refs. The
+behavior is in `docs/keybinds-and-actions.md`, "Workspace floating mode".
 
 ## Coordinate systems
 
