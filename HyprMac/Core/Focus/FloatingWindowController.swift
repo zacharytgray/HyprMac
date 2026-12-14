@@ -675,10 +675,13 @@ final class FloatingWindowController {
     }
 
     /// For an update relaunch: each floating workspace's windows that tile
-    /// when the mode ends, from the last walk. The mode is not carried over,
-    /// so these come back tiled on the same workspace.
-    func relaunchTiles() -> [Int: Set<CGWindowID>] {
-        let known = stateCache.cachedWindows
+    /// when the mode ends. The mode is not carried over, so these come back
+    /// tiled on the same workspace. `windows` is a fresh walk: the window
+    /// cache holds only what is on screen, and a floating workspace may be
+    /// hidden.
+    func relaunchTiles(windows: [HyprWindow]) -> [Int: Set<CGWindowID>] {
+        guard !floatingWorkspaces.isEmpty else { return [:] }
+        let known = Dictionary(windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
         var tiles: [Int: Set<CGWindowID>] = [:]
         for workspace in floatingWorkspaces {
             let ids = windowsThatTileAgain(onWorkspace: workspace, windows: known)
