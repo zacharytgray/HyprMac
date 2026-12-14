@@ -882,6 +882,8 @@ final class ActionDispatcher {
             ),
             capacityForWorkspace: { [self] workspace in
                 guard let home = workspaceManager.homeScreenForWorkspace(workspace) else { return 0 }
+                // a floating workspace tiles nothing, so no tile cap sends a window on
+                if floatingController.isFloatingWorkspace(workspace) { return Int.max }
                 return RetileAllPlanner.workspaceCapacity(maxDepth: tilingEngine.maxDepth(for: home))
             }
         )
