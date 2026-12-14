@@ -74,7 +74,7 @@ final class ActionWireKeyTests: XCTestCase {
 
     func testTableCoversEveryKeyOnce() {
         XCTAssertEqual(Set(Self.table.map { Self.wireKey($0.action) }).count, Self.table.count)
-        XCTAssertEqual(Self.table.count, 29)
+        XCTAssertEqual(Self.table.count, 30)
     }
 
     func testEveryActionEncodesToItsFrozenJSON() throws {
