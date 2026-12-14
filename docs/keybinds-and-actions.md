@@ -73,6 +73,19 @@ place, else by the window list's frame (`DirectionalGeometry.frame`). Only a
 window the list can't size is asked for its AX frame. It used to walk every
 app first, which cost 41–67 ms a press on the MacBook (Debug).
 
+A display with tiling off (Settings → Monitors, `disabledMonitors`) has no
+workspace, and every window on it floats. It still counts as one candidate:
+the window focus enters it on, judged by the display's visible frame
+(`DirectionalGeometry.withUntiledDisplays`). That window is the one focused
+there last, while it is still on screen there, else the frontmost
+(`DirectionalGeometry.entryWindow`). A focused window on such a display is
+judged by that frame too, so Hypr+Right from it lands on the nearest tile of
+the display to its right. Floaters on a tiled display stay out, and while the
+scratchpad is up the pick is unchanged. A display with tiling off has no tree,
+so the candidate collection skips it instead of asking `workspaceForScreen`,
+which logged a warning, re-ran `initializeMonitors` and fell back to
+workspace 1 on every press.
+
 `focusMonitor(Direction)` (issue #131) moves focus to the nearest display that
 way, tiling on or off. The neighbor is the one `moveWindowToMonitor` picks
 (`WorkspaceOrchestrator.nearestScreenIndex`), with displays that have tiling

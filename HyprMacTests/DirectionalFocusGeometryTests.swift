@@ -223,7 +223,123 @@ final class DirectionalFocusGeometryTests: XCTestCase {
         XCTAssertEqual(DirectionalGeometry.focusCandidates(windows, onScreen: [3: .zero]) { _ in true }.map(\.windowID), [3])
     }
 
-    // MARK: - where focus enters a display
+    // MARK: - displays with tiling off
+
+    /// Three displays side by side: tiling off on the left and right ones.
+    /// Each has a 25 pt menu bar.
+    private let leftDisplay = DirectionalGeometry.UntiledDisplay(
+        bounds: CGRect(x: 0, y: 0, width: 1000, height: 1000),
+        rect: CGRect(x: 0, y: 25, width: 1000, height: 975))
+    private let rightDisplay = DirectionalGeometry.UntiledDisplay(
+        bounds: CGRect(x: 2000, y: 0, width: 1000, height: 1000),
+        rect: CGRect(x: 2000, y: 25, width: 1000, height: 975))
+
+    /// The middle display's two tiles, a floater over the right tile, two
+    /// floaters on the left display and one on the right.
+    private var mixedSlots: [Slot] {
+        [
+            tile(1, CGRect(x: 1008, y: 33, width: 492, height: 959)),
+            tile(2, CGRect(x: 1508, y: 33, width: 484, height: 959)),
+            Slot(id: 3, live: CGRect(x: 1600, y: 300, width: 200, height: 200), intended: nil, floating: true),
+            Slot(id: 10, live: CGRect(x: 100, y: 100, width: 400, height: 300), intended: nil, floating: true),
+            Slot(id: 11, live: CGRect(x: 500, y: 500, width: 300, height: 300), intended: nil, floating: true),
+            Slot(id: 20, live: CGRect(x: 2100, y: 100, width: 500, height: 500), intended: nil, floating: true),
+        ]
+    }
+
+    /// The pick `focusInDirection` makes with displays that have tiling off.
+    private func untiledPick(_ direction: Direction, from source: CGWindowID, _ slots: [Slot],
+                             displays: [DirectionalGeometry.UntiledDisplay],
+                             recent: [CGWindowID] = [], frontToBack: [CGWindowID]? = nil)
+        -> (target: CGWindowID?, candidates: [CGWindowID]) {
+        let objects = slots.filter(\.cached).map { StubFrameWindow(id: $0.id, frame: $0.live) }
+        let byID = Dictionary(uniqueKeysWithValues: slots.map { ($0.id, $0) })
+        let intended = slots.reduce(into: [CGWindowID: CGRect]()) { $0[$1.id] = $1.intended }
+        let listed = slots.filter(\.onScreen).reduce(into: [CGWindowID: CGRect]()) { $0[$1.id] = $1.live }
+        guard let focused = objects.first(where: { $0.windowID == source }) else { return (nil, []) }
+        let tiled = DirectionalGeometry.focusCandidates(objects, onScreen: listed) {
+            byID[$0]!.visible && !byID[$0]!.floating
+        }
+        let reachable = DirectionalGeometry.focusCandidates(objects, onScreen: listed) { byID[$0]!.visible }
+        let ownFrame: (HyprWindow) -> CGRect? = {
+            DirectionalGeometry.frame(for: $0, intended: intended, listed: listed)
+        }
+        let pick = DirectionalGeometry.withUntiledDisplays(tiled, reachable: reachable, source: focused,
+                                                           displays: displays, frame: ownFrame,
+                                                           recent: recent, frontToBack: frontToBack)
+        let target = AccessibilityManager().windowInDirection(direction, from: focused, among: pick.windows,
+                                                              frameFor: { pick.displayRects[$0.windowID] ?? ownFrame($0) })
+        return (target?.windowID, pick.windows.map(\.windowID))
+    }
+
+    func testFocusCrossesFromATiledDisplayOntoOnesWithTilingOff() {
+        let displays = [leftDisplay, rightDisplay]
+        XCTAssertEqual(untiledPick(.left, from: 1, mixedSlots, displays: displays,
+                                   frontToBack: [11, 10, 20, 3, 2, 1]).target, 11, "the left display's frontmost")
+        XCTAssertEqual(untiledPick(.left, from: 1, mixedSlots, displays: displays,
+                                   recent: [2, 10, 11], frontToBack: [11, 10]).target, 10,
+                       "the window focused there last beats the frontmost")
+        XCTAssertEqual(untiledPick(.right, from: 2, mixedSlots, displays: displays).target, 20)
+    }
+
+    func testFocusLeavesADisplayWithTilingOffForTheNearestTile() {
+        let displays = [leftDisplay, rightDisplay]
+        // the whole display is the source, wherever the floater sits on it
+        XCTAssertEqual(untiledPick(.right, from: 10, mixedSlots, displays: displays).target, 1)
+        XCTAssertEqual(untiledPick(.right, from: 11, mixedSlots, displays: displays).target, 1)
+        XCTAssertEqual(untiledPick(.left, from: 20, mixedSlots, displays: displays).target, 2)
+        // nothing beyond the outer displays
+        XCTAssertNil(untiledPick(.left, from: 10, mixedSlots, displays: displays).target)
+        XCTAssertNil(untiledPick(.right, from: 20, mixedSlots, displays: displays).target)
+        // nor above or below
+        XCTAssertNil(untiledPick(.up, from: 10, mixedSlots, displays: displays).target)
+    }
+
+    func testEachDisplayWithTilingOffIsOneCandidate() {
+        let pick = untiledPick(.left, from: 1, mixedSlots, displays: [leftDisplay, rightDisplay],
+                               frontToBack: [10, 11])
+        XCTAssertEqual(pick.candidates, [1, 2, 10, 20], "one window per display with tiling off")
+    }
+
+    func testFloatersOnATiledDisplayStayOutWithUntiledDisplaysAround() {
+        let displays = [leftDisplay, rightDisplay]
+        XCTAssertFalse(untiledPick(.right, from: 1, mixedSlots, displays: displays).candidates.contains(3))
+        XCTAssertEqual(untiledPick(.right, from: 1, mixedSlots, displays: displays).target, 2)
+        XCTAssertEqual(untiledPick(.right, from: 10, mixedSlots, displays: displays).target, 1,
+                       "from the left display the floater over a tile is skipped too")
+        // a floater on the tiled display is still a source, judged by its own frame
+        XCTAssertEqual(untiledPick(.right, from: 3, mixedSlots, displays: displays).target, 20)
+    }
+
+    func testADisplayWithTilingOffAndNoWindowIsNoTarget() {
+        let slots = mixedSlots.filter { $0.id != 10 && $0.id != 11 }
+        XCTAssertNil(untiledPick(.left, from: 1, slots, displays: [leftDisplay, rightDisplay]).target)
+    }
+
+    func testHiddenOrOffScreenWindowsOnAnUntiledDisplayAreNoStandIn() {
+        var slots = mixedSlots
+        slots[slots.firstIndex { $0.id == 11 }!].onScreen = false
+        XCTAssertEqual(untiledPick(.left, from: 1, slots, displays: [leftDisplay],
+                                   recent: [11], frontToBack: [11, 10]).target, 10)
+    }
+
+    func testNoUntiledDisplayLeavesThePickAsItWas() {
+        let slots = mixedSlots
+        var reads = 0
+        for source in [CGWindowID(1), 2, 3] {
+            for direction in [Direction.left, .right, .up, .down] {
+                let pick = untiledPick(direction, from: source, slots, displays: [])
+                XCTAssertEqual(pick.target, cachePick(direction, from: source, slots, reads: &reads),
+                               "\(direction) from \(source)")
+            }
+        }
+        let windows = [CGWindowID(2), 1].map { StubFrameWindow(id: $0, frame: .zero) }
+        let unchanged = DirectionalGeometry.withUntiledDisplays(windows, reachable: windows, source: windows[0],
+                                                                displays: [], frame: { $0.frame },
+                                                                recent: [], frontToBack: nil)
+        XCTAssertEqual(unchanged.windows.map(\.windowID), [2, 1])
+        XCTAssertTrue(unchanged.displayRects.isEmpty)
+    }
 
     func testEntryWindowPrefersRecentThenFrontmostThenLowestID() {
         XCTAssertEqual(DirectionalGeometry.entryWindow(among: [4, 5, 6], recent: [9, 5, 4], frontToBack: [6, 4]), 5)
