@@ -1133,13 +1133,19 @@ class TilingEngine {
     /// `.crossMonitor` release landed on, re-read for every staleness check.
     /// nil there means that screen cannot take the window, and the release
     /// restores as a drop with no target always has.
+    ///
+    /// `floatingRelease`: the release screen shows a workspace in floating
+    /// mode, which has no slot. A `.crossMonitor` release that is a plain
+    /// move goes to it with the frame it was read at; an unmoved window and
+    /// a resize go as a release with no target does.
     func dropTiledDrag(
         _ snapshot: TiledDragSnapshot,
         mode: TiledDragMode?,
         currentLocation: @escaping () -> (workspace: Int, screen: NSScreen,
                                           floatingIDs: Set<CGWindowID>)?,
         releaseLocation: @escaping () -> (workspace: Int, screen: NSScreen,
-                                          floatingIDs: Set<CGWindowID>)? = { nil }
+                                          floatingIDs: Set<CGWindowID>)? = { nil },
+        floatingRelease: ((CGRect) -> TiledDragDropOutcome)? = nil
     ) -> TiledDragDropOutcome {
         func currentState() -> (location: (workspace: Int, screen: NSScreen,
                                             floatingIDs: Set<CGWindowID>),
@@ -1161,7 +1167,10 @@ class TilingEngine {
                                                minimumSize: dragMinimumSize(for:))
         let outcome: TiledDragDropOutcome
         var crossTarget: CrossMonitorTarget?
-        if case let .crossMonitor(pointer, swapRequested) = mode {
+        if case .crossMonitor = mode, let floatingRelease {
+            outcome = transaction.dropRelease(snapshot, mode: nil, currentContext: currentContext,
+                                              moved: floatingRelease)
+        } else if case let .crossMonitor(pointer, swapRequested) = mode {
             // crossMonitorTarget logs why it declined
             guard let target = crossMonitorTarget(for: snapshot, currentLocation: currentLocation,
                                                   releaseLocation: releaseLocation) else {
