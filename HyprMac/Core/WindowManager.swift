@@ -3008,7 +3008,8 @@ class WindowManager {
         func key(_ id: CGWindowID) -> RelaunchHandoff.WindowKey? {
             stateCache.windowOwners[id].map { RelaunchHandoff.WindowKey(id: id, pid: $0) }
         }
-        let modeTiles = forRelaunch ? floatingController.relaunchTiles() : [:]
+        let modeTiles = forRelaunch && !floatingController.floatingWorkspaces.isEmpty
+            ? floatingController.relaunchTiles(windows: accessibility.getAllWindows()) : [:]
         let tiledAgain = modeTiles.values.reduce(into: Set<CGWindowID>()) { $0.formUnion($1) }
         let floaters = stateCache.floatingWindowIDs.sorted().compactMap { id -> RelaunchHandoff.Floater? in
             guard !ghosts.contains(id), !scratchpad.contains(id), !tiledAgain.contains(id), let key = key(id),

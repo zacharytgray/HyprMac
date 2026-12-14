@@ -151,6 +151,7 @@ final class CursorMonitorPlacementTests: XCTestCase {
         let cache = WindowStateCache()
         let focus: FocusStateController
         let dispatcher: ActionDispatcher
+        let floating: FloatingWindowController
         var windows: [HyprWindow] = []
         var exempted: Set<CGWindowID> = []
         var exemptionsEnded: Set<CGWindowID> = []
@@ -188,7 +189,7 @@ final class CursorMonitorPlacementTests: XCTestCase {
                 focusController: focus, focusBorder: border,
                 dimmingOverlay: dimming, suppressions: suppressions,
                 revalidation: MinimaRevalidation())
-            let floating = FloatingWindowController(
+            floating = FloatingWindowController(
                 stateCache: cache, suppressions: suppressions,
                 workspaceManager: workspaces, tilingEngine: engine,
                 displayManager: display, accessibility: accessibility,
@@ -213,7 +214,11 @@ final class CursorMonitorPlacementTests: XCTestCase {
                 var results: [TilingEngine.AdmissionResult] = []
                 for screen in [left, right] {
                     let members = workspaces.windowIDs(onWorkspace: workspaces.workspaceForScreen(screen))
-                    results.append(engine.tileWindows(windows.filter { members.contains($0.windowID) },
+                    let onWorkspace = windows.filter { members.contains($0.windowID) }
+                    // Hypr+L's floats come first, as in tileAllVisibleSpaces
+                    floating.floatStrays(onWorkspace, onWorkspace: workspaces.workspaceForScreen(screen),
+                                         screen: screen)
+                    results.append(engine.tileWindows(onWorkspace,
                                                       onWorkspace: workspaces.workspaceForScreen(screen),
                                                       screen: screen))
                 }
@@ -221,6 +226,7 @@ final class CursorMonitorPlacementTests: XCTestCase {
                 cache.tiledPositions = engine.intendedTileRects()
                 return results
             }
+            floating.retile = { [unowned self] prepare in prepare(); _ = dispatcher.retile(windows) }
             engine.newcomerOriginSource = { [unowned self] in dispatcher.cursorMoveOrigin($0) }
             engine.splitTargetSource = { [unowned self] in focus.lastFocusedID == 0 ? nil : focus.lastFocusedID }
         }
@@ -291,6 +297,34 @@ final class CursorMonitorPlacementTests: XCTestCase {
                   let parent = node.parent else { return nil }
             return (parent.left === node ? parent.right : parent.left)?.window?.windowID
         }
+    }
+
+    // Hypr+L: a floating workspace has no tile cap. three windows that open
+    // in one poll on a screen with room for two tiles all stay there and float
+    func testWindowsOpeningTogetherOnAFloatingWorkspaceAllStayThere() {
+        let h = Harness()
+        h.engine.maxSplitsPerMonitor[h.left.localizedName] = 1
+        h.floating.toggleWorkspaceFloating(h.leftWorkspace, on: h.left, walk: { h.windows })
+        let opened = [9301, 9302, 9303].map {
+            PlacementFramedWindow(id: CGWindowID($0), pid: 9300, frame: h.frame(on: h.left))
+        }
+        for w in opened {
+            h.cache.knownWindowIDs.insert(w.windowID)
+            h.cache.windowOwners[w.windowID] = 9300
+        }
+        h.windows += opened
+
+        _ = h.dispatcher.applyChanges(
+            WindowChanges(newWindows: opened, newOnDisabledMonitor: [], returned: [],
+                          goneIDs: [], fullyForgottenIDs: [], screenDrift: [],
+                          focusedWindowGone: false, requestsRecheck: false),
+            allWindows: h.windows)
+
+        for w in opened {
+            XCTAssertEqual(h.workspaces.workspaceFor(w.windowID), h.leftWorkspace, "\(w.windowID)")
+            XCTAssertTrue(h.cache.floatingWindowIDs.contains(w.windowID), "\(w.windowID)")
+        }
+        XCTAssertTrue(h.tree(h.left).isEmpty)
     }
 
     func testANewAppWindowOnTheOtherMonitorOpensBesideTheFocusedTile() {

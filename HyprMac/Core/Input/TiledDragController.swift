@@ -143,17 +143,27 @@ final class TiledDragController {
                 guard let self, self.isRunning else { return .superseded }
                 var releaseLocation: () -> (workspace: Int, screen: NSScreen,
                                             floatingIDs: Set<CGWindowID>)? = { nil }
+                // a floating workspace takes a plain move as a floater. the
+                // engine still decides what the release was: an unmoved
+                // window and a resize go the way they always have
+                var floatingRelease: ((CGRect) -> TiledDragDropOutcome)?
+                var floatsOn: Int?
                 if case let .crossMonitor(pointer, _) = mode {
                     if let workspace = self.floatingReleaseWorkspace(pointer, leaving: snapshot) {
-                        return self.dropOnFloatingWorkspace(snapshot, workspace: workspace)
+                        floatingRelease = { _ in floatsOn = workspace; return .ignored }
+                    } else {
+                        releaseLocation = self.tiledDragReleaseLocation(pointer, leaving: snapshot)
                     }
-                    releaseLocation = self.tiledDragReleaseLocation(pointer, leaving: snapshot)
                 }
                 let outcome = self.tilingEngine.dropTiledDrag(
                     snapshot,
                     mode: mode,
                     currentLocation: { [weak self] in self?.tiledDragLocation(for: snapshot) },
-                    releaseLocation: releaseLocation)
+                    releaseLocation: releaseLocation,
+                    floatingRelease: floatingRelease)
+                if let floatsOn, case .ignored = outcome {
+                    return self.dropOnFloatingWorkspace(snapshot, workspace: floatsOn)
+                }
                 // membership moves in the same step the engine published both
                 // trees, so nothing between here and the report can split them
                 if case let .acrossTrees(.committed, cross) = outcome {
@@ -362,10 +372,10 @@ final class TiledDragController {
         return workspace
     }
 
-    /// A tile dropped on a floating workspace goes there and floats where it
+    /// A tile moved onto a floating workspace goes there and floats where it
     /// was dropped, like any window arriving on it. The move's own retile
-    /// lays the source out without it. Nothing of the tiled drop runs, so
-    /// the outcome is `.ignored`.
+    /// lays the source out without it. No tiled drop ran, so the outcome is
+    /// `.ignored`.
     private func dropOnFloatingWorkspace(_ snapshot: TiledDragSnapshot, workspace: Int) -> TiledDragDropOutcome {
         let id = snapshot.draggedID
         guard tilingEngine.currentLayoutGeneration == snapshot.generation,

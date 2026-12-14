@@ -293,7 +293,9 @@ final class FullscreenWorkspaceOrchestratorTests: XCTestCase {
         let orchestrator = makeOrchestrator(manager, engine, display, state)
         orchestrator.isFloatingWorkspace = { $0 == destination }
         orchestrator.actualFocusedWindow = { mover }
-        orchestrator.currentFocusedWindow = { mover }
+        // hover left the remembered target on the sibling: the window AX
+        // focuses is the one checked, and the one that moves
+        orchestrator.currentFocusedWindow = { sibling }
         orchestrator.screenUnderCursor = { screen }
         orchestrator.allWindows = { [mover, sibling] }
         orchestrator.transferRejected = { _, _ in XCTFail("unexpected rejection") }
@@ -307,6 +309,63 @@ final class FullscreenWorkspaceOrchestratorTests: XCTestCase {
         XCTAssertEqual(engine.existingTree(forWorkspace: source, screen: screen)?.allWindows.map(\.windowID),
                        [sibling.windowID])
         XCTAssertEqual(mover.sizeWriteCount, 0, "no tile frame written")
+        XCTAssertEqual(manager.workspaceFor(sibling.windowID), source)
+    }
+
+    /// a tile on the left display, a hidden floating workspace homed on the
+    /// right one, and an orchestrator to send it there without following
+    private func crossDisplayFloatingFixture() -> (WorkspaceOrchestrator, WorkspaceManager, DisplayManager,
+                                                   WindowStateCache, TransferWindow, Int, NSScreen) {
+        let left = TransferScreen(x: 0)
+        let right = TransferScreen(x: 1600)
+        let display = DisplayManager(screenSource: { [left, right] })
+        let manager = WorkspaceManager(displayManager: display)
+        manager.initializeMonitors()
+        let state = WindowStateCache()
+        let mover = TransferWindow(id: 4321, frame: CGRect(x: 80, y: 90, width: 600, height: 500))
+        let sibling = TransferWindow(id: 4322, frame: CGRect(x: 700, y: 90, width: 600, height: 500))
+        let source = manager.workspaceForScreen(left)
+        for window in [mover, sibling] {
+            manager.assignWindow(window.windowID, toWorkspace: source)
+            state.cachedWindows[window.windowID] = window
+        }
+        let engine = TilingEngine(displayManager: display)
+        engine.seedTree([mover, sibling], onWorkspace: source, screen: left)
+        let target = manager.workspacesAnchoredTo(right).first { $0 != manager.workspaceForScreen(right) }!
+        let orchestrator = makeOrchestrator(manager, engine, display, state)
+        orchestrator.isFloatingWorkspace = { $0 == target }
+        orchestrator.currentFocusedWindow = { mover }
+        orchestrator.screenUnderCursor = { left }
+        orchestrator.allWindows = { [mover, sibling] }
+        // WindowManager's retile: prepare, a pass, then the rest
+        orchestrator.retile = { prepare, completion in prepare?(); completion?() }
+        return (orchestrator, manager, display, state, mover, target, right)
+    }
+
+    // Hypr+Shift+N to a hidden floating workspace on the other display: the
+    // reveal puts the window on that display, not back where it left
+    func testATileSentToAHiddenFloatingWorkspaceOnAnotherDisplayIsRevealedThere() throws {
+        let (orchestrator, manager, display, state, mover, target, right) = crossDisplayFloatingFixture()
+
+        orchestrator.moveToWorkspace(target)
+
+        XCTAssertEqual(manager.workspaceFor(mover.windowID), target)
+        XCTAssertTrue(state.floatingWindowIDs.contains(mover.windowID))
+        let saved = try XCTUnwrap(manager.savedFloatingFrame(for: mover.windowID))
+        XCTAssertTrue(saved.isSubstantiallyVisible(on: display.cgRect(for: right), threshold: 0.5), "\(saved)")
+        XCTAssertEqual(saved.size, CGSize(width: 600, height: 500))
+    }
+
+    // the batch move does the same
+    func testABatchMoveToAHiddenFloatingWorkspaceOnAnotherDisplayIsRevealedThere() throws {
+        let (orchestrator, manager, display, state, mover, target, right) = crossDisplayFloatingFixture()
+
+        let result = orchestrator.moveWindows([(mover, target)])
+
+        XCTAssertEqual(result.moved, [mover.windowID: target])
+        XCTAssertTrue(state.floatingWindowIDs.contains(mover.windowID))
+        let saved = try XCTUnwrap(manager.savedFloatingFrame(for: mover.windowID))
+        XCTAssertTrue(saved.isSubstantiallyVisible(on: display.cgRect(for: right), threshold: 0.5), "\(saved)")
     }
 
     func testParkingPredicateAcceptsClampedSliverAndRejectsVisibleWindow() {
