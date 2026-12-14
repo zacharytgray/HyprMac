@@ -574,6 +574,40 @@ final class ConfigMigrationTests: XCTestCase {
                        [focusPrevious])
     }
 
+    // the monitor focus keys reach an existing config once, on free chords.
+    // a user's own bind on hypr + shift + [ keeps the chord, and that side
+    // gets no default; the other side still arrives
+    func testFocusMonitorDefaultsNeverTakeAUsersChord() {
+        let left = Keybind(keyCode: 33, modifiers: [.hypr, .shift], action: .focusMonitor(.left))
+        let right = Keybind(keyCode: 30, modifiers: [.hypr, .shift], action: .focusMonitor(.right))
+        let monitorBinds = { (binds: [Keybind]) in
+            binds.filter { if case .focusMonitor = $0.action { return true }; return false }
+        }
+        let before = Keybind.defaults.filter { monitorBinds([$0]).isEmpty }
+        let offered = Keybind.defaultKeyNames.subtracting(["focusMonitor(left)", "focusMonitor(right)"])
+        let mine = Keybind(keyCode: 33, modifiers: [.hypr, .shift],
+                           action: .runCommand(label: "x", command: "/bin/ls"))
+
+        let merged = UserConfig.mergeDefaults(saved: before + [mine], offered: offered)
+        XCTAssertEqual(merged.filter { $0.keyCode == 33 && $0.modifiers == [.hypr, .shift] }, [mine])
+        XCTAssertEqual(monitorBinds(merged), [right])
+        // a file from before the offered list takes the same path
+        XCTAssertEqual(monitorBinds(UserConfig.mergeNewDefaults(saved: before + [mine])), [right])
+        // offered now, so a freed chord does not bring it back later
+        XCTAssertEqual(monitorBinds(UserConfig.mergeDefaults(saved: merged.filter { $0 != mine },
+                                                             offered: Keybind.defaultKeyNames)), [right])
+
+        // free chords: both arrive, once
+        let free = UserConfig.mergeDefaults(saved: before, offered: offered)
+        XCTAssertEqual(monitorBinds(free), [left, right])
+        XCTAssertEqual(UserConfig.mergeDefaults(saved: free, offered: Keybind.defaultKeyNames), free)
+
+        // already bound on another chord: not added again
+        let custom = Keybind(keyCode: 123, modifiers: [.hypr, .option], action: .focusMonitor(.left))
+        XCTAssertEqual(monitorBinds(UserConfig.mergeDefaults(saved: before + [custom], offered: offered)),
+                       [custom, right])
+    }
+
     func testNewDefaultTheUserAlreadyBoundStaysOnTheirChord() {
         let custom = Keybind(keyCode: 126, modifiers: [.hypr, .option], action: .cycleWindowFocus(1))
         let merged = UserConfig.mergeDefaults(saved: olderDefaults + [custom], offered: olderOffered)

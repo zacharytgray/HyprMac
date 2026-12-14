@@ -87,8 +87,10 @@ the cursor the way a switch to an empty workspace does
 (`WorkspaceOrchestrator.landOnEmptyScreen`): the cursor goes to the middle of
 its visible frame and the focus marks go. Nothing that way beeps and shakes the
 focused window ("No monitor to the left"). While the scratchpad is up it puts
-the layer away first, like a workspace switch. It has no default
-chord. No `ConfigMigration` step is involved.
+the layer away first, like a workspace switch. Defaults are Hypr+Shift+[ for
+left and Hypr+Shift+] for right; up and down have no default. An existing config
+gets the two defaults once, on free chords (see Default keybinds). No
+`ConfigMigration` step is involved.
 
 ```json
 {"action":{"focusMonitor":{"_0":"left"}},"keyCode":33,"modifiers":3}
@@ -805,6 +807,11 @@ deleted one, and Hypr+] and Hypr+[ (Focus Next and Previous Window, new in
 0.30.0) arrive once where their chords are free. A deleted default that an
 older build would have put back comes back once on that load, as it always
 did, and stays deleted after that.
+
+Hypr+Shift+[ and Hypr+Shift+] (Focus Monitor, added after 0.30.1) arrive the
+same way: a saved list without them offers each once, on its chord when no
+bind holds it. A user's own bind on either chord stays, and that side gets no
+default (`testFocusMonitorDefaultsNeverTakeAUsersChord`).
 
 Read-only configs, such as the Nix module's, are never saved, so they never
 get the list. Every load adds every missing default on a free chord, as

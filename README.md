@@ -268,6 +268,7 @@ full reference lives at [hyprmac.app/guides/keybinds](https://hyprmac.app/guides
 |----------|--------|
 | `Hypr + ←/→/↑/↓` | Focus window in direction |
 | `Hypr + ]` / `Hypr + [` | Focus the next or previous tile, clockwise from the top left, wrapping around. Floating windows are skipped |
+| `Hypr + Shift + [` / `Hypr + Shift + ]` | Focus the monitor to the left or right, tiling on or off |
 | `Hypr + Shift + ←/→/↑/↓` | Swap window in direction; at a monitor edge, swap with the nearest tile on the adjacent monitor |
 | `Hypr + Ctrl + ←/→/↑/↓` | Move window to the adjacent monitor in that direction |
 | `Hypr + Ctrl + Shift + ←/→/↑/↓` | Resize focused window in direction |

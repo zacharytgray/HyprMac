@@ -29,6 +29,13 @@ extension Keybind {
         binds.append(Keybind(keyCode: UInt16(kVK_ANSI_LeftBracket), modifiers: .hypr,
                              action: .cycleWindowFocus(-1)))
 
+        // hypr + shift + [ / ]: focus the monitor to the left or right, tiling
+        // on or off. up and down have no default
+        binds.append(Keybind(keyCode: UInt16(kVK_ANSI_LeftBracket), modifiers: [.hypr, .shift],
+                             action: .focusMonitor(.left)))
+        binds.append(Keybind(keyCode: UInt16(kVK_ANSI_RightBracket), modifiers: [.hypr, .shift],
+                             action: .focusMonitor(.right)))
+
         // hypr + shift + arrow: swap direction
         binds.append(Keybind(keyCode: UInt16(kVK_LeftArrow), modifiers: [.hypr, .shift],
                              action: .swapDirection(.left)))
