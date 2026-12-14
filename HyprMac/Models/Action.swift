@@ -31,6 +31,10 @@ enum Action: Equatable {
     /// action was repurposed when static workspace anchoring made
     /// workspace-to-monitor moves a permanent no-op.
     case moveWindowToMonitor(Direction)
+    /// Move focus to the nearest display in that direction, tiling on or
+    /// off: the window focused there last, else its frontmost. An empty
+    /// display takes the cursor.
+    case focusMonitor(Direction)
     case toggleFloating
     case toggleSplit
     case showKeybinds
@@ -112,6 +116,7 @@ extension Action: Codable {
         case moveToWorkspace        = "moveToDesktop"
         case moveToWorkspaceAndFollow
         case moveWindowToMonitor    = "moveWorkspaceToMonitor"
+        case focusMonitor
         case toggleFloating
         case toggleSplit
         case showKeybinds
@@ -178,6 +183,8 @@ extension Action: Codable {
             self = .swapDirection(try Self.decodeDirection(inner, field: "swapDirection"))
         case .moveWindowToMonitor:
             self = .moveWindowToMonitor(try Self.decodeDirection(inner, field: "moveWindowToMonitor"))
+        case .focusMonitor:
+            self = .focusMonitor(try Self.decodeDirection(inner, field: "focusMonitor"))
         case .switchWorkspace:
             self = .switchWorkspace(try inner.decode(Int.self, forKey: ._0))
         case .moveToWorkspace:
@@ -253,6 +260,9 @@ extension Action: Codable {
             try p.encode(d.rawValue, forKey: ._0)
         case .moveWindowToMonitor(let d):
             var p = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .moveWindowToMonitor)
+            try p.encode(d.rawValue, forKey: ._0)
+        case .focusMonitor(let d):
+            var p = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .focusMonitor)
             try p.encode(d.rawValue, forKey: ._0)
         case .switchWorkspace(let n):
             var p = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .switchWorkspace)

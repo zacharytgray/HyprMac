@@ -81,6 +81,18 @@ final class DefaultKeybindsTests: XCTestCase {
         XCTAssertEqual(actions, [.toggleMaximize, .focusFloating])
     }
 
+    @MainActor
+    func testFocusMonitorEditorRoundTrip() {
+        for direction in [Direction.left, .right, .up, .down] {
+            let bind = Keybind(keyCode: UInt16(kVK_ANSI_LeftBracket), modifiers: [.hypr, .shift],
+                               action: .focusMonitor(direction))
+            let vm = KeybindEditorViewModel()
+            vm.load(bind)
+            XCTAssertEqual(vm.selectedAction, .focusMonitor)
+            XCTAssertEqual(vm.buildKeybind().action, bind.action)
+        }
+    }
+
     func testBadgeFormatterPreservesModifierOrder() {
         let bind = Keybind(keyCode: UInt16(kVK_ANSI_T),
                           modifiers: [.hypr, .control, .option, .shift, .command], action: .toggleFloating)

@@ -31,6 +31,11 @@ final class FocusStateController {
     /// focus. `nil` once another window is recorded.
     private(set) var userActivatedID: CGWindowID?
 
+    /// Windows recorded as focus, newest first, each once. A focus move
+    /// into another display lands on the one focused there last.
+    private(set) var recentIDs: [CGWindowID] = []
+    static let recentLimit = 32
+
     /// Pass-through to `FocusBorder.trackedWindowID`. Lets callers read
     /// the bordered window without depending on `FocusBorder` directly.
     var borderTrackedID: CGWindowID? { focusBorder.trackedWindowID }
@@ -60,6 +65,11 @@ final class FocusStateController {
         let prev = lastFocusedID
         lastFocusedID = id
         generation &+= 1
+        if id != 0 {
+            recentIDs.removeAll { $0 == id }
+            recentIDs.insert(id, at: 0)
+            if recentIDs.count > Self.recentLimit { recentIDs.removeLast() }
+        }
         hyprLog(.debug, .focus, "focus \(prev) → \(id) (\(reason))")
         onMove(prev, id)
         onChange()

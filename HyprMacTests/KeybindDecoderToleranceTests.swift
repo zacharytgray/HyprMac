@@ -340,6 +340,48 @@ final class KeybindDecoderToleranceTests: XCTestCase {
         XCTAssertEqual(taken.filter { $0.keyCode == 34 && $0.modifiers == .hypr }.count, 1)
     }
 
+    func testFocusMonitorWireFormatDecodes() throws {
+        for direction in [Direction.left, .right, .up, .down] {
+            let json = #"{"action":{"focusMonitor":{"_0":"\#(direction.rawValue)"}},"keyCode":33,"modifiers":3}"#
+            XCTAssertEqual(try JSONDecoder().decode(Keybind.self, from: Data(json.utf8)).action,
+                           .focusMonitor(direction), json)
+        }
+    }
+
+    // its own key, not moveWindowToMonitor's legacy one
+    func testFocusMonitorRoundTripsThroughSavedConfig() throws {
+        let bind = Keybind(keyCode: 33, modifiers: [.hypr, .shift], action: .focusMonitor(.left))
+        let encoded = String(data: try JSONEncoder().encode(bind), encoding: .utf8)!
+        XCTAssertTrue(encoded.contains(#""focusMonitor":{"_0":"left"}"#), encoded)
+        XCTAssertFalse(encoded.contains("moveWorkspaceToMonitor"), encoded)
+        let json = """
+        {"keybinds":[\(encoded)],"gapSize":8,"outerPadding":8,"enabled":true}
+        """
+        let saved = try JSONDecoder().decode(SavedConfig.self, from: Data(json.utf8))
+        let reloaded = try JSONDecoder().decode(SavedConfig.self, from: try JSONEncoder().encode(saved))
+        XCTAssertEqual(reloaded.keybinds.map(\.action), [.focusMonitor(.left)])
+    }
+
+    func testMalformedFocusMonitorDirectionFallsBack() throws {
+        let json = #"{"action":{"focusMonitor":{"_0":"sideways"}},"keyCode":30,"modifiers":3}"#
+        XCTAssertEqual(try JSONDecoder().decode(Keybind.self, from: Data(json.utf8)).action, .focusMonitor(.right))
+    }
+
+    // a focus-monitor bind with no direction drops alone, and so does one an
+    // older build has never heard of; the rest of the config loads
+    func testBrokenOrUnknownFocusMonitorBindKeepsTheRest() throws {
+        let json = """
+        {"keybinds":[
+            {"action":{"focusMonitor":{}},"keyCode":33,"modifiers":3},
+            {"action":{"focusMonitorFromTheFuture":{"_0":"left"}},"keyCode":30,"modifiers":3},
+            {"action":{"focusMonitor":{"_0":"right"}},"keyCode":30,"modifiers":3},
+            {"action":{"focusDirection":{"_0":"left"}},"keyCode":123,"modifiers":1}
+        ],"gapSize":8,"outerPadding":8,"enabled":true}
+        """
+        let saved = try JSONDecoder().decode(SavedConfig.self, from: Data(json.utf8))
+        XCTAssertEqual(saved.keybinds.map(\.action), [.focusMonitor(.right), .focusDirection(.left)])
+    }
+
     func testMoveToWorkspaceAndFollowWireFormatDecodes() throws {
         let json = #"{"action":{"moveToWorkspaceAndFollow":{"_0":10}},"keyCode":29,"modifiers":11}"#
         let kb = try JSONDecoder().decode(Keybind.self, from: Data(json.utf8))

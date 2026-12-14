@@ -25,8 +25,8 @@ Macs. Off writes no key.
 A link runs exactly like the keybind for the same action. While tiling is
 paused, only `toggleTiling`, `showKeybinds` and `showWorkspaceOverview` run.
 While a display transition is pending, a workspace action, `restoreLayout` and
-`retileAll` are dropped with a beep, as is `toggleMaximize`. A workspace action closes the scratchpad first, except
-`moveToNextEmptyWorkspace` and `toggleMaximize`, which beep and do nothing while it is up.
+`retileAll` are dropped with a beep, as is `toggleMaximize`. A workspace action closes the scratchpad first, and so does
+`focusMonitor`. `moveToNextEmptyWorkspace` and `toggleMaximize` beep and do nothing while it is up.
 
 | Link | Does |
 |---|---|
@@ -34,6 +34,7 @@ While a display transition is pending, a workspace action, `restoreLayout` and
 | `swapDirection?dir=left` | swap with the window to the left |
 | `resizeDirection?dir=left` | move the nearest split one step left |
 | `moveWindowToMonitor?dir=left` | move the window to the monitor on the left |
+| `focusMonitor?dir=left` | focus the monitor on the left, tiling on or off (`left`, `right`, `up`, `down`) |
 | `switchWorkspace?n=3` | go to workspace 3 (1–10) |
 | `moveToWorkspace?n=3` | send the window to workspace 3 |
 | `moveToWorkspaceAndFollow?n=3` | send the window to workspace 3 and go there |

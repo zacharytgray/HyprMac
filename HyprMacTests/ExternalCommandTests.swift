@@ -32,6 +32,8 @@ final class ExternalCommandTests: XCTestCase {
             ("swapDirection?dir=right", .swapDirection(.right)),
             ("resizeDirection?dir=up", .resizeDirection(.up)),
             ("moveWindowToMonitor?dir=down", .moveWindowToMonitor(.down)),
+            ("focusMonitor?dir=left", .focusMonitor(.left)),
+            ("focusMonitor?dir=right", .focusMonitor(.right)),
             ("switchWorkspace?n=3", .switchWorkspace(3)),
             ("moveToWorkspace?n=10", .moveToWorkspace(10)),
             ("moveToWorkspaceAndFollow?n=1", .moveToWorkspaceAndFollow(1)),
@@ -72,7 +74,7 @@ final class ExternalCommandTests: XCTestCase {
             "toggleFloating", "toggleSplit", "showKeybinds", "showWorkspaceOverview",
             "focusMenuBar", "focusFloating", "moveToNextEmptyWorkspace", "closeWindow",
             "toggleScratchpad", "moveToScratchpad", "toggleTiling", "restoreLayout", "retileAll",
-            "toggleMaximize",
+            "toggleMaximize", "focusMonitor",
         ])
     }
 
@@ -96,6 +98,7 @@ final class ExternalCommandTests: XCTestCase {
                     "hyprmac://action/cycleWorkspace?delta=+1", "hyprmac://action/cycleWorkspace?delta=0",
                     "hyprmac://action/cycleWindowFocus", "hyprmac://action/cycleWindowFocus?delta=2",
                     "hyprmac://action/cycleWindowFocus?delta=0",
+                    "hyprmac://action/focusMonitor", "hyprmac://action/focusMonitor?dir=sideways",
                     "https://action/toggleSplit"] {
             XCTAssertNil(parse(bad), bad)
         }

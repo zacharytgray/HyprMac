@@ -15,6 +15,7 @@ enum Action: Equatable {
     case moveToWorkspace(Int)
     case moveToWorkspaceAndFollow(Int)
     case moveWindowToMonitor(Direction)
+    case focusMonitor(Direction)
     case toggleFloating
     case toggleSplit
     case showKeybinds
@@ -58,7 +59,7 @@ the monitor sharing the most extent with the source on the cross axis.
 Nothing that way beeps and flashes. Defaults are Hypr+Ctrl+arrow. It
 ignores key autorepeat, as do `swapDirection`, `moveToWorkspace`,
 `moveToWorkspaceAndFollow`, `toggleFloating` and `toggleSplit`: holding the
-chord does it once. `focusDirection`, `cycleWindowFocus` and
+chord does it once. `focusDirection`, `cycleWindowFocus`, `focusMonitor` and
 `resizeDirection` still repeat. The case was repurposed from the old workspace-to-monitor move, which static
 anchoring made a permanent no-op; its wire key is unchanged (see below).
 
@@ -71,6 +72,27 @@ Each is judged by its intended rect, so a maximized window keeps its tile's
 place, else by the window list's frame (`DirectionalGeometry.frame`). Only a
 window the list can't size is asked for its AX frame. It used to walk every
 app first, which cost 41–67 ms a press on the MacBook (Debug).
+
+`focusMonitor(Direction)` (issue #131) moves focus to the nearest display that
+way, tiling on or off. The neighbor is the one `moveWindowToMonitor` picks
+(`WorkspaceOrchestrator.nearestScreenIndex`), with displays that have tiling
+off included. It counts from the display under the cursor, so an empty display
+it just went to is where the next press starts. It lands on the window focused
+there last, while it is still on screen there, else the frontmost, tiled or
+floating (`DirectionalGeometry.entryWindow`). `FocusStateController.recentIDs`
+holds the last 32 focused windows for that. A tile under a maximized window
+doesn't count. It lands like `focusDirection` (`landKeyboardFocus`: border, app
+focus, cursor warp) and glides as a traversal. A display with no window takes
+the cursor the way a switch to an empty workspace does
+(`WorkspaceOrchestrator.landOnEmptyScreen`): the cursor goes to the middle of
+its visible frame and the focus marks go. Nothing that way beeps and shakes the
+focused window ("No monitor to the left"). While the scratchpad is up it puts
+the layer away first, like a workspace switch. It has no default
+chord. No `ConfigMigration` step is involved.
+
+```json
+{"action":{"focusMonitor":{"_0":"left"}},"keyCode":33,"modifiers":3}
+```
 
 `cycleWindowFocus(Int)` (issue #124) takes `+1` (Focus Next Window) or `-1`
 (Focus Previous Window). It walks the tiles of the focused window's tree, or
@@ -565,8 +587,8 @@ This pattern generalizes — any future case rename should add an
 alias entry rather than break the wire format.
 
 A case added later is frozen at the key it first shipped with, such as
-`moveToNextEmptyWorkspace`, `moveToWorkspaceAndFollow`, `retileAll` or
-`cycleWindowFocus`.
+`moveToNextEmptyWorkspace`, `moveToWorkspaceAndFollow`, `retileAll`,
+`cycleWindowFocus` or `focusMonitor`.
 
 The `hyprmac://action/<name>` link names (`ExternalCommand.actionNames`,
 `docs/external-control.md`) are a second frozen list. They use the Swift

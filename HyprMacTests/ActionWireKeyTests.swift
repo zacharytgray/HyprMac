@@ -12,6 +12,7 @@ final class ActionWireKeyTests: XCTestCase {
         case .moveToWorkspace: "moveToDesktop"
         case .moveToWorkspaceAndFollow: "moveToWorkspaceAndFollow"
         case .moveWindowToMonitor: "moveWorkspaceToMonitor"
+        case .focusMonitor: "focusMonitor"
         case .toggleFloating: "toggleFloating"
         case .toggleSplit: "toggleSplit"
         case .showKeybinds: "showKeybinds"
@@ -44,6 +45,7 @@ final class ActionWireKeyTests: XCTestCase {
         (.moveToWorkspace(4), #"{"moveToDesktop":{"_0":4}}"#),
         (.moveToWorkspaceAndFollow(5), #"{"moveToWorkspaceAndFollow":{"_0":5}}"#),
         (.moveWindowToMonitor(.up), #"{"moveWorkspaceToMonitor":{"_0":"up"}}"#),
+        (.focusMonitor(.left), #"{"focusMonitor":{"_0":"left"}}"#),
         (.toggleFloating, #"{"toggleFloating":{}}"#),
         (.toggleSplit, #"{"toggleSplit":{}}"#),
         (.showKeybinds, #"{"showKeybinds":{}}"#),
@@ -70,7 +72,7 @@ final class ActionWireKeyTests: XCTestCase {
 
     func testTableCoversEveryKeyOnce() {
         XCTAssertEqual(Set(Self.table.map { Self.wireKey($0.action) }).count, Self.table.count)
-        XCTAssertEqual(Self.table.count, 28)
+        XCTAssertEqual(Self.table.count, 29)
     }
 
     func testEveryActionEncodesToItsFrozenJSON() throws {

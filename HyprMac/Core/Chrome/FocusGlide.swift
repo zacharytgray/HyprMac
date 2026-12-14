@@ -26,7 +26,7 @@ enum TeleportPlanner {
     /// steps), not workspace switches (a scene change), not retile all.
     static func animates(_ action: Action) -> Bool {
         switch action {
-        case .focusDirection, .cycleWindowFocus, .swapDirection, .moveWindowToMonitor, .toggleSplit,
+        case .focusDirection, .cycleWindowFocus, .focusMonitor, .swapDirection, .moveWindowToMonitor, .toggleSplit,
              .toggleMaximize, .toggleFloating:
             return true
         default:
@@ -106,7 +106,7 @@ final class FocusGlide {
         traversalHandedOut = false
         loggedStart = false
         switch action {
-        case .focusDirection, .cycleWindowFocus: isTraversal = true
+        case .focusDirection, .cycleWindowFocus, .focusMonitor: isTraversal = true
         default: isTraversal = false
         }
         return true

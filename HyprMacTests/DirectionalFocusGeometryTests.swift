@@ -223,6 +223,15 @@ final class DirectionalFocusGeometryTests: XCTestCase {
         XCTAssertEqual(DirectionalGeometry.focusCandidates(windows, onScreen: [3: .zero]) { _ in true }.map(\.windowID), [3])
     }
 
+    // MARK: - where focus enters a display
+
+    func testEntryWindowPrefersRecentThenFrontmostThenLowestID() {
+        XCTAssertEqual(DirectionalGeometry.entryWindow(among: [4, 5, 6], recent: [9, 5, 4], frontToBack: [6, 4]), 5)
+        XCTAssertEqual(DirectionalGeometry.entryWindow(among: [4, 5, 6], recent: [9], frontToBack: [7, 6, 4]), 6)
+        XCTAssertEqual(DirectionalGeometry.entryWindow(among: [6, 4, 5], recent: [], frontToBack: nil), 4)
+        XCTAssertNil(DirectionalGeometry.entryWindow(among: [], recent: [1], frontToBack: [1]))
+    }
+
     private func fixture() throws
         -> (engine: TilingEngine, windows: [HyprWindow], screen: NSScreen, trace: GeometryTrace) {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else {
