@@ -3375,6 +3375,7 @@ class WindowManager {
         if focusController.lastFocusedID == id {
             focusController.recordFocus(0, reason: "forgetWindow")
         }
+        focusController.forget(id)
         if focusBorder.trackedWindowID == id {
             focusBorder.hide()
             // the scrim stays: re-shown later it would come back above the members

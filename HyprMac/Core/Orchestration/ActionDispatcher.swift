@@ -473,6 +473,9 @@ final class ActionDispatcher {
         // place in admission recovery.
         for w in changes.newWindows {
             tilingEngine.forgetAdmittedIdentity(windowID: w.windowID)
+            // nor its place in the focus recency, unless focus already went
+            // to it before the walk found it
+            if w.windowID != focusController.lastFocusedID { focusController.forget(w.windowID) }
         }
 
         // a new window of an app a scratchpad owns goes there and brings it
@@ -1162,10 +1165,8 @@ final class ActionDispatcher {
             from: source.frame, direction: direction, among: screens.map(\.frame)) else {
             hyprLog(.debug, .orchestration, "focusMonitor(\(direction.rawValue)): no monitor in that direction")
             NSSound.beep()
-            if let focused, let frame = focused.frame {
-                shake(focused.windowID, frame: frame,
-                      message: "No monitor \(WorkspaceOrchestrator.monitorDirectionLabel(direction))")
-            }
+            shakeWorkspaceRefusal(on: source,
+                                  message: "No monitor \(WorkspaceOrchestrator.monitorDirectionLabel(direction))")
             return
         }
         let target = screens[index]
@@ -1240,6 +1241,9 @@ final class ActionDispatcher {
             context = own
         } else if let layer = scratchpadLayer() {
             context = (layer.id.workspace, layer.screen)
+        } else if let focused, untiledScreen(of: focused) != nil {
+            // a floater on a display with tiling off: no tree to cycle
+            return
         } else {
             guard let screen = screenUnderCursor(), !workspaceManager.isMonitorDisabled(screen) else { return }
             context = (workspaceManager.workspaceForScreen(screen), screen)
@@ -1436,8 +1440,19 @@ final class ActionDispatcher {
                 return (workspace, screen)
             }
         }
-        guard let screen = displayManager.screen(for: window) ?? displayManager.screens.first else { return nil }
+        // a display with tiling off has no workspace either. asking re-ran
+        // initializeMonitors and answered ws1
+        guard let screen = displayManager.screen(for: window) ?? displayManager.screens.first,
+              !workspaceManager.isMonitorDisabled(screen) else { return nil }
         return (workspaceManager.workspaceForScreen(screen), screen)
+    }
+
+    /// The display with tiling off that `window` is on, outside the
+    /// scratchpad. It has no workspace, so `tilingContext` gives nil.
+    private func untiledScreen(of window: HyprWindow) -> NSScreen? {
+        guard scratchpadLayer() == nil, let screen = displayManager.screen(for: window),
+              workspaceManager.isMonitorDisabled(screen) else { return nil }
+        return screen
     }
 
     /// The tiled windows a keyboard swap or the focus cycle may pick on
@@ -1492,9 +1507,17 @@ final class ActionDispatcher {
     /// keeps its slot and the tiles under it stay put. A floater goes back
     /// to the frame it had.
     private func toggleMaximize() {
-        guard let focused = currentFocusedWindow(),
-              let (workspace, screen) = tilingContext(for: focused) else {
+        guard let focused = currentFocusedWindow() else {
             NSSound.beep()
+            return
+        }
+        guard let (workspace, screen) = tilingContext(for: focused) else {
+            // a display with tiling off: nothing fills it (canFill), as before
+            if untiledScreen(of: focused) != nil {
+                rejectMaximize(focused)
+            } else {
+                NSSound.beep()
+            }
             return
         }
         if tilingEngine.maximizedWindowID(onWorkspace: workspace, screen: screen) == focused.windowID {
@@ -1598,15 +1621,13 @@ final class ActionDispatcher {
     /// wrapping around, so a coalesced `+3` lands where three `+1` presses
     /// would. Workspaces on other monitors are skipped — the cycle stays on
     /// the current screen. A display with tiling off has no workspace to
-    /// cycle: the press beeps and shakes the focused window there.
+    /// cycle: the press beeps and shakes (`shakeWorkspaceRefusal`).
     private func cycleOccupiedWorkspace(delta: Int) {
         guard let screen = screenUnderCursor() else { return }
         guard !workspaceManager.isMonitorDisabled(screen) else {
             hyprLog(.debug, .orchestration, "cycleWorkspace: '\(screen.localizedName)' has tiling off")
             NSSound.beep()
-            if let focused = currentFocusedWindow(), let frame = focused.frame {
-                shake(focused.windowID, frame: frame, message: Self.tilingOffMessage)
-            }
+            shakeWorkspaceRefusal(on: screen, message: Self.tilingOffMessage)
             return
         }
         let current = workspaceManager.workspaceForScreen(screen)
@@ -1667,8 +1688,9 @@ final class ActionDispatcher {
         onWorkspaceFloatingChanged(workspace, screen, floating)
     }
 
-    /// The red shake for a Hypr+L that did nothing: on the focused window
-    /// when it is on that display, else at the cursor.
+    /// The red shake for a Hypr+L, Hypr+Tab or Focus Monitor that did
+    /// nothing on `screen`: on the focused window when it is on that
+    /// display, else at the cursor.
     private func shakeWorkspaceRefusal(on screen: NSScreen, message: String) {
         if let focused = currentFocusedWindow(), let frame = focused.frame,
            displayManager.screen(containingMostOf: frame) == screen {
@@ -1684,6 +1706,11 @@ final class ActionDispatcher {
     private func toggleFloating() {
         guard let focused = currentFocusedWindow(),
               let screen = displayManager.screen(for: focused) ?? displayManager.screens.first else { return }
+        // everything floats on a display with tiling off, and it has no workspace to ask for
+        guard !workspaceManager.isMonitorDisabled(screen) else {
+            hyprLog(.debug, .floating, "toggle: monitor disabled, no tiling available")
+            return
+        }
         let workspace = workspaceManager.workspaceForScreen(screen)
         floatingController.toggle(focused, on: screen, in: workspace)
     }

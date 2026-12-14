@@ -955,9 +955,11 @@ final class WorkspaceOrchestrator {
 
     /// Focus moved to a display with no window on it (Focus Monitor). It
     /// becomes the active display the way a switch to an empty workspace
-    /// makes it so: the cursor goes there and the focus marks go.
+    /// makes it so: the cursor goes there and the focus marks go, the
+    /// Hypr-held brackets included.
     func landOnEmptyScreen(_ screen: NSScreen) {
         warpToEmptyScreen(screen, cursorScreen: screenUnderCursor() ?? screen)
+        focusBrackets?.hide()
         focusBorder.hide(); dimmingOverlay.hideAll()
     }
 

@@ -38,21 +38,21 @@ enum FocusResolution {
     }
 
     /// The same order on a display with tiling off, which has no workspace:
-    /// what the display shows stands in for one. Border, last focused, then
-    /// the AX focused window, each only when that display shows it or a user
-    /// activation holds it. Then the window focused there last, else its
+    /// what the display shows stands in for one in `isSelectable`, so a
+    /// visible floater elsewhere and a held activation count as they do on
+    /// a tiled display. Then the window focused there last, else its
     /// frontmost (`DirectionalGeometry.entryWindow`). AX is not first: hover
     /// focus does not move it, and floaters are all such a display has.
     static func resolveOnUntiledDisplay(borderID: CGWindowID?,
                                         lastFocusedID: CGWindowID,
                                         shown: Set<CGWindowID>,
-                                        heldActivationID: CGWindowID?,
+                                        isSelectable: (CGWindowID) -> Bool,
                                         recent: [CGWindowID],
                                         frontToBack: [CGWindowID]?,
                                         cachedWindow: (CGWindowID) -> HyprWindow?,
                                         axFocused: () -> HyprWindow?) -> Resolved? {
         if let resolved = resolve(borderID: borderID, lastFocusedID: lastFocusedID,
-                                  isSelectable: { shown.contains($0) || $0 == heldActivationID },
+                                  isSelectable: isSelectable,
                                   cachedWindow: cachedWindow, axFocused: axFocused,
                                   scratchpadMember: { nil }) {
             return resolved

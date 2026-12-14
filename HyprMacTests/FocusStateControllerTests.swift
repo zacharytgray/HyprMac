@@ -78,6 +78,38 @@ final class FocusStateControllerTests: XCTestCase {
         c.recordFocus(42, reason: "redundant")
         XCTAssertEqual(c.lastFocusedID, 42)
     }
+
+    // MARK: - recency
+
+    func testRecencyIsNewestFirstAndOnce() {
+        let c = makeController()
+        c.recordFocus(1, reason: "test")
+        c.recordFocus(2, reason: "test")
+        c.recordFocus(1, reason: "test")
+        c.recordFocus(0, reason: "test")
+        XCTAssertEqual(c.recentIDs, [1, 2])
+    }
+
+    func testForgottenWindowLeavesTheRecency() {
+        let c = makeController()
+        c.recordFocus(1, reason: "test")
+        c.recordFocus(2, reason: "test")
+        c.recordFocus(3, reason: "test")
+        c.forget(2)
+        XCTAssertEqual(c.recentIDs, [3, 1])
+        XCTAssertEqual(c.lastFocusedID, 3, "forget leaves the focus itself alone")
+    }
+
+    func testRecycledIDStartsWithNoRecency() {
+        // 7 closed and its number came back on a new window: the display's
+        // entry is the window focused there last, not the newcomer
+        let c = makeController()
+        c.recordFocus(8, reason: "test")
+        c.recordFocus(7, reason: "test")
+        c.recordFocus(9, reason: "test")
+        c.forget(7)
+        XCTAssertEqual(DirectionalGeometry.entryWindow(among: [7, 8], recent: c.recentIDs, frontToBack: [7, 8]), 8)
+    }
 }
 
 final class FocusBorderFeedbackLifecycleTests: XCTestCase {
