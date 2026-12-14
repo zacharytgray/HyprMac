@@ -276,9 +276,14 @@ display under the cursor, like Hypr+Tab.
   slot first. From then on, any window that reaches the workspace tiled
   floats too: a new window, one back from minimize or Cmd-H, one moved or
   dragged in. Hypr+Shift+N onto it, or `moveToNextEmptyWorkspace` when it
-  is the next empty one, carries the window over as a floater at its size. A tile
-  dragged onto it from another monitor shows no slot and floats where it is
-  dropped. Hypr+T on a window there is refused with the red shake ("Every
+  is the next empty one, carries the window over as a floater at its size,
+  on the destination's display even when that workspace is hidden. Windows
+  that open there together all stay: the per-display tile cap sends none on.
+  A tile dragged onto it from another monitor shows no slot and floats where
+  it is dropped. Only a real move counts: a click, a text selection or a
+  resize that ends over it leaves the window where it was. Floating a tile
+  also takes it out of the tiling set, so tiling again later treats it as a
+  newcomer. Hypr+T on a window there is refused with the red shake ("Every
   window floats on this workspace"). The workspace stays floating when you
   switch away and back, and across display changes, sleep and pause.
 - **Tiled.** Pressing it again retiles that workspace fresh, picking the
@@ -291,12 +296,14 @@ display under the cursor, like Hypr+Tab.
   float and comes back floating, as with Retile All.
 - **Memory only.** The mode is never saved and has no Settings row. A
   relaunch tiles every workspace. An update relaunch writes the windows
-  that would tile again as tiles still to place on their workspace, so they
-  come back tiled there; what floats on its own stays a floater. Retile All
+  that would tile again as tiles still to place on their workspace, hidden
+  workspaces included, so they come back tiled there; what floats on its
+  own stays a floater. Retile All
   (Hypr+R, or the menu bar) turns the mode off on every workspace before
   its pass. A layout restore (Hypr+Ctrl+R, a new display set settling, the
   launch restore) turns it off on each workspace the snapshot lays out,
-  before it matches windows, so the saved layout is what you get.
+  before it matches windows, so the saved layout is what you get. A window
+  the mode let go that the snapshot places nowhere is tiled by a fresh pass.
 - **Refused.** On a display with tiling off (Settings → Monitors), or while
   a scratchpad is up, it does nothing but beep and shake. While tiling is
   paused it does nothing, like every key but pause and the two overlays. It

@@ -1428,18 +1428,30 @@ Floating workspaces (Hypr+L). `FloatingWindowController.floatingWorkspaces`
 holds the workspaces where every window floats, in memory only. Nothing else
 asks a window "tile or float" for it: `tileAllVisibleSpaces` calls
 `floatStrays` before each visible workspace's pass, and that floats in place
-whatever reached the workspace tiled, so the tree never sees it. The toggle
-itself is one such pass. Two places ask the flag up front because they plan
-before any pass: `WorkspaceOrchestrator.moveToWorkspace` treats the window as
-a floater, and the cursor placement of a new window skips a floating
-workspace. `moveToNextEmptyWorkspace` hands a floating destination to
-`moveToWorkspace`, and the batch `moveWindows` floats a tile arriving from
-a visible workspace (a parked one is left to `floatStrays`). A tiled drag
-released on a floating workspace skips the tiled drop: `TiledDragController`
-sends the window with `moveWindows` and shows no preview. Ending the mode is
+whatever reached the workspace tiled, so the tree never sees it. It also
+drops the window's tree membership and admitted entry through
+`TilingEngine.removeWindowMembershipOnly`, as Hypr+T does, so a later pass
+with less room admits it as a newcomer instead of rejecting the whole set
+over a refused incumbent. The toggle itself is one such pass. Three places
+ask the flag up front because they plan before any pass:
+`WorkspaceOrchestrator.moveToWorkspace` treats the window as a floater, the
+cursor placement of a new window skips a floating workspace, and
+`ActionDispatcher.assignNewWindows` lifts the tile cap there so nothing
+spills on. `moveToNextEmptyWorkspace` hands the window it already resolved
+to the same move body, and the batch `moveWindows` floats a tile arriving
+from a visible workspace (a parked one is left to `floatStrays`). A tile
+parked on a hidden floating workspace on another display saves its frame
+carried onto that display (`carriedFloaterFrame`). A tiled drag released on
+a floating workspace goes through `TilingEngine.dropTiledDrag` with a
+`floatingRelease` closure, so the transaction's gesture check runs first:
+only a real move reaches it, and `TiledDragController` then sends the
+window with `moveWindows`. There is no preview. Ending the mode is
 `endFloatingMode`, shared by the toggle and `LayoutRestorer.restore`; the
-update relaunch handoff writes `relaunchTiles()` as `unplaced` refs. The
-behavior is in `docs/keybinds-and-actions.md`, "Workspace floating mode".
+restore runs a tiling pass for unfloated windows left in no tree. The
+update relaunch handoff writes `relaunchTiles(windows:)` as `unplaced`
+refs, from a fresh window walk because the position cache holds only what
+is on screen. The behavior is in `docs/keybinds-and-actions.md`,
+"Workspace floating mode".
 
 ## Coordinate systems
 
