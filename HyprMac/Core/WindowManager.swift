@@ -394,6 +394,9 @@ class WindowManager {
         self.workspaceOrchestrator.floatRule = { [weak self] window in
             self?.floatingController.floatRule(for: window)
         }
+        self.workspaceOrchestrator.isFloatingWorkspace = { [weak self] workspace in
+            self?.floatingController.isFloatingWorkspace(workspace) ?? false
+        }
         self.workspaceOrchestrator.noteManualTile = { [weak self] id in
             self?.floatingController.noteManualChoice(id, floating: false)
         }
@@ -964,6 +967,9 @@ class WindowManager {
             self.workspaceOverview.showFullscreenHUD(isOn: isOn, screen: screen)
         }
         statusPresenter.maximizedFloaterIDs = { [weak self] in self?.floatingController.maximizedIDs ?? [] }
+        actionDispatcher.onWorkspaceFloatingChanged = { [weak self] workspace, screen, floating in
+            self?.workspaceOverview.showWorkspaceFloatingHUD(workspace: workspace, floating: floating, screen: screen)
+        }
         actionDispatcher.onFloaterMaximizeChanged = { [weak self] screen, isOn in
             self?.workspaceOverview.showFullscreenHUD(isOn: isOn, screen: screen)
             self?.statusPresenter.updateMenuBarState()
@@ -2800,7 +2806,7 @@ class WindowManager {
     /// workspaces and trees are still live.
     func saveRelaunchHandoff() {
         guard isRunning else { return }
-        let handoff = currentDesk()
+        let handoff = currentDesk(forRelaunch: true)
         if LayoutSnapshotStore.hasUnnamedDisplay(handoff.displayKey) {
             hyprLog(.notice, .lifecycle, "relaunch handoff not saved — a display has no name in '\(handoff.displayKey)'")
             return
@@ -2855,6 +2861,7 @@ class WindowManager {
         "switchWorkspace", "cycleWorkspace", "focusDirection", "cycleWindowFocus", "focusFloating", "focusMenuBar",
         "showKeybinds", "showWorkspaceOverview", "showWindowRules", "toggleTiling", "retileAll",
         "saveLayout", "restoreLayout", "toggleScratchpad", "toggleCustomScratchpad", "launchApp", "runCommand",
+        "toggleWorkspaceFloating",
     ]
 
     /// The tutorial ended: HyprMac's own panels it may have opened close
@@ -2980,7 +2987,9 @@ class WindowManager {
 
     /// Where every window is now: trees, floaters and their frames, the
     /// scratchpad, the workspace each screen shows, the focused window.
-    private func currentDesk() -> RelaunchHandoff {
+    /// `forRelaunch`: a floating workspace's floaters are left out, so they
+    /// tile after the relaunch. Hypr+L lives in memory only.
+    private func currentDesk(forRelaunch: Bool = false) -> RelaunchHandoff {
         let ghosts = stateCache.hiddenWindowIDs
         let exact = layoutRestorer(ref: { RelaunchHandoff.ref(id: $0.windowID, pid: $0.ownerPID) })
         func key(_ id: CGWindowID) -> RelaunchHandoff.WindowKey? {
@@ -2988,7 +2997,8 @@ class WindowManager {
         }
         let floaters = stateCache.floatingWindowIDs.sorted().compactMap { id -> RelaunchHandoff.Floater? in
             guard !ghosts.contains(id), !scratchpad.contains(id), let key = key(id),
-                  let workspace = workspaceManager.workspaceFor(id) else { return nil }
+                  let workspace = workspaceManager.workspaceFor(id),
+                  !(forRelaunch && floatingController.isFloatingWorkspace(workspace)) else { return nil }
             // a parked floater's real frame is the one saved when it was hidden
             let frame = workspaceManager.isWorkspaceVisible(workspace)
                 ? stateCache.cachedWindows[id]?.frame
@@ -3171,6 +3181,8 @@ class WindowManager {
             }
 
             hyprLog(.debug, .lifecycle, "retile: workspace=\(workspace) screen=\(workspaceManager.screenID(for: screen)), \(workspaceWindows.count) windows")
+            // Hypr+L: a floating workspace floats whatever reached it tiled
+            floatingController.floatStrays(workspaceWindows, onWorkspace: workspace, screen: screen)
             // a workspace being shown is where an explicit move to a hidden
             // destination finally gets its one attempt. the marker is spent
             // on this pass whatever it says.
@@ -4867,6 +4879,8 @@ class WindowManager {
     @objc private func retileAllRequested() {
         hyprLog(.debug, .lifecycle, "retile all spaces requested")
         scratchpad.hide(reason: .workspaceAction)
+        // a fresh retile of everything: no workspace stays floating
+        floatingController.clearFloatingWorkspaces(reason: "retile all")
         snapshotAndTile()
     }
 }

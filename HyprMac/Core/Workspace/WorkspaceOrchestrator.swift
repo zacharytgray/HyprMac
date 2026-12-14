@@ -129,6 +129,8 @@ final class WorkspaceOrchestrator {
     // the rule that keeps a window floating (Never tile or a float rule),
     // nil when none does. FloatingWindowController.floatRule(for:)
     var floatRule: (HyprWindow) -> FloatingRuleVerdict? = { _ in nil }
+    // Hypr+L: a workspace where every window floats
+    var isFloatingWorkspace: (Int) -> Bool = { _ in false }
     // the dedicated-workspace move tiles the window on the user's word
     var noteManualTile: (CGWindowID) -> Void = { _ in }
     var isScratchpadWindow: (CGWindowID) -> Bool = { _ in false }
@@ -1004,7 +1006,10 @@ final class WorkspaceOrchestrator {
         // target. a quick look preview, or an app in Never tile, stays
         // floating wherever it goes. so does a window a float rule covers.
         let isNeverTile = floatRule(focused) != nil
+        // a floating workspace takes every window as a floater, kept at its size
+        let destinationFloats = isFloatingWorkspace(number)
         let willTile = ((onDisabledMonitor && !isNeverTile) || !isFloating) && !focused.isQuickLookPanel
+            && !destinationFloats
 
         // target screen is the workspace's static home — same answer
         // whether the workspace is currently visible or hidden.
@@ -1081,6 +1086,13 @@ final class WorkspaceOrchestrator {
             break
         }
 
+        // a tile bound for a floating workspace floats from here on. the
+        // source tree still lets go of it below, as for any tile
+        if destinationFloats && !isFloating {
+            stateCache.setFloating(true, window: focused)
+            hyprLog(.notice, .workspace, "moveToWorkspace(\(number)): ws\(number) floats every window — '\(focused.title ?? "?")' (\(focused.windowID)) floats")
+        }
+
         // unfloat if coming from disabled monitor
         if onDisabledMonitor && isFloating && willTile {
             stateCache.setFloating(false, window: focused)
@@ -1132,9 +1144,9 @@ final class WorkspaceOrchestrator {
             } else {
                 // target hidden — park at the global hide corner until the
                 // workspace is shown.
-                if isFloating && !onDisabledMonitor {
+                if (isFloating || destinationFloats) && !onDisabledMonitor {
                     workspaceManager.saveFloatingFrame(focused)
-                } else if isFloating && isNeverTile, let frame = focused.frame {
+                } else if isFloating && (isNeverTile || destinationFloats), let frame = focused.frame {
                     // still floating off a disabled monitor: save a frame on
                     // the target's display for the reveal to restore
                     workspaceManager.setSavedFloatingFrame(

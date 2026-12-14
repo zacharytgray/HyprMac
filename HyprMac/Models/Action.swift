@@ -85,6 +85,10 @@ enum Action: Equatable {
     /// once, always for its app or for windows with a title like its own,
     /// or forget the rule that covers it.
     case showWindowRules
+    /// Float every window on the workspace under the cursor where it stands,
+    /// and new ones there too, or retile that workspace fresh. Kept in memory
+    /// only: a relaunch tiles every workspace again.
+    case toggleWorkspaceFloating
 }
 
 // MARK: - Codable
@@ -134,6 +138,7 @@ extension Action: Codable {
         case restoreLayout
         case retileAll
         case showWindowRules
+        case toggleWorkspaceFloating
     }
 
     /// Accepted-but-not-emitted aliases. Lets a hand-edited config
@@ -227,6 +232,7 @@ extension Action: Codable {
         case .restoreLayout: self = .restoreLayout
         case .retileAll:     self = .retileAll
         case .showWindowRules: self = .showWindowRules
+        case .toggleWorkspaceFloating: self = .toggleWorkspaceFloating
         }
     }
 
@@ -314,6 +320,8 @@ extension Action: Codable {
             _ = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .retileAll)
         case .showWindowRules:
             _ = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .showWindowRules)
+        case .toggleWorkspaceFloating:
+            _ = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .toggleWorkspaceFloating)
         }
     }
 }

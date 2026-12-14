@@ -516,6 +516,12 @@ final class FloatingWindowController {
             refuseFloatToTile?(window, message)
             return
         }
+        // Hypr+L floats everything here; the pass would float it right back
+        if wasFloating, floatingWorkspaces.contains(workspace) {
+            hyprLog(.notice, .floating, "float→tile refused up front: \(window.windowID) (ws\(workspace) floats every window)")
+            refuseFloatToTile?(window, WorkspaceFloatMode.floatingWorkspaceTileMessage)
+            return
+        }
         // no rule refuses this: the user asked for this window, and that wins
         // over Never tile and every float rule until the window closes. only
         // a window that can't take a tile fails, below, with the red shake
@@ -581,6 +587,92 @@ final class FloatingWindowController {
                             + " reason=float toggle, centered, position only (frame unreadable)")
                 }
             }
+        }
+    }
+
+    // MARK: - workspace floating mode (Hypr+L)
+
+    /// Workspaces where every window floats. Memory only: nothing saves it,
+    /// so a relaunch tiles every workspace again.
+    private(set) var floatingWorkspaces: Set<Int> = []
+
+    func isFloatingWorkspace(_ workspace: Int) -> Bool { floatingWorkspaces.contains(workspace) }
+
+    /// Every workspace back to tiling as far as the mode goes. Retile All
+    /// calls it before its pass, which then unfloats what can tile.
+    func clearFloatingWorkspaces(reason: String) {
+        guard !floatingWorkspaces.isEmpty else { return }
+        hyprLog(.notice, .floating, "workspace floating mode off for \(floatingWorkspaces.sorted()) (\(reason))")
+        floatingWorkspaces.removeAll()
+    }
+
+    /// Hypr+L on `workspace`, showing on `screen`. `walk` lists the windows;
+    /// only turning tiled again asks for it.
+    ///
+    /// Floating: every window there floats where it stands. No frame is
+    /// written; the retile's pass floats them (`floatStrays`) and takes them
+    /// out of the tree. A maximized tile goes back to its slot first.
+    ///
+    /// Tiled: a fresh retile of this one workspace, picked the way Retile
+    /// All picks (`WorkspaceFloatMode.windowsToTile`). Pop-ups, Open and Save
+    /// panels, fixed sizes and rule floaters stay floating; a window floated
+    /// by hand tiles. What doesn't fit floats in place through the
+    /// admission recovery, as on any pass.
+    ///
+    /// - Returns: whether the workspace floats now.
+    @discardableResult
+    func toggleWorkspaceFloating(_ workspace: Int, on screen: NSScreen, walk: () -> [HyprWindow]) -> Bool {
+        guard let retile else { return isFloatingWorkspace(workspace) }
+        focusBorder.hide()
+        dimmingOverlay.hideAll()
+        if floatingWorkspaces.remove(workspace) != nil {
+            let byID = Dictionary(walk().map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
+            let excluded = excludedBundleIDs(), rules = floatingRules()
+            let ids = WorkspaceFloatMode.windowsToTile(
+                onWorkspace: workspaceManager.windowIDs(onWorkspace: workspace), listed: Set(byID.keys),
+                floating: stateCache.floatingWindowIDs, hidden: stateCache.hiddenWindowIDs,
+                floatsOnItsOwn: { [self] id in
+                    byID[id].map { shouldAutoFloat($0, excludedBundleIDs: excluded, floatingRules: rules) } ?? true
+                })
+            hyprLog(.notice, .floating, "workspace floating mode off: ws\(workspace), tiling \(ids.sorted())")
+            retile { [self] in
+                for id in ids.sorted() {
+                    guard let window = byID[id] else { continue }
+                    // a floater's own maximize ends with its float
+                    forgetMaximized(id)
+                    stateCache.setFloating(false, window: window)
+                }
+            }
+            return false
+        }
+        floatingWorkspaces.insert(workspace)
+        hyprLog(.notice, .floating, "workspace floating mode on: ws\(workspace)")
+        // the maximized tile floats at its slot, not over the others
+        tilingEngine.endMaximize(onWorkspace: workspace, screen: screen)
+        retile {}
+        return true
+    }
+
+    /// Before a pass tiles `workspace` on `screen`: in floating mode, every
+    /// window there that is still tiled floats where it stands. That covers
+    /// the toggle itself, a new window, one back from hiding, and one moved
+    /// or dragged in. One still parked in the hide corner comes out to the
+    /// middle of the screen. Nothing happens on a workspace that tiles.
+    func floatStrays(_ windows: [HyprWindow], onWorkspace workspace: Int, screen: NSScreen) {
+        guard floatingWorkspaces.contains(workspace) else { return }
+        let ids = WorkspaceFloatMode.strays(
+            onWorkspace: Set(windows.map(\.windowID)), floatingMode: true,
+            floating: stateCache.floatingWindowIDs, hidden: stateCache.hiddenWindowIDs)
+        guard !ids.isEmpty else { return }
+        let screenRect = displayManager.cgRect(for: screen)
+        for window in windows where ids.contains(window.windowID) {
+            floatInPlace(window, reason: "ws\(workspace) floats every window")
+            guard let frame = window.frame, !frame.isSubstantiallyVisible(on: screenRect),
+                  workspaceManager.isInNativeFullScreen(window) == false else { continue }
+            let centered = CGRect(x: screenRect.midX - frame.width / 2, y: screenRect.midY - frame.height / 2,
+                                  width: frame.width, height: frame.height)
+            window.placeFloating(centered, reason: "floating workspace, off its screen", on: screen,
+                                 from: frame, displayManager: displayManager)
         }
     }
 

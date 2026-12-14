@@ -210,6 +210,8 @@ final class ActionDispatcher {
     var retileAll: () -> Void = {}
     // the window rules overlay on the focused window; WindowManager owns it
     var showWindowRules: () -> Void = {}
+    // Hypr+L turned a workspace floating (true) or tiled, for the HUD
+    var onWorkspaceFloatingChanged: (_ workspace: Int, _ screen: NSScreen, _ floating: Bool) -> Void = { _, _, _ in }
     // switch to a pinned new window's workspace and focus it
     var followPinnedWindow: (CGWindowID, Int) -> Void = { _, _ in }
     // keep drift off a window sent to the cursor's monitor, and end that
@@ -519,6 +521,8 @@ final class ActionDispatcher {
         guard !candidates.isEmpty, let cursorScreen = screenUnderCursor() else { return [:] }
         let cursorEnabled = !workspaceManager.isMonitorDisabled(cursorScreen)
         let target = workspaceManager.workspaceForScreen(cursorScreen)
+        // a floating workspace has no tile to give: the window floats where it opened
+        guard !floatingController.isFloatingWorkspace(target) else { return [:] }
         let batch = Set((changes.newWindows + changes.returned).map(\.windowID))
         let quickLook = Set(allWindows.filter(\.isQuickLookPanel).map(\.windowID))
         let sourceScreen: [CGWindowID: NSScreen] = candidates.reduce(into: [:]) { screens, window in
@@ -703,6 +707,8 @@ final class ActionDispatcher {
             retileAll()
         case .showWindowRules:
             showWindowRules()
+        case .toggleWorkspaceFloating:
+            toggleWorkspaceFloating()
         }
 
         // let the Tour try-it hint (and any future observers) react. cheap —
@@ -745,6 +751,7 @@ final class ActionDispatcher {
         case .restoreLayout:       return "restoreLayout"
         case .retileAll:           return "retileAll"
         case .showWindowRules:     return "showWindowRules"
+        case .toggleWorkspaceFloating: return "toggleWorkspaceFloating"
         }
     }
 
@@ -1531,6 +1538,42 @@ final class ActionDispatcher {
     }
 
     // MARK: - floating / split
+
+    /// Hypr+L: every window on the workspace under the cursor floats where
+    /// it stands, or the workspace tiles again. A display with tiling off and
+    /// a scratchpad shake instead.
+    private func toggleWorkspaceFloating() {
+        guard let screen = screenUnderCursor() else { return }
+        let disabled = workspaceManager.isMonitorDisabled(screen)
+        // a display with tiling off has no workspace to ask about
+        let workspace = disabled ? nil : workspaceManager.workspaceForScreen(screen)
+        if let message = WorkspaceFloatMode.refusal(monitorDisabled: disabled, workspace: workspace,
+                                                    scratchpadVisible: scratchpadLayer() != nil) {
+            hyprLog(.notice, .orchestration, "toggleWorkspaceFloating refused on \(screen.localizedName): \(message)")
+            NSSound.beep()
+            shakeWorkspaceRefusal(on: screen, message: message)
+            return
+        }
+        guard let workspace else { return }
+        let floating = floatingController.toggleWorkspaceFloating(workspace, on: screen,
+                                                                  walk: { accessibility.getAllWindows() })
+        updatePositionCache()
+        if let focused = currentFocusedWindow() { updateFocusBorder(focused) }
+        onWorkspaceFloatingChanged(workspace, screen, floating)
+    }
+
+    /// The red shake for a Hypr+L that did nothing: on the focused window
+    /// when it is on that display, else at the cursor.
+    private func shakeWorkspaceRefusal(on screen: NSScreen, message: String) {
+        if let focused = currentFocusedWindow(), let frame = focused.frame,
+           displayManager.screen(containingMostOf: frame) == screen {
+            focusBorder.flashError(around: frame, windowID: focused.windowID, message: message)
+            return
+        }
+        guard let point = CGEvent(source: nil)?.location else { return }
+        focusBorder.flashError(around: CGRect(x: point.x - 1, y: point.y - 1, width: 2, height: 2),
+                               windowID: 0, message: message)
+    }
 
     /// Resolve the focused window, its physical screen, and the active
     /// workspace, then hand off to `FloatingWindowController.toggle`.

@@ -132,6 +132,7 @@
 		398B318B84E10C859FA0AB29 /* HyprMissWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D822BA3C61C3BE96689111 /* HyprMissWatch.swift */; };
 		39F4595FA15123DA0A281370 /* RelaunchHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5295C91AF924071646986BEB /* RelaunchHandoff.swift */; };
 		3AAB922B85C5906E5A96D580 /* TilingSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 772FFAF897AAC136F605737C /* TilingSettingsView.swift */; };
+		3B31D7E3EBED43CD31487FE3 /* WorkspaceFloatMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58BD51E6697E5E1DD9AAD337 /* WorkspaceFloatMode.swift */; };
 		3C05D5F0C1395F04AAC506A7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EC19E9DB53B109940984B5D5 /* Assets.xcassets */; };
 		3C8FB566E26DEF36352CF68C /* CoordinateSpace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0116BE6F796AC619B0BD6B /* CoordinateSpace.swift */; };
 		3D7478660ECA1FA4D6B54DD9 /* TiledFocusRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 255663CB55BC64C1ACCE94C5 /* TiledFocusRouter.swift */; };
@@ -365,6 +366,7 @@
 		B3F67BAC92B68F03A900D42E /* FloatingRuleRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37E7274A1B0A945CFD59F409 /* FloatingRuleRowView.swift */; };
 		B3FBB956ED802F9B1437010F /* SwapRepeatAndRetryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0824517FAD0F92A150BC5B /* SwapRepeatAndRetryTests.swift */; };
 		B466668EE0255B11761149BC /* UniversalControlHold.swift in Sources */ = {isa = PBXBuildFile; fileRef = F935E9904DFA66A62912D229 /* UniversalControlHold.swift */; };
+		B549EE9467FEFB1B5D77127C /* WorkspaceFloatMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58BD51E6697E5E1DD9AAD337 /* WorkspaceFloatMode.swift */; };
 		B634F7E1E43760D1F661A612 /* SystemShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 216BAA8BC0E0EC640F4A41A5 /* SystemShortcuts.swift */; };
 		B693170B7575EE1902539EA1 /* StageSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DED0ED846596C3BB3FA7ECF4 /* StageSessionTests.swift */; };
 		B6B470A396C5B7DFEE0D30A7 /* PhysicalKeyMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEDEB39CC2B8A579809780E2 /* PhysicalKeyMonitor.swift */; };
@@ -734,6 +736,7 @@
 		57BDECBC66A21863C3FB11B1 /* WindowManagerDecisionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowManagerDecisionTests.swift; sourceTree = "<group>"; };
 		5867C8BC4A0B38BC15E47DE2 /* ProbeFrameArgumentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProbeFrameArgumentsTests.swift; sourceTree = "<group>"; };
 		58A1ECEE0D6160C61FD6636C /* TilingEngineTiledDragTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TilingEngineTiledDragTests.swift; sourceTree = "<group>"; };
+		58BD51E6697E5E1DD9AAD337 /* WorkspaceFloatMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceFloatMode.swift; sourceTree = "<group>"; };
 		5C0116BE6F796AC619B0BD6B /* CoordinateSpace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoordinateSpace.swift; sourceTree = "<group>"; };
 		5C3932D77600EA8C6056C2E3 /* FloatingFocusStackingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingFocusStackingTests.swift; sourceTree = "<group>"; };
 		5D5671D4F28D37D4703CD46F /* FrameSizingIO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameSizingIO.swift; sourceTree = "<group>"; };
@@ -1406,6 +1409,7 @@
 				255663CB55BC64C1ACCE94C5 /* TiledFocusRouter.swift */,
 				F935E9904DFA66A62912D229 /* UniversalControlHold.swift */,
 				E2CF1D9358724AFE225566EE /* WindowStacking.swift */,
+				58BD51E6697E5E1DD9AAD337 /* WorkspaceFloatMode.swift */,
 			);
 			path = Focus;
 			sourceTree = "<group>";
@@ -1829,6 +1833,7 @@
 				32FE4EC6C39659FECEAC5CD6 /* WindowRulesOverlay.swift in Sources */,
 				21B0A79C724A76D96120DA5A /* WindowStacking.swift in Sources */,
 				1276120B1D8BE4DEEDCF8EF3 /* WindowStateCache.swift in Sources */,
+				B549EE9467FEFB1B5D77127C /* WorkspaceFloatMode.swift in Sources */,
 				580116D7926CC1A74801952F /* WorkspaceHomeResolver.swift in Sources */,
 				4CBAC337C07B929FD27142D9 /* WorkspaceManager.swift in Sources */,
 				446BF26414F6821D08738E80 /* WorkspaceOrchestrator.swift in Sources */,
@@ -2028,6 +2033,7 @@
 				6067126C768CB5D20BCD4B72 /* WindowRulesOverlay.swift in Sources */,
 				71E1D8EEA0227CA75D63F04E /* WindowStacking.swift in Sources */,
 				63156863AFDB39FBF469DFFE /* WindowStateCache.swift in Sources */,
+				3B31D7E3EBED43CD31487FE3 /* WorkspaceFloatMode.swift in Sources */,
 				C28ADF707B4AD674AA78CDAC /* WorkspaceHomeResolver.swift in Sources */,
 				468BC4C182E304A37B620F97 /* WorkspaceManager.swift in Sources */,
 				D01C12241132BDCD8C95E2D0 /* WorkspaceOrchestrator.swift in Sources */,

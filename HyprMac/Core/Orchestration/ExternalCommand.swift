@@ -51,7 +51,7 @@ enum ExternalCommand: Equatable {
         "toggleFloating", "toggleSplit", "showKeybinds", "showWorkspaceOverview",
         "focusMenuBar", "focusFloating", "moveToNextEmptyWorkspace", "closeWindow",
         "toggleScratchpad", "moveToScratchpad", "toggleTiling", "restoreLayout", "retileAll",
-        "toggleMaximize",
+        "toggleMaximize", "toggleWorkspaceFloating",
     ]
 
     private typealias Builder = ([URLQueryItem]) -> Action?
@@ -101,6 +101,7 @@ enum ExternalCommand: Equatable {
             "toggleTiling": plain(.toggleTiling),
             "restoreLayout": plain(.restoreLayout),
             "retileAll": plain(.retileAll),
+            "toggleWorkspaceFloating": plain(.toggleWorkspaceFloating),
         ]
         assert(Set(builders.keys) == Set(actionNames))
         return Dictionary(uniqueKeysWithValues: builders.map { ($0.key.lowercased(), $0.value) })

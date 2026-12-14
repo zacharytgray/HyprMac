@@ -141,6 +141,12 @@ enum WorkspaceOverviewPresentation {
         ("FULLSCREEN", isOn ? "On" : "Off")
     }
 
+    /// Hypr+L: "WORKSPACE 3" (or its name) over "Floating" or "Tiled".
+    static func workspaceFloatingHUDText(workspace: Int, names: [String: String],
+                                         floating: Bool) -> (caption: String, number: String) {
+        (UserConfig.workspaceDisplayName(workspace, names: names).uppercased(), floating ? "Floating" : "Tiled")
+    }
+
     static func switchHUDText(workspace: Int, names: [String: String]) -> (caption: String, number: String) {
         ("WORKSPACE", UserConfig.workspaceDisplayName(workspace, names: names, fallback: "\(workspace)"))
     }
@@ -289,6 +295,13 @@ final class WorkspaceOverviewController {
     /// The switch HUD, saying a window started or stopped filling the display.
     func showFullscreenHUD(isOn: Bool, screen: NSScreen) {
         let text = WorkspaceOverviewPresentation.fullscreenHUDText(isOn: isOn)
+        presentHUD(OverviewHostingView(rootView: WorkspaceSwitchHUD(text: text)), on: screen, for: 0.9)
+    }
+
+    /// The switch HUD, saying a workspace floats every window or tiles again.
+    func showWorkspaceFloatingHUD(workspace: Int, floating: Bool, screen: NSScreen) {
+        let text = WorkspaceOverviewPresentation.workspaceFloatingHUDText(
+            workspace: workspace, names: UserConfig.shared.workspaceNames, floating: floating)
         presentHUD(OverviewHostingView(rootView: WorkspaceSwitchHUD(text: text)), on: screen, for: 0.9)
     }
 

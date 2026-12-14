@@ -22,7 +22,7 @@ enum KeybindCategory: String, CaseIterable {
              .showWindowRules:
             return .windowManagement
         case .switchWorkspace, .moveToWorkspace, .moveToWorkspaceAndFollow, .moveWindowToMonitor,
-             .cycleWorkspace, .moveToNextEmptyWorkspace:
+             .cycleWorkspace, .moveToNextEmptyWorkspace, .toggleWorkspaceFloating:
             return .workspaces
         case .launchApp, .runCommand:
             return .apps
