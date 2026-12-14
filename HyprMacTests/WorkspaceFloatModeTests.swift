@@ -352,20 +352,58 @@ final class WorkspaceFloatModeControllerTests: XCTestCase {
     }
 
     // what an update relaunch writes as tiles: the windows the toggle back
-    // would tile, from the last walk. pop-ups and the like stay floaters
+    // would tile, from the walk. pop-ups and the like stay floaters
     func testARelaunchTilesWhatTheToggleBackWouldTile() {
         let (h, box) = makeHarness([101, 102, 103])
         box.windows[1].popUp = .init(subrole: "AXDialog", isModal: false, layer: 0)
         h.cache.setFloating(true, window: box.windows[1])
         h.controller.retile? {}
-        XCTAssertTrue(h.controller.relaunchTiles().isEmpty, "no floating workspace, nothing to write")
+        XCTAssertTrue(h.controller.relaunchTiles(windows: box.windows).isEmpty,
+                      "no floating workspace, nothing to write")
 
         _ = toggle(h, box)
-        for w in box.windows { h.cache.cachedWindows[w.windowID] = w }
 
-        XCTAssertEqual(h.controller.relaunchTiles(), [h.workspace: [101, 103]])
+        XCTAssertEqual(h.controller.relaunchTiles(windows: box.windows), [h.workspace: [101, 103]])
         XCTAssertTrue(h.controller.isFloatingWorkspace(h.workspace), "writing the desk changes nothing")
         XCTAssertEqual(h.cache.floatingWindowIDs, [101, 102, 103])
+    }
+
+    // the floating workspace is hidden when the update comes: the window
+    // cache holds only what is on screen, and the walk still lists them
+    func testARelaunchTilesTheWindowsOfAHiddenFloatingWorkspace() {
+        let (h, box) = makeHarness([104, 105])
+        _ = toggle(h, box)
+        _ = h.workspaces.switchWorkspace(h.workspace + 1, cursorScreen: h.screen)
+        XCTAssertFalse(h.workspaces.isWorkspaceVisible(h.workspace))
+        // the switch's position cache refresh keeps only what is on screen
+        h.cache.cachedWindows.removeAll()
+
+        XCTAssertEqual(h.controller.relaunchTiles(windows: box.windows), [h.workspace: [104, 105]])
+    }
+
+    // the mode's floats leave the admitted tiles, as a Hypr+T float does.
+    // tiling again on a screen with room for two: two tile, the third is a
+    // refused newcomer the admission recovery floats
+    func testTilingAgainWithLessRoomTilesWhatFitsAndRefusesTheRest() {
+        let (h, box) = makeHarness([121, 122, 123])
+        XCTAssertEqual(h.treeIDs(), [121, 122, 123])
+        _ = toggle(h, box)
+        h.engine.maxSplitsPerMonitor[h.screen.localizedName] = 1
+        // the harness's pass, keeping what admission said
+        var results: [TilingEngine.AdmissionResult] = []
+        h.controller.retile = { prepare in
+            prepare()
+            h.cache.stampFloating(box.windows)
+            h.controller.floatStrays(box.windows, onWorkspace: h.workspace, screen: h.screen)
+            results.append(h.engine.tileWindows(box.windows, onWorkspace: h.workspace, screen: h.screen))
+        }
+
+        XCTAssertFalse(toggle(h, box))
+
+        XCTAssertEqual(h.treeIDs().count, 2, "the two that fit hold slots")
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results.first?.refusedIDs.count, 1, "the third is a refused newcomer for the recovery")
+        XCTAssertEqual(results.first?.refusedIDs.isDisjoint(with: h.treeIDs()), true)
     }
 
     // a layout restore ends the mode on the workspaces it lays out, before
@@ -529,4 +567,173 @@ private final class FloatModeTestScreen: SyntheticScreen {
     override var frame: NSRect { NSRect(x: 0, y: 0, width: 1600, height: 1000) }
     override var visibleFrame: NSRect { frame }
     override var localizedName: String { "float-mode-test" }
+}
+
+// a tiled drag released on another monitor that shows a floating workspace,
+// through the drag controller: only a plain move goes there. a text
+// selection (the window never moved) and a resize act as they always have
+final class WorkspaceFloatModeDragTests: XCTestCase {
+
+    private final class Frames {
+        var frames: [CGWindowID: CGRect] = [:]
+
+        func factory(_ windows: [CGWindowID: HyprWindow], _ generation: @escaping () -> UInt64) -> FrameSizingIO {
+            FrameSizingIO(
+                setMessagingTimeout: { _, _ in .success },
+                writeSize: { [unowned self] id, size, _ in frames[id]?.size = size; return .success },
+                writePosition: { [unowned self] id, point, _ in frames[id]?.origin = point; return .success },
+                readPosition: { [unowned self] id, _ in (.success, frames[id]?.origin) },
+                readSize: { [unowned self] id, _ in (.success, frames[id]?.size) },
+                now: { 0 }, sleep: { _ in },
+                currentGeneration: generation)
+        }
+    }
+
+    private final class Harness {
+        let left = DragFloatScreen(x: 0, number: 91)
+        let right = DragFloatScreen(x: 1000, number: 92)
+        let frames = Frames()
+        let workspaces: WorkspaceManager
+        let engine: TilingEngine
+        let cache = WindowStateCache()
+        let controller: TiledDragController
+        var sent: [(CGWindowID, Int)] = []
+        private let configDir: URL
+        private let store: ConfigStore
+
+        var source: Int { workspaces.workspaceForScreen(left) }
+        var target: Int { workspaces.workspaceForScreen(right) }
+
+        init() {
+            let left = self.left, right = self.right
+            let display = DisplayManager(screenSource: { [left, right] })
+            workspaces = WorkspaceManager(displayManager: display)
+            workspaces.initializeMonitors()
+            let frames = self.frames
+            engine = TilingEngine(displayManager: display, frameSizingIOFactory: { frames.factory($0, $1) })
+            configDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("WorkspaceFloatModeDrag-\(UUID().uuidString)", isDirectory: true)
+            try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+            store = ConfigStore(localConfigURL: configDir.appendingPathComponent("config.json"),
+                                monitorConfigURL: configDir.appendingPathComponent("monitor-config.json"),
+                                iCloudRootURL: configDir.appendingPathComponent("cloud", isDirectory: true))
+            let config = UserConfig(store: store, iCloudSyncEnabled: false)
+            let border = FocusBorder()
+            let focus = FocusStateController(focusBorder: border)
+            let scratchpad = ScratchpadController(
+                workspaceManager: workspaces, stateCache: cache, accessibility: AccessibilityManager(),
+                displayManager: display, tilingEngine: engine, focusController: focus,
+                focusBorder: border, suppressions: SuppressionRegistry())
+            let engine = self.engine, workspaces = self.workspaces, cache = self.cache
+            let feedback = TiledDragFeedbackCoordinator(
+                currentGeneration: { engine.currentLayoutGeneration },
+                displayID: { TiledDragController.tiledDragDisplayID($0) },
+                screens: { [left, right] },
+                windowIDsOnWorkspace: { workspaces.windowIDs(onWorkspace: $0) },
+                workspaceFor: { workspaces.workspaceFor($0) },
+                isFloating: { cache.floatingWindowIDs.contains($0) },
+                allWindows: { [] },
+                isAwaitingRetry: { _ in false },
+                hasActiveRetry: { _, _ in false },
+                beep: {},
+                showFailure: { _ in nil },
+                cancelFailure: { _ in false })
+            controller = TiledDragController(
+                config: config, displayManager: display, tilingEngine: engine,
+                workspaceManager: workspaces, stateCache: cache,
+                minimaRevalidation: MinimaRevalidation(), scratchpad: scratchpad,
+                focusController: focus, focusBorder: border, focusBrackets: FocusBrackets(),
+                feedback: feedback)
+            controller.isManagerRunning = { true }
+            let target = workspaces.workspaceForScreen(right)
+            controller.isFloatingWorkspace = { $0 == target }
+            controller.sendToWorkspace = { [unowned self] window, workspace in
+                sent.append((window.windowID, workspace))
+                return true
+            }
+            let tiles = [1, 2].map { makeWindow(id: CGWindowID($0), pid: 4100) }
+            for (window, frame) in engine.seedTree(tiles, onWorkspace: source, screen: left) {
+                frames.frames[window.windowID] = frame
+                workspaces.assignWindow(window.windowID, toWorkspace: source)
+                cache.cachedWindows[window.windowID] = window
+            }
+        }
+
+        deinit {
+            store.stopFileWatcher()
+            try? FileManager.default.removeItem(at: configDir)
+        }
+
+        var dragged: CGRect { frames.frames[1]! }
+
+        /// press at `press`, let macOS leave window 1 at `frame`, release at `pointer`
+        func drag(press: CGPoint, to frame: CGRect, releaseAt pointer: CGPoint) {
+            controller.handleMouseDown(at: press)
+            XCTAssertEqual(controller.pressedTileID, 1, "the press took the tile")
+            frames.frames[1] = frame
+            controller.handleMouseUp(TiledDragRelease(pointer: pointer, swapRequested: false, sawDragEvent: true))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        }
+    }
+
+    func testAMoveOntoAFloatingWorkspaceSendsTheWindowThere() {
+        let h = Harness()
+        let start = h.dragged
+        let moved = start.offsetBy(dx: 1100, dy: 0)
+
+        h.drag(press: CGPoint(x: start.midX, y: start.midY), to: moved,
+               releaseAt: CGPoint(x: 1300, y: start.midY))
+
+        XCTAssertEqual(h.sent.map(\.0), [1])
+        XCTAssertEqual(h.sent.map(\.1), [h.target])
+    }
+
+    // selecting text: the pointer crosses the seam, the window does not move
+    func testATextSelectionAcrossTheSeamMovesNothing() {
+        let h = Harness()
+        let start = h.dragged
+
+        h.drag(press: CGPoint(x: start.midX, y: start.midY), to: start,
+               releaseAt: CGPoint(x: 1300, y: start.midY))
+
+        XCTAssertTrue(h.sent.isEmpty)
+        XCTAssertEqual(h.workspaces.workspaceFor(1), h.source)
+        XCTAssertTrue(h.engine.windowIDs(inTreeForWorkspace: h.source, screen: h.left).contains(1))
+        XCTAssertEqual(h.dragged, start)
+    }
+
+    // a resize past the seam is a resize, as it is next to a tiling workspace
+    func testAResizeAcrossTheSeamStaysOnItsWorkspace() {
+        let h = Harness()
+        let start = h.dragged
+        var wider = start
+        wider.size.width += 400
+
+        h.drag(press: CGPoint(x: start.maxX - 2, y: start.midY), to: wider,
+               releaseAt: CGPoint(x: 1300, y: start.midY))
+
+        XCTAssertTrue(h.sent.isEmpty)
+        XCTAssertEqual(h.workspaces.workspaceFor(1), h.source)
+        XCTAssertTrue(h.engine.windowIDs(inTreeForWorkspace: h.source, screen: h.left).contains(1))
+    }
+}
+
+private final class DragFloatScreen: SyntheticScreen {
+    private let bounds: NSRect
+    private let number: UInt32
+
+    init(x: CGFloat, number: UInt32) {
+        bounds = NSRect(x: x, y: 0, width: 1000, height: 800)
+        self.number = number
+        super.init()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var frame: NSRect { bounds }
+    override var visibleFrame: NSRect { bounds }
+    override var localizedName: String { "float-drag-\(number)" }
+    override var deviceDescription: [NSDeviceDescriptionKey: Any] {
+        [NSDeviceDescriptionKey("NSScreenNumber"): NSNumber(value: number)]
+    }
 }

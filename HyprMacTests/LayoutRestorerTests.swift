@@ -850,6 +850,27 @@ final class LayoutRestorerTests: XCTestCase {
         rig.assertEachWindowInOneTree()
     }
 
+    // a saved workspace with no tree whose windows are already on it: the
+    // restore moves nothing and rebuilds nothing, and ending the mode still
+    // tiles them
+    func testARestoreWithNoTreeTilesWhatTheModeLetGo() {
+        let rig = RestorerRig()
+        rig.wiresFloatingMode = true
+        let visible = rig.visible(on: 0)
+        rig.fill(visible, [1, 2])
+        rig.floatWorkspace()
+        XCTAssertTrue(rig.treeIDs(visible).isEmpty)
+
+        let outcome = rig.restore([:], unplaced: [visible: [RestorerRig.ref(1), RestorerRig.ref(2)]])
+
+        XCTAssertFalse(rig.floating.isFloatingWorkspace(visible))
+        XCTAssertTrue(rig.cache.floatingWindowIDs.isEmpty)
+        XCTAssertEqual(rig.treeIDs(visible), [1, 2])
+        XCTAssertTrue(outcome.moved.isEmpty)
+        XCTAssertEqual(outcome.verdict, .complete, "the layout changed")
+        rig.assertEachWindowInOneTree()
+    }
+
     // the mode stays on a workspace the snapshot does not name
     func testARestoreLeavesTheModeOnAnotherWorkspace() {
         let rig = RestorerRig()
