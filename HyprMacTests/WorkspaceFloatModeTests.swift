@@ -110,6 +110,73 @@ final class WorkspaceFloatModeTests: XCTestCase {
             floating: [1, 2, 3, 5, 6], hidden: [6], floatsOnItsOwn: { $0 == 3 })
         XCTAssertEqual(ids, [1, 2], "3 floats on its own, 4 already tiles, 5 isn't listed, 6 is hidden")
     }
+
+    // MARK: - a tiled drag onto another monitor
+
+    // a floating workspace has no slot: the drop floats there, and the
+    // refusals still come first
+    func testATiledDropOnAFloatingWorkspaceFloatsThere() {
+        let floats: (Int) -> Bool = { $0 == 4 }
+        XCTAssertEqual(TiledDragReleasePolicy.resolve(monitorDisabled: false, scratchpadVisible: false,
+                                                      visibleWorkspace: { 4 }, isFloatingWorkspace: floats),
+                       .floatingWorkspace(4))
+        XCTAssertEqual(TiledDragReleasePolicy.resolve(monitorDisabled: false, scratchpadVisible: false,
+                                                      visibleWorkspace: { 5 }, isFloatingWorkspace: floats),
+                       .workspace(5))
+        XCTAssertEqual(TiledDragReleasePolicy.resolve(monitorDisabled: true, scratchpadVisible: false,
+                                                      visibleWorkspace: { 4 }, isFloatingWorkspace: floats),
+                       .refused("monitor disabled"))
+        XCTAssertEqual(TiledDragReleasePolicy.resolve(monitorDisabled: false, scratchpadVisible: true,
+                                                      visibleWorkspace: { 4 }, isFloatingWorkspace: floats),
+                       .refused("scratchpad visible"))
+    }
+
+    // MARK: - an update relaunch
+
+    private let tiles: [Int: [RelaunchHandoff.WindowKey]] = [
+        4: [.init(id: 41, pid: 500), .init(id: 42, pid: 501)],
+        6: [.init(id: 61, pid: 600)],
+    ]
+
+    // the mode's windows come back as tiles still to place on their workspace
+    func testAFloatingWorkspacesWindowsAreWrittenAsTilesToPlace() {
+        let tree = WorkspaceLayout(workspace: 6, root: .leaf(RelaunchHandoff.ref(id: 60, pid: 600)))
+        let layouts = [WorkspaceLayout(workspace: 2, root: nil, unplaced: [RelaunchHandoff.ref(id: 20, pid: 200)]),
+                       tree]
+
+        let placed = RelaunchHandoff.placing(tiles, into: layouts)
+
+        XCTAssertEqual(placed.map(\.workspace), [2, 4, 6])
+        XCTAssertEqual(placed[0], layouts[0])
+        XCTAssertNil(placed[1].root)
+        XCTAssertEqual(placed[1].unplaced, [RelaunchHandoff.ref(id: 41, pid: 500), RelaunchHandoff.ref(id: 42, pid: 501)])
+        XCTAssertEqual(placed[2].root, tree.root, "a tree on the workspace stays")
+        XCTAssertEqual(placed[2].unplaced, [RelaunchHandoff.ref(id: 61, pid: 600)])
+        // no floating workspace: the desk is written as before
+        XCTAssertEqual(RelaunchHandoff.placing([:], into: layouts), layouts)
+        XCTAssertEqual(RelaunchHandoff.placing([4: []], into: layouts), layouts)
+        // a window already written is not written twice
+        let again = RelaunchHandoff.placing([6: [.init(id: 60, pid: 600)]], into: layouts)
+        XCTAssertEqual(again[1].refs, tree.refs)
+    }
+
+    // after the relaunch each one goes back to its workspace, and the file carries them
+    func testTheRestoreSendsThemBackToTheirWorkspace() throws {
+        let handoff = RelaunchHandoff(
+            savedAt: Date(timeIntervalSince1970: 1_800_000_000), displayKey: "Built-in:1512x982",
+            visibleWorkspaces: [4], focused: nil,
+            workspaces: RelaunchHandoff.placing(tiles, into: []), floaters: [], scratchpad: [])
+        let data = try JSONEncoder().encode(handoff)
+        XCTAssertEqual(try JSONDecoder().decode(RelaunchHandoff.self, from: data), handoff)
+
+        let candidates = [
+            LayoutMatcher.Candidate(windowID: 41, bundleID: "pid:500", title: "wid:41", workspace: 1),
+            LayoutMatcher.Candidate(windowID: 42, bundleID: "pid:501", title: "wid:42", workspace: 1),
+            LayoutMatcher.Candidate(windowID: 61, bundleID: "pid:600", title: "wid:61", workspace: 2),
+        ]
+        let plan = LayoutMatcher.plan(handoff.layoutSnapshot, candidates: candidates)
+        XCTAssertEqual(plan.workspaceByWindow, [41: 4, 42: 4, 61: 6])
+    }
 }
 
 // the controller end: the mode floats in place, new windows float, and the
@@ -282,6 +349,44 @@ final class WorkspaceFloatModeControllerTests: XCTestCase {
         XCTAssertEqual(refused, [WorkspaceFloatMode.floatingWorkspaceTileMessage])
         XCTAssertTrue(h.cache.floatingWindowIDs.contains(81))
         XCTAssertTrue(h.treeIDs().isEmpty)
+    }
+
+    // what an update relaunch writes as tiles: the windows the toggle back
+    // would tile, from the last walk. pop-ups and the like stay floaters
+    func testARelaunchTilesWhatTheToggleBackWouldTile() {
+        let (h, box) = makeHarness([101, 102, 103])
+        box.windows[1].popUp = .init(subrole: "AXDialog", isModal: false, layer: 0)
+        h.cache.setFloating(true, window: box.windows[1])
+        h.controller.retile? {}
+        XCTAssertTrue(h.controller.relaunchTiles().isEmpty, "no floating workspace, nothing to write")
+
+        _ = toggle(h, box)
+        for w in box.windows { h.cache.cachedWindows[w.windowID] = w }
+
+        XCTAssertEqual(h.controller.relaunchTiles(), [h.workspace: [101, 103]])
+        XCTAssertTrue(h.controller.isFloatingWorkspace(h.workspace), "writing the desk changes nothing")
+        XCTAssertEqual(h.cache.floatingWindowIDs, [101, 102, 103])
+    }
+
+    // a layout restore ends the mode on the workspaces it lays out, before
+    // it matches, and leaves the laying out to the restore
+    func testARestoreEndsTheModeWithoutARetile() {
+        let (h, box) = makeHarness([111, 112])
+        _ = toggle(h, box)
+        var retiles = 0
+        h.controller.retile = { prepare in retiles += 1; prepare() }
+
+        let tiling = h.controller.endFloatingMode(on: [h.workspace, h.workspace + 1], windows: box.windows,
+                                                  reason: "test")
+
+        XCTAssertEqual(tiling, [111, 112])
+        XCTAssertFalse(h.controller.isFloatingWorkspace(h.workspace))
+        XCTAssertTrue(h.cache.floatingWindowIDs.isEmpty)
+        XCTAssertFalse(box.windows.contains(where: \.isFloating))
+        XCTAssertEqual(retiles, 0)
+        XCTAssertTrue(h.treeIDs().isEmpty, "the restore lays them out")
+        // a workspace that tiles is left alone
+        XCTAssertEqual(h.controller.endFloatingMode(on: [h.workspace], windows: box.windows, reason: "test"), [])
     }
 
     // memory only: a new process (a relaunch) starts with every workspace
