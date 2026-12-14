@@ -102,6 +102,16 @@ open -g 'hyprmac://action/cycleWorkspace?delta=-1'   # swipe right
 
 These links step on the display under the cursor, as the Hypr keys do.
 
+**Over Universal Control.** A swipe on the other Mac's trackpad does not
+switch workspaces on this one, neither with the built-in swipe nor with a
+swipe tool. Universal Control does not pass the other Mac's trackpad
+touches, and it drops keystrokes that a tool there sends (tested with
+BetterTouchTool, every send method). Only physical key presses arrive. To
+switch from the other Mac's keyboard, bind `cycleWorkspace` with delta 1
+and -1 to a chord without the Hypr key, such as Control+Option+Command+Right
+and Left. For the Hypr key itself, see "Caps Lock over Universal Control"
+in the README.
+
 **A mouse wheel or side buttons.** Point a mouse tool's two actions at the
 focus cycle. Scrolling up walks clockwise through the tiles and scrolling
 down walks counterclockwise:
