@@ -4,40 +4,21 @@ import XCTest
 import Carbon
 
 final class WelcomeContentTests: XCTestCase {
-    func testWhatsNewDescribesOnlyThe0301Changes() {
-        // 0.30.1's fix comes first; 0.30.0's entries stay for anyone skipping it
-        let all = WhatsNewFeatures.current
-        XCTAssertEqual(all[0].title, "Focus Returns Across Monitors")
-        XCTAssertTrue(all[0].description.contains("other monitor"))
-        XCTAssertNil(all[0].action)
-        XCTAssertNil(all[0].credit)
-        XCTAssertNotNil(NSImage(systemSymbolName: all[0].icon, accessibilityDescription: nil))
-        let features = Array(all.dropFirst())
-
-        XCTAssertEqual(features.map(\.title), ["Custom Scratchpads", "Trackpad Swipe", "Better Switching",
-                                               "Focus Next and Previous", "Menu Bar Numbers", "Fixes"])
-        XCTAssertEqual(features.compactMap(\.credit), ["gtkatakura", "nasrullo-m and gtkatakura", "nasrullo-m",
-                                                       "Amin-El-Sayed"])
-        XCTAssertEqual(features[0].tint, .magenta)
-        // Set One Up for custom scratchpads; the switching changes are always on
-        XCTAssertEqual(features.compactMap { $0.action?.title }, ["Set One Up"])
-        XCTAssertTrue(features[0].description.contains("taken key"), "the shortcut checker rides on the scratchpads row")
-        // swipe is on by default, so its row has no button
-        XCTAssertEqual(features[1].tint, .cyan)
-        XCTAssertNil(features[1].action)
-        XCTAssertEqual(features[1].credit, "gtkatakura")
-        XCTAssertTrue(features[1].description.contains("three fingers"))
-        XCTAssertTrue(features[1].description.contains("Settings → Mouse"))
-        XCTAssertNil(features[2].action)
-        XCTAssertTrue(features[2].description.contains("window you left"))
-        XCTAssertTrue(features[2].description.contains("Hypr+Shift+arrow"))
-        XCTAssertFalse(features[2].description.contains("beta"), "on for everyone, not only betas")
-        XCTAssertNotNil(NSImage(systemSymbolName: features[2].icon, accessibilityDescription: nil))
-        XCTAssertTrue(features[3].description.contains("Hypr+]"))
-        XCTAssertTrue(features[3].description.contains("Restore Default Keys"))
-        XCTAssertTrue(features[5].description.contains("0.28.0"))
-        XCTAssertTrue(features[5].description.contains("Open and Save panels"))
-        XCTAssertTrue(features[5].description.contains("Dialogs, alerts, palettes and About This Mac"))
+    func testWhatsNewDescribesOnlyThe0310Changes() {
+        let features = WhatsNewFeatures.current
+        XCTAssertEqual(features.map(\.title), ["Focus Across Monitors", "Float a Whole Workspace",
+                                               "Hide the Switch HUD"])
+        XCTAssertTrue(features.allSatisfy { $0.credit == nil })
+        XCTAssertTrue(features.allSatisfy { $0.action == nil }, "all on by default, no buttons")
+        for feature in features {
+            XCTAssertNotNil(NSImage(systemSymbolName: feature.icon, accessibilityDescription: nil), feature.icon)
+        }
+        XCTAssertTrue(features[0].description.contains("Hypr+Shift+["))
+        XCTAssertTrue(features[0].description.contains("tiling off"))
+        XCTAssertEqual(features[1].tint, .magenta)
+        XCTAssertTrue(features[1].description.contains("Hypr+L"))
+        XCTAssertEqual(features[2].tint, .cyan)
+        XCTAssertTrue(features[2].description.contains("Settings → Appearance → Overlays"))
         XCTAssertEqual(WelcomeContent.productURL.absoluteString, "https://hyprmac.app/")
     }
 

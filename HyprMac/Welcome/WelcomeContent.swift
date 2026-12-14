@@ -39,44 +39,19 @@ enum WhatsNewFeatures {
     static let current: [WhatsNewFeature] = [
         WhatsNewFeature(
             icon: "display.2",
-            title: "Focus Returns Across Monitors",
-            description: "Switch to the workspace on your other monitor and back, and focus returns to the window you left instead of the first tile."
+            title: "Focus Across Monitors",
+            description: "Hypr+Shift+[ and Hypr+Shift+] move focus to the monitor on the left or right, to the window you used last there. Hypr+arrow now reaches monitors with tiling off."
         ),
         WhatsNewFeature(
-            icon: "tray.2",
-            title: "Custom Scratchpads",
-            description: "Give an app its own scratchpad and key. The key opens the app and shows or hides its windows. Key recorders now say what holds a taken key.",
-            tint: .magenta,
-            action: setUpScratchpad()
+            icon: "square.on.square",
+            title: "Float a Whole Workspace",
+            description: "Hypr+L floats every window on the workspace where it is, and new windows float too. Press it again to tile them all.",
+            tint: .magenta
         ),
         WhatsNewFeature(
-            icon: "hand.draw",
-            title: "Trackpad Swipe",
-            description: "Swipe three fingers sideways on the trackpad. A quick flick switches workspaces, and a slower swipe opens the overview to pick one. Settings → Mouse turns it off, flips the direction, and flags macOS gestures that clash.",
-            credit: "gtkatakura"
-        ),
-        WhatsNewFeature(
-            icon: "rectangle.2.swap",
-            title: "Better Switching",
-            description: "Coming back to a workspace focuses the window you left there. At a screen's edge, Hypr+Shift+arrow swaps with the nearest window on the next monitor.",
-            credit: "nasrullo-m and gtkatakura"
-        ),
-        WhatsNewFeature(
-            icon: "arrow.clockwise",
-            title: "Focus Next and Previous",
-            description: "Hypr+] and Hypr+[ move focus clockwise or back through the tiles on a workspace. A default key you delete now stays deleted, and Restore Default Keys in Settings → Keys brings it back."
-        ),
-        WhatsNewFeature(
-            icon: "menubar.rectangle",
-            title: "Menu Bar Numbers",
-            description: "The Full style shows plain numbers, and an S in a square marks the scratchpad. Floating windows have no marks. Window rules moved to Hypr+I.",
-            credit: "nasrullo-m"
-        ),
-        WhatsNewFeature(
-            icon: "wrench.and.screwdriver",
-            title: "Fixes",
-            description: "The color swatches open the color picker again, broken since 0.28.0. The Hypr corner brackets leave the old window at once. A launching app no longer freezes HyprMac. Open and Save panels float where the app puts them, so the tiles stay put. Dialogs, alerts, palettes and About This Mac float in front of the tiles too.",
-            credit: "Amin-El-Sayed"
+            icon: "number.square",
+            title: "Hide the Switch HUD",
+            description: "Settings → Appearance → Overlays can turn off the workspace number shown when you switch."
         ),
     ]
 }
