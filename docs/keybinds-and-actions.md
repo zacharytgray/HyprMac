@@ -90,9 +90,11 @@ workspace 1 on every press.
 The window an action applies to (`FocusResolver.currentFocusedWindow`) and
 the bare Hypr repair (`ensureFocus`) are scoped to the cursor's workspace. With
 the cursor on a display with tiling off, what that display shows stands in for
-it (`FocusResolution.resolveOnUntiledDisplay`): the border, the last focused or
-the AX focused window, each only when that display shows it (or a Cmd-Tab
-still holds it), then the one focused there last, else the frontmost. A
+it (`FocusResolution.resolveOnUntiledDisplay`). The border, the last focused or
+the AX focused window counts when that display shows it, or by the rule a
+tiled display uses: a visible floater anywhere, a Cmd-Tab that still holds.
+So a floater Cmd-Tab brought forward on another display with tiling off stays
+the one Hypr+W closes. Then the one focused there last, else the frontmost. A
 display that shows nothing resolves nothing. The tiles of another display
 never count there, which the workspace 1 fallback used to allow.
 `cycleWorkspace` from such a display beeps and shakes the focused window:

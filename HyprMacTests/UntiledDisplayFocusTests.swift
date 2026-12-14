@@ -70,16 +70,17 @@ private final class UntiledRig {
     var focused: [CGWindowID] = []
     var shakes: [CGWindowID] = []
     var cursor = NSPoint.zero
+    var frontPID: pid_t?
     /// the window list, front to back
     var stack: [PlacedWindow] = []
 
-    init() {
-        // tiling on the left display, off on the right one
-        let screens = [WideScreen(x: 0, name: "Left"), WideScreen(x: 2000, name: "Right")]
+    /// side by side, 2000 pt each. tiling on the left display, off on the rest
+    init(names: [String] = ["Left", "Right"]) {
+        let screens = names.enumerated().map { WideScreen(x: CGFloat($0.offset) * 2000, name: $0.element) }
         self.screens = screens
         displayManager = DisplayManager(screenSource: { screens })
         workspaceManager = CountingWorkspaces(displayManager: displayManager)
-        workspaceManager.disabledMonitors = ["Right"]
+        workspaceManager.disabledMonitors = Set(names.dropFirst())
         workspaceManager.initializeMonitors()
         workspaceManager.reinits = 0
         let border = FocusBorder()
@@ -122,7 +123,7 @@ private final class UntiledRig {
 
         router.usualFocus = { [unowned self] window, _ in routed.append(window.windowID) }
         resolver.updateFocusBorder = { [unowned self] in bordered.append($0.windowID) }
-        resolver.frontmostPID = { nil }
+        resolver.frontmostPID = { [unowned self] in frontPID }
         resolver.listedWindows = { [unowned self] in listed }
         displayManager.mouseLocation = { [unowned self] in cursor }
         dispatcher.currentFocusedWindow = { [unowned self] in resolver.currentFocusedWindow() }
@@ -149,7 +150,7 @@ private final class UntiledRig {
         return w
     }
 
-    /// a floater on the right display. it has no workspace there
+    /// a floater on a display with tiling off. it has no workspace there
     func floater(_ id: CGWindowID, at rect: CGRect) -> PlacedWindow {
         let w = PlacedWindow(id: id, rect: rect)
         cache.cachedWindows[id] = w
@@ -268,6 +269,46 @@ final class UntiledDisplayFocusTests: XCTestCase {
 
     // MARK: actions from an untiled display
 
+    /// two displays with tiling off. a floats on the cursor's, b on the
+    /// other, each its own app. a was focused, then Cmd-Tab brought b
+    /// forward and the pointer stayed on a's display
+    private func cmdTabToTheOtherUntiledDisplay() -> (a: PlacedWindow, b: PlacedWindow, tile: PlacedWindow) {
+        rig = UntiledRig(names: ["Left", "Right", "Far"])
+        let tile = rig.tile(1, right: true)
+        let a = rig.floater(20, at: CGRect(x: 2400, y: 200, width: 800, height: 600))
+        let b = rig.floater(30, at: CGRect(x: 4400, y: 200, width: 800, height: 600))
+        rig.focusController.recordFocus(a.windowID, reason: "test")
+        rig.cursor(onScreen: 1)
+        rig.ax.focused = b
+        rig.frontPID = b.ownerPID
+        // the bare Hypr press adopts the app in front
+        rig.resolver.ensureFocus()
+        rig.workspaceManager.reinits = 0
+        return (a, b, tile)
+    }
+
+    func testCmdTabbedFloaterOnAnotherUntiledDisplayIsWhatActionsResolve() {
+        let (a, b, _) = cmdTabToTheOtherUntiledDisplay()
+        XCTAssertEqual(rig.focusController.lastFocusedID, b.windowID)
+        XCTAssertFalse(rig.routed.contains(a.windowID))
+
+        // Hypr+W, Hypr+T, Hypr+F all start here
+        XCTAssertEqual(rig.resolver.currentFocusedWindow()?.windowID, b.windowID)
+        rig.resolver.ensureFocus()
+        XCTAssertEqual(rig.focusController.lastFocusedID, b.windowID, "a second bare press keeps it")
+        XCTAssertEqual(rig.workspaceManager.reinits, 0)
+    }
+
+    func testFocusMoveStartsFromTheCmdTabbedFloater() {
+        let (a, _, tile) = cmdTabToTheOtherUntiledDisplay()
+
+        rig.dispatcher.dispatch(.focusDirection(.left))
+
+        // from b on the far display, left is a's display; from a it was the tile
+        XCTAssertEqual(rig.focused, [a.windowID])
+        XCTAssertFalse(rig.focused.contains(tile.windowID))
+    }
+
     func testFocusLeftLeavesTheUntiledDisplayFromWhatItShows() {
         // focus last on a, then the cursor went over to the right display
         rig.focusController.recordFocus(f.windowID, reason: "test")
@@ -322,10 +363,11 @@ final class UntiledDisplayResolutionTests: XCTestCase {
     })
 
     private func resolve(border: CGWindowID? = nil, last: CGWindowID = 0, shown: Set<CGWindowID>,
-                         held: CGWindowID? = nil, recent: [CGWindowID] = [], front: [CGWindowID]? = nil,
+                         elsewhere: Set<CGWindowID> = [], recent: [CGWindowID] = [], front: [CGWindowID]? = nil,
                          ax: CGWindowID? = nil) -> FocusResolution.Resolved? {
         FocusResolution.resolveOnUntiledDisplay(
-            borderID: border, lastFocusedID: last, shown: shown, heldActivationID: held,
+            borderID: border, lastFocusedID: last, shown: shown,
+            isSelectable: { shown.contains($0) || elsewhere.contains($0) },
             recent: recent, frontToBack: front, cachedWindow: { windows[$0] },
             axFocused: { ax.flatMap { windows[$0] } })
     }
@@ -348,8 +390,9 @@ final class UntiledDisplayResolutionTests: XCTestCase {
         XCTAssertEqual(r?.window.windowID, 2)
     }
 
-    func testHeldActivationCountsFromAnotherDisplay() {
-        let r = resolve(border: 1, shown: [2], held: 1)
+    func testSelectableWindowElsewhereCounts() {
+        // a floater on another display, or a held activation
+        let r = resolve(border: 1, shown: [2], elsewhere: [1])
         XCTAssertEqual(r?.source, .border)
         XCTAssertEqual(r?.window.windowID, 1)
     }

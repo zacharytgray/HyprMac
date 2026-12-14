@@ -114,11 +114,13 @@ final class FocusResolver {
     /// See `FocusResolution.resolveOnUntiledDisplay`.
     private func resolveOnUntiled(_ screen: NSScreen, held: CGWindowID?) -> FocusResolution.Resolved? {
         let stack = listedWindows()
+        let shown = windowsShown(on: screen, listed: stack.map { WindowManager.listedFrames($0) })
         return FocusResolution.resolveOnUntiledDisplay(
             borderID: focusBorder.trackedWindowID,
             lastFocusedID: focusController.lastFocusedID,
-            shown: windowsShown(on: screen, listed: stack.map { WindowManager.listedFrames($0) }),
-            heldActivationID: held,
+            shown: shown,
+            // the tiled rule, with what the display shows as its workspace
+            isSelectable: { isSelectableInCurrentContext($0, workspaceWindows: shown, held: held) },
             recent: focusController.recentIDs,
             frontToBack: stack?.map(\.windowID),
             cachedWindow: { stateCache.cachedWindows[$0] },
