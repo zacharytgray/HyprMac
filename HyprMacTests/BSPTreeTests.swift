@@ -663,6 +663,33 @@ final class BSPTreeTests: XCTestCase {
         XCTAssertEqual(moved.maxY, original.maxY, accuracy: 0.5)
     }
 
+    // a terminal 12 pt short of its slot, inside the 20 pt undershoot
+    // allowance. only its left edge is dragged; its bottom edge sits where it
+    // stood, 12 pt off the split under it, which must not move. mirror of
+    // the review's top-left case: [1 | [2 over 3]] on 1200x800
+    func testAnEdgeTheDragLeftWhereItWasMovesNoSplit() {
+        let rect = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let build = { self.resizeTree(3, axes: [.horizontal, .vertical]) }
+        let slotted = slot(2, in: build(), rect: rect)
+        let before = CGRect(x: slotted.minX, y: slotted.minY,
+                            width: slotted.width, height: slotted.height - 12)
+        let frame = dragged(before, [.minX], by: -80)
+
+        let tree = build()
+        tree.applyResizeDelta(for: window(2, in: tree), newFrame: frame, in: rect,
+                              gap: defaultGap, padding: defaultPadding, before: before)
+        XCTAssertTrue(tree.root.userSetRatio)
+        XCTAssertEqual(slot(2, in: tree, rect: rect).minX, before.minX - 80, accuracy: 0.5)
+        XCTAssertEqual(tree.root.right!.splitRatio, 0.5)
+        XCTAssertFalse(tree.root.right!.userSetRatio)
+
+        // without the frame it had, the short bottom edge reads as a move
+        let blind = build()
+        blind.applyResizeDelta(for: window(2, in: blind), newFrame: frame, in: rect,
+                               gap: defaultGap, padding: defaultPadding)
+        XCTAssertTrue(blind.root.right!.userSetRatio)
+    }
+
     func testEveryEdgeDragMovesOnlyTheSplitOnThatEdge() {
         // every leaf, every edge and corner, both ways, across alternating
         // dwindles, same-axis nestings and seeded random trees. a split the
@@ -695,10 +722,12 @@ final class BSPTreeTests: XCTestCase {
             for leafWindow in build().allWindows {
                 let id = leafWindow.windowID
                 for edges in drags {
-                    for delta in [CGFloat(-24), 24] {
+                    for delta in [CGFloat(-60), -24, 24, 60] {
                         let tree = build()
                         let legacy = build()
                         let original = slot(id, in: tree, rect: rect)
+                        // a slot shorter than the drag would turn inside out
+                        guard original.width > abs(delta), original.height > abs(delta) else { continue }
                         let frame = dragged(original, edges, by: delta)
                         // split lines before the drag, and the leaf's edges on them
                         let owners = splits(of: tree).map { node -> Bool in
@@ -720,7 +749,7 @@ final class BSPTreeTests: XCTestCase {
                         }
                         let before = splits(of: tree).map { ($0.splitRatio, $0.userSetRatio) }
                         tree.applyResizeDelta(for: window(id, in: tree), newFrame: frame, in: rect,
-                                              gap: defaultGap, padding: defaultPadding)
+                                              gap: defaultGap, padding: defaultPadding, before: original)
                         legacyApplyResizeDelta(legacy, window: window(id, in: legacy),
                                                newFrame: frame, in: rect)
                         let after = splits(of: tree).map { ($0.splitRatio, $0.userSetRatio) }

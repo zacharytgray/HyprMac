@@ -376,7 +376,7 @@ final class CrossMonitorArrivalEngineTests: XCTestCase {
         XCTAssertEqual(rig.trace.frames[74], moverOriginal)
     }
 
-    // MARK: - a readback that had taken neither axis
+    // MARK: - a provisional floor
 
     /// the mover's tile on the DELL beside the incumbent
     private var moverTarget: CGRect {
@@ -387,31 +387,64 @@ final class CrossMonitorArrivalEngineTests: XCTestCase {
             .first { $0.0.windowID == 74 }!.1
     }
 
-    // the Orca trace at 12:07:13: written position-first, read back wider
-    // than its target and short on height. that taught a floor it never had
-    func testAPositionFirstReadbackShortOnTheOtherAxisTeachesNoFloor() {
-        let width = moverTarget.width + 32
-        rig.trace.hopWidthFloor[74] = width
-        var result: TilingEngine.AdmissionResult?
-        let lines = loggedLines { result = arrive() }
-
-        // the pass itself goes as before: the adjusted pass gives the
-        // conflict its width and is accepted
-        XCTAssertEqual(result?.published, true)
-        XCTAssertEqual(rig.trace.frames[74]?.width, width)
-        XCTAssertNil(mover.observedMinSize)
-        XCTAssertNotEqual(mover.minSizeProvenance, .observed)
-        XCTAssertTrue(lines.contains { $0.contains("min-size not learned: wid=74") }, "\(lines)")
+    /// the mover's left edge dragged in until it is `width` wide
+    private func dragMover(toWidth width: CGFloat) throws -> TiledDragDropOutcome {
+        guard case let .captured(snapshot) = rig.engine.captureTiledDrag(
+            draggedID: 74, workspace: 1, screen: rig.dell, floatingIDs: []) else {
+            throw XCTSkip("capture failed")
+        }
+        let frame = try XCTUnwrap(rig.trace.frames[74])
+        rig.trace.frames[74] = CGRect(x: frame.maxX - width, y: frame.minY, width: width, height: frame.height)
+        return rig.engine.dropTiledDrag(snapshot, mode: nil, currentLocation: { (1, self.rig.dell, []) })
     }
 
-    func testAPositionFirstReadbackThatTookTheOtherAxisStillTeachesTheFloor() {
+    // the Orca trace at 12:07:13: written position-first, read back wider
+    // than its target and short on height. the floor counts as before, and
+    // the retry that takes a smaller size drops it instead of lowering to it
+    func testAnUnsettledFloorCountsUntilTheWindowTakesLessThenDrops() throws {
+        let width = moverTarget.width + 32
+        rig.trace.hopWidthFloor[74] = width
+        var first: TilingEngine.AdmissionResult?
+        let lines = loggedLines { first = arrive() }
+
+        // the pass goes as before: the adjusted pass gives the conflict its
+        // width and is accepted, and the floor is recorded
+        XCTAssertEqual(first?.published, true)
+        XCTAssertEqual(rig.trace.frames[74]?.width, width)
+        XCTAssertEqual(rig.engine.knownMinimumSizes[74], .init(size: CGSize(width: width, height: 0),
+                                                               provenance: .observed))
+        XCTAssertTrue(lines.contains { $0.contains("min-size provisional: wid=74") }, "\(lines)")
+        guard case .rejectedRestored(reason: .preflight(.noRoom), _) = try dragMover(toWidth: 803) else {
+            return XCTFail("a provisional floor refuses a drag like any floor")
+        }
+
+        // the retry 250 ms later, past the floor, writes the plain tile
+        rig.engine.existingTree(forWorkspace: 1, screen: rig.dell)?.root.splitRatio = 0.5
+        let retry = rig.engine.retryAdmission([incumbent, mover], onWorkspace: 1, screen: rig.dell,
+                                              bypassingMinimaBefore: [74: first!.generation + 1])
+        XCTAssertTrue(retry.published)
+        XCTAssertEqual(rig.trace.frames[74]?.width, moverTarget.width)
+        XCTAssertNil(rig.engine.knownMinimumSizes[74], "dropped, not lowered to \(moverTarget.width)")
+
+        guard case .committed = try dragMover(toWidth: 803) else {
+            return XCTFail("nothing holds the mover wide any more")
+        }
+        XCTAssertEqual(rig.trace.frames[74]?.width, 803)
+    }
+
+    func testAPositionFirstReadbackThatTookTheOtherAxisTeachesASettledFloor() {
         rig.trace.hopShortfall = [:]
         let width = moverTarget.width + 32
         rig.trace.hopWidthFloor[74] = width
-        _ = arrive()
+        let first = arrive()
 
         XCTAssertEqual(mover.observedMinSize?.width, width)
         XCTAssertEqual(mover.minSizeProvenance, .observed)
+        rig.engine.existingTree(forWorkspace: 1, screen: rig.dell)?.root.splitRatio = 0.5
+        _ = rig.engine.retryAdmission([incumbent, mover], onWorkspace: 1, screen: rig.dell,
+                                      bypassingMinimaBefore: [74: first.generation + 1])
+        XCTAssertEqual(rig.engine.knownMinimumSizes[74]?.size.width, moverTarget.width,
+                       "a settled floor lowers to the size taken, as before")
     }
 
     func testWithTheReachTheMoverStillGoesBackToTheScreenItCameFrom() {

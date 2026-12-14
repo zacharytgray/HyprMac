@@ -89,6 +89,13 @@ class MinSizeMemory {
     /// than the window's own refusal. They count in fit checks like the
     /// rest of the entry, but they never feed the app's hint back.
     private var carriedHintAxes: [CGWindowID: Set<FixedSize.Axis>] = [:]
+    /// Axes of an `observed` entry raised only by a position-first readback
+    /// that was short on its other axis, each with the window's own bound
+    /// there from before that raise. Such a floor counts like any other.
+    /// It may be where the window stood, not a floor, so an accepted size
+    /// below it drops it back to that earlier bound instead of lowering it
+    /// to the size taken. A settled refusal on the axis confirms it.
+    private var provisionalAxes: [CGWindowID: [FixedSize.Axis: CGFloat]] = [:]
     /// The floor a window declares to WindowServer, nil when it declares
     /// none or the read failed. Only caps a borrowed hint: a declared floor
     /// is not proof, so it never raises anything. Production reads
@@ -163,6 +170,7 @@ class MinSizeMemory {
     func forget(windowID: CGWindowID) {
         known.removeValue(forKey: windowID)
         carriedHintAxes.removeValue(forKey: windowID)
+        provisionalAxes.removeValue(forKey: windowID)
         fixedWindows.removeValue(forKey: windowID)
         fixedSuspects.removeValue(forKey: windowID)
     }
@@ -232,6 +240,9 @@ class MinSizeMemory {
     /// standard window, so its 829 pt would otherwise become every Zed
     /// window's floor.
     ///
+    /// A `provisional` readback records the same floor, marked as one an
+    /// accepted size can drop (see `provisionalAxes`).
+    ///
     /// - Returns: `true` when an entry was written, so the caller can stamp
     ///   when the evidence arrived.
     @discardableResult
@@ -241,7 +252,8 @@ class MinSizeMemory {
                         widthConflict: Bool,
                         heightConflict: Bool,
                         phase: FrameSizingPhase,
-                        sharedWithApp: Bool = true) -> Bool {
+                        sharedWithApp: Bool = true,
+                        provisional: Bool = false) -> Bool {
         let id = window.windowID
         let existing = known[id]
         let carried = carriedHintAxes[id] ?? []
@@ -282,6 +294,8 @@ class MinSizeMemory {
         known[id] = entry
         carriedHintAxes[id] = keep.isEmpty ? nil : keep
         mirror(entry, onto: window)
+        markProvisional(window, refused: (widthConflict, heightConflict), own: own,
+                        updated: updated, provisional: provisional)
         // an open or save panel's floor is the panel's, not the app's, and
         // so is a fixed-size window's
         let filePanel = sharedWithApp && window.isFilePanel
@@ -318,8 +332,9 @@ class MinSizeMemory {
         let knownSize = existing.size
         guard actual.width < knownSize.width - TilingConfig.lowerMinSizeAcceptedDeltaPx
             || actual.height < knownSize.height - TilingConfig.lowerMinSizeAcceptedDeltaPx else { return }
-        let updated = CGSize(width: min(knownSize.width, actual.width),
+        let lowered = CGSize(width: min(knownSize.width, actual.width),
                              height: min(knownSize.height, actual.height))
+        let updated = droppingProvisional(window, from: knownSize, lowered: lowered, accepted: actual)
         let axis = FrameReadbackPoller.axis(width: updated.width < knownSize.width,
                                             height: updated.height < knownSize.height)
         if isUsable(updated) {
@@ -333,6 +348,7 @@ class MinSizeMemory {
         } else {
             known.removeValue(forKey: window.windowID)
             carriedHintAxes.removeValue(forKey: window.windowID)
+            provisionalAxes.removeValue(forKey: window.windowID)
             window.observedMinSize = nil
             window.minSizeProvenance = .seeded
             hyprLog(.debug, .lifecycle, "min-size lower: wid=\(window.windowID) "
@@ -442,6 +458,60 @@ class MinSizeMemory {
         hyprLog(.notice, .lifecycle, "min-size app hint capped: wid=\(window.windowID) "
                 + "old=\(Self.text(entry.size)) new=\(Self.text(size)) source=declared")
         return lowered
+    }
+
+    /// Keep `provisionalAxes` in step with a record. A provisional readback
+    /// that raised a refused axis marks it, keeping the bound from before the
+    /// first such raise. A settled refusal on an axis confirms whatever the
+    /// axis holds. An axis left at zero has nothing to mark.
+    private func markProvisional(_ window: HyprWindow, refused: (width: Bool, height: Bool),
+                                 own: CGSize, updated: CGSize, provisional: Bool) {
+        let id = window.windowID
+        var marks = provisionalAxes[id] ?? [:]
+        for axis in [FixedSize.Axis.width, .height] {
+            let isRefused = axis == .width ? refused.width : refused.height
+            let before = axis == .width ? own.width : own.height
+            let after = axis == .width ? updated.width : updated.height
+            if after <= 0 {
+                marks[axis] = nil
+            } else if isRefused, !provisional, marks[axis] != nil {
+                marks[axis] = nil
+                hyprLog(.notice, .lifecycle, "min-size provisional confirmed: wid=\(id) "
+                        + "axis=\(axis.rawValue) floor=\(String(format: "%g", Double(after)))")
+            } else if isRefused, provisional, after > before, marks[axis] == nil {
+                marks[axis] = before
+            }
+        }
+        provisionalAxes[id] = marks.isEmpty ? nil : marks
+        if provisional, let marked = provisionalAxes[id] {
+            hyprLog(.notice, .lifecycle, "min-size provisional: wid=\(id) floor=\(Self.text(updated)) "
+                    + "axes=\(marked.keys.map(\.rawValue).sorted().joined(separator: "+")) "
+                    + "— position-first and short on the other axis; an accepted size below drops it")
+        }
+    }
+
+    /// `lowered` with each provisional axis the window just took a size
+    /// below put back to the bound it had before the provisional raise, and
+    /// that bound lowered the ordinary way if the size taken is under it.
+    private func droppingProvisional(_ window: HyprWindow, from knownSize: CGSize,
+                                     lowered: CGSize, accepted: CGSize) -> CGSize {
+        let id = window.windowID
+        guard var marks = provisionalAxes[id] else { return lowered }
+        let delta = TilingConfig.lowerMinSizeAcceptedDeltaPx
+        var updated = lowered
+        for (axis, before) in marks {
+            let floor = axis == .width ? knownSize.width : knownSize.height
+            let took = axis == .width ? accepted.width : accepted.height
+            guard took < floor - delta else { continue }
+            let value = took < before - delta ? min(before, took) : before
+            if axis == .width { updated.width = value } else { updated.height = value }
+            marks[axis] = nil
+            hyprLog(.notice, .lifecycle, "min-size provisional dropped: wid=\(id) axis=\(axis.rawValue) "
+                    + "floor=\(String(format: "%g", Double(floor))) took=\(String(format: "%g", Double(took))) "
+                    + "new=\(String(format: "%g", Double(value)))")
+        }
+        provisionalAxes[id] = marks.isEmpty ? nil : marks
+        return updated
     }
 
     private func mirror(_ entry: Entry, onto window: HyprWindow) {

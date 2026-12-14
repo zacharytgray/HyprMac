@@ -151,8 +151,8 @@ final class FrameReadbackPollerTests: XCTestCase {
     }
 
     // Orca at 12:07:13: parked, written position-first onto the portrait,
-    // read back 1096x1429 against 1064x1874. it had taken neither axis, so
-    // the oversize is no floor. the conflict still stands for this pass
+    // read back 1096x1429 against 1064x1874. short on height, it may not
+    // have settled, so the width it teaches is provisional
     private func orcaPass(readback: CGSize, positionFirst: Bool) -> FrameReadbackPoller.Result {
         let window = makeWindow(id: 108863)
         let target = CGRect(x: -1072, y: -88, width: 1064, height: 1874)
@@ -203,6 +203,25 @@ final class FrameReadbackPollerTests: XCTestCase {
         XCTAssertTrue(observation.widthConflict)
         XCTAssertFalse(observation.positionFirst)
         XCTAssertFalse(observation.unsettled, "only a window moved before it was sized is held back")
+    }
+
+    func testAPositionFirstReadbackOverOnHeightAndShortOnWidthIsUnsettled() throws {
+        let result = orcaPass(readback: CGSize(width: 900, height: 1906), positionFirst: true)
+
+        let observation = try XCTUnwrap(result.observations.first)
+        XCTAssertFalse(observation.widthConflict)
+        XCTAssertTrue(observation.heightConflict)
+        XCTAssertTrue(observation.unsettled)
+    }
+
+    // short means more than the 20 pt undershoot tolerance, the same strict
+    // comparison the readback uses for on-target
+    func testTheOtherAxisMustBeShortByMoreThanTheTolerance() throws {
+        for (short, unsettled) in [(CGFloat(10), false), (20, false), (21, true)] {
+            let result = orcaPass(readback: CGSize(width: 1096, height: 1874 - short), positionFirst: true)
+            let observation = try XCTUnwrap(result.observations.first, "\(short)")
+            XCTAssertEqual(observation.unsettled, unsettled, "\(short) pt short")
+        }
     }
 
     func testAPositionFirstReadbackOverOnBothAxesIsSettled() {

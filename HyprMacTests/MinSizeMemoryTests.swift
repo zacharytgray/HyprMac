@@ -684,4 +684,100 @@ final class MinSizeMemoryTests: XCTestCase {
         memory.prime([next])
         XCTAssertEqual(memory.minimumSize(for: next), CGSize(width: 740, height: 0))
     }
+
+    // MARK: - provisional floors
+
+    private let orcaTarget = CGSize(width: 1064, height: 1874)
+
+    private func orcaProvisional(_ memory: MinSizeMemory, _ window: HyprWindow) {
+        memory.recordObserved(window, target: orcaTarget, actual: CGSize(width: 1096, height: 1429),
+                              widthConflict: true, heightConflict: false, phase: .candidate,
+                              sharedWithApp: false, provisional: true)
+    }
+
+    // Orca at 12:07:13: the unsettled readback teaches the same 1096 floor
+    // as before, and the retry's 1064 drops it rather than lowering it
+    func testAProvisionalFloorCountsAndAnAcceptBelowItDropsIt() {
+        let memory = MinSizeMemory()
+        let orca = makeWindow(id: 108863)
+        orcaProvisional(memory, orca)
+        XCTAssertEqual(memory.minimumSize(for: orca), CGSize(width: 1096, height: 0))
+        XCTAssertEqual(memory.entry(for: 108863)?.provenance, .observed)
+
+        memory.lowerIfAccepted(orca, actual: orcaTarget)
+
+        XCTAssertNil(memory.entry(for: 108863))
+        XCTAssertEqual(memory.minimumSize(for: orca), .zero)
+        XCTAssertNil(orca.observedMinSize)
+    }
+
+    func testAProvisionalFloorAcceptedAtItsOwnSizeStays() {
+        let memory = MinSizeMemory()
+        let orca = makeWindow(id: 108864)
+        orcaProvisional(memory, orca)
+
+        memory.lowerIfAccepted(orca, actual: CGSize(width: 1096, height: 1874))
+        memory.lowerIfAccepted(orca, actual: CGSize(width: 1090, height: 1874))
+
+        XCTAssertEqual(memory.minimumSize(for: orca), CGSize(width: 1096, height: 0))
+    }
+
+    func testASettledFloorAcceptedAtItsOwnSizeStaysAndOnlyLowers() {
+        let memory = MinSizeMemory()
+        let window = makeWindow(id: 108865)
+        memory.recordObserved(window, target: orcaTarget, actual: CGSize(width: 1096, height: 1874),
+                              widthConflict: true, heightConflict: false, phase: .candidate)
+
+        memory.lowerIfAccepted(window, actual: CGSize(width: 1096, height: 1874))
+        XCTAssertEqual(memory.minimumSize(for: window), CGSize(width: 1096, height: 0))
+
+        memory.lowerIfAccepted(window, actual: orcaTarget)
+        XCTAssertEqual(memory.minimumSize(for: window), CGSize(width: 1064, height: 0),
+                       "a settled floor lowers to the size taken, as before")
+    }
+
+    func testASettledRefusalConfirmsAProvisionalFloor() {
+        let memory = MinSizeMemory()
+        let window = makeWindow(id: 108866)
+        orcaProvisional(memory, window)
+        memory.recordObserved(window, target: CGSize(width: 900, height: 1874),
+                              actual: CGSize(width: 1080, height: 1874),
+                              widthConflict: true, heightConflict: false, phase: .adjusted)
+        XCTAssertEqual(memory.minimumSize(for: window), CGSize(width: 1096, height: 0))
+
+        memory.lowerIfAccepted(window, actual: orcaTarget)
+
+        XCTAssertEqual(memory.minimumSize(for: window), CGSize(width: 1064, height: 0),
+                       "confirmed, it lowers like any floor instead of dropping")
+    }
+
+    func testAProvisionalHeightFloorDropsTheSameWay() {
+        let memory = MinSizeMemory()
+        let window = makeWindow(id: 108867)
+        memory.recordObserved(window, target: CGSize(width: 1064, height: 900),
+                              actual: CGSize(width: 700, height: 960),
+                              widthConflict: false, heightConflict: true, phase: .candidate,
+                              sharedWithApp: false, provisional: true)
+        XCTAssertEqual(memory.minimumSize(for: window), CGSize(width: 0, height: 960))
+
+        memory.lowerIfAccepted(window, actual: CGSize(width: 1064, height: 900))
+
+        XCTAssertNil(memory.entry(for: 108867))
+    }
+
+    // a provisional raise over the window's own settled floor drops back to
+    // that floor, not to nothing
+    func testADroppedProvisionalRaiseReturnsToTheSettledFloorUnderIt() {
+        let memory = MinSizeMemory()
+        let window = makeWindow(id: 108868)
+        memory.recordObserved(window, target: CGSize(width: 900, height: 1874),
+                              actual: CGSize(width: 1000, height: 1874),
+                              widthConflict: true, heightConflict: false, phase: .candidate)
+        orcaProvisional(memory, window)
+        XCTAssertEqual(memory.minimumSize(for: window), CGSize(width: 1096, height: 0))
+
+        memory.lowerIfAccepted(window, actual: orcaTarget)
+
+        XCTAssertEqual(memory.minimumSize(for: window), CGSize(width: 1000, height: 0))
+    }
 }

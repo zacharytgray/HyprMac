@@ -3471,22 +3471,14 @@ class TilingEngine {
     private func reconcile(_ result: FrameReadbackPoller.Result,
                            generation: UInt64) -> FrameReadbackPoller.Result {
         for obs in result.observations {
-            // a window still on its way took neither axis. the pass answers
-            // the conflict; a refusal it really has shows again in place
-            if obs.unsettled {
-                hyprLog(.notice, .tiling, "min-size not learned: wid=\(obs.window.windowID)"
-                        + " phase=\(result.progress.phase.rawValue)"
-                        + " target=\(Self.sizeText(obs.target)) read=\(Self.sizeText(obs.actual))"
-                        + " — position-first and short on the other axis too, not settled")
-                continue
-            }
             // stamp only what was actually written, so a retry's bypass
             // cannot skip an older bound that this pass left alone
             if minSizes.recordObserved(obs.window, target: obs.target, actual: obs.actual,
                                        widthConflict: obs.widthConflict,
                                        heightConflict: obs.heightConflict,
                                        phase: result.progress.phase,
-                                       sharedWithApp: !obs.positionFirst) {
+                                       sharedWithApp: !obs.positionFirst,
+                                       provisional: obs.unsettled) {
                 observedMinimumGeneration[obs.window.windowID] = generation
                 logDeclaredVersusEnforced(obs)
                 logFloorFromUnchangedSize(obs, phase: result.progress.phase)
