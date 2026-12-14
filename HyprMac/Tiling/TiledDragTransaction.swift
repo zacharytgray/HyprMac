@@ -615,7 +615,8 @@ struct TiledDragTransaction {
             clone.applyResizeDelta(for: dragged, newFrame: frame,
                                    in: snapshot.context.usableFrame,
                                    gap: snapshot.context.gap,
-                                   padding: snapshot.context.padding)
+                                   padding: snapshot.context.padding,
+                                   before: snapshot.originalFrames[snapshot.draggedID])
             candidate = clone
         case .crossMonitor:
             // another screen's tree is the engine's to resolve

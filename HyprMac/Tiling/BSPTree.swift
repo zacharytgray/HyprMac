@@ -610,12 +610,17 @@ class BSPTree {
     /// splitRatio from the new frame's edge position when that ancestor's
     /// split line is the leaf's edge. Each leaf edge borders at most one
     /// split, the lowest ancestor on that side of that axis, so a higher
-    /// split on the same axis stays put. Touched ancestors are
+    /// split on the same axis stays put. Given the frame the window had
+    /// before the drag, an edge within `TiledDragSnapshot.heldEdgeTolerance`
+    /// of where it was did not move, so its split stays put too: a terminal
+    /// 12 pt short of its slot would otherwise move the split under its
+    /// bottom edge when only the right edge was dragged. Touched ancestors are
     /// flagged `userSetRatio = true` so subsequent retiles preserve them.
     /// Sub-pixel changes below `TilingConfig.manualResizeRatioTolerance` are
     /// skipped to avoid AX writes from drag jitter.
     func applyResizeDelta(for window: HyprWindow, newFrame: CGRect,
-                          in rect: CGRect, gap: CGFloat, padding: CGFloat) {
+                          in rect: CGRect, gap: CGFloat, padding: CGFloat,
+                          before: CGRect? = nil) {
         let padded = rect.insetBy(dx: padding, dy: padding)
         guard let leaf = root.find(window) else { return }
 
@@ -623,6 +628,11 @@ class BSPTree {
         // a split moves only when its line is the edge the leaf has there;
         // a higher split on the same side sits past a sibling instead
         var onMinX = true, onMaxX = true, onMinY = true, onMaxY = true
+        // an edge the drag left where it was
+        func held(_ new: CGFloat, _ old: KeyPath<CGRect, CGFloat>) -> Bool {
+            guard let before else { return false }
+            return abs(new - before[keyPath: old]) <= TiledDragSnapshot.heldEdgeTolerance
+        }
 
         var node = leaf
         while let parent = node.parent {
@@ -638,7 +648,9 @@ class BSPTree {
             case .horizontal:
                 let ownsEdge = isLeft ? onMaxX : onMinX
                 if isLeft { onMaxX = false } else { onMinX = false }
-                guard ownsEdge else { node = parent; continue }
+                guard ownsEdge, !(isLeft ? held(newFrame.maxX, \.maxX) : held(newFrame.minX, \.minX)) else {
+                    node = parent; continue
+                }
                 // the shared edge is at: origin.x + width * ratio
                 // if this node is the left child, its right edge = the split line
                 // if right child, its left edge = the split line
@@ -659,7 +671,9 @@ class BSPTree {
             case .vertical:
                 let ownsEdge = isLeft ? onMaxY : onMinY
                 if isLeft { onMaxY = false } else { onMinY = false }
-                guard ownsEdge else { node = parent; continue }
+                guard ownsEdge, !(isLeft ? held(newFrame.maxY, \.maxY) : held(newFrame.minY, \.minY)) else {
+                    node = parent; continue
+                }
                 let splitY: CGFloat
                 if isLeft {
                     splitY = newFrame.maxY + gap / 2

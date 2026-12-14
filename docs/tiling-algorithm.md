@@ -1890,7 +1890,10 @@ split on the same axis sits past a sibling, so it keeps its ratio. On an
 ultrawide `[A | [B | C]]` with both splits horizontal, dragging C's left
 edge moves only the inner split; the old walk also moved the root to C's
 edge and squeezed B to 417 pt. A corner drag moves at most one split per
-axis. Where no two ancestors share an axis, as in a three-window dwindle,
+axis. An edge the drag left within 3 points of where it was
+(`TiledDragSnapshot.heldEdgeTolerance`) moves nothing, even if the window
+was not exactly on its slot: a terminal 12 pt short of its slot, dragged by
+its right edge, used to move the split under its bottom edge too. Where no two ancestors share an axis, as in a three-window dwindle,
 the ratios are the same as before.
 
 The candidate's layout gets the known-minimum ratio adjustment. If a known
