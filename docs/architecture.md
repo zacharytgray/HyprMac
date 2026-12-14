@@ -1424,6 +1424,17 @@ moves that baseline, so nothing open moves. Windows that leave a tree for a floa
 come back to their pre-tile frame when it is on their screen. The full rules
 are in `docs/keybinds-and-actions.md`, "Float and tile rules".
 
+Floating workspaces (Hypr+L). `FloatingWindowController.floatingWorkspaces`
+holds the workspaces where every window floats, in memory only. Nothing else
+asks a window "tile or float" for it: `tileAllVisibleSpaces` calls
+`floatStrays` before each visible workspace's pass, and that floats in place
+whatever reached the workspace tiled, so the tree never sees it. The toggle
+itself is one such pass. Two places ask the flag up front because they plan
+before any pass: `WorkspaceOrchestrator.moveToWorkspace` treats the window as
+a floater, and the cursor placement of a new window skips a floating
+workspace. The behavior is in `docs/keybinds-and-actions.md`, "Workspace
+floating mode".
+
 ## Coordinate systems
 
 CG (CoreGraphics) uses a top-left origin; NS (AppKit) uses

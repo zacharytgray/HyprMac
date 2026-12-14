@@ -37,6 +37,7 @@ enum Action: Equatable {
     case restoreLayout
     case retileAll
     case showWindowRules
+    case toggleWorkspaceFloating
 }
 ```
 
@@ -57,8 +58,8 @@ pick is `WorkspaceOrchestrator.nearestScreenIndex`, a pure function over
 the monitor sharing the most extent with the source on the cross axis.
 Nothing that way beeps and flashes. Defaults are Hypr+Ctrl+arrow. It
 ignores key autorepeat, as do `swapDirection`, `moveToWorkspace`,
-`moveToWorkspaceAndFollow`, `toggleFloating` and `toggleSplit`: holding the
-chord does it once. `focusDirection`, `cycleWindowFocus` and
+`moveToWorkspaceAndFollow`, `toggleFloating`, `toggleSplit` and
+`toggleWorkspaceFloating`: holding the chord does it once. `focusDirection`, `cycleWindowFocus` and
 `resizeDirection` still repeat. The case was repurposed from the old workspace-to-monitor move, which static
 anchoring made a permanent no-op; its wire key is unchanged (see below).
 
@@ -210,6 +211,49 @@ dropped, with a beep, while a display transition is settling.
 {"retileAll":{}}
 {"action":{"retileAll":{}},"keyCode":15,"modifiers":1}
 ```
+
+## Workspace floating mode
+
+`toggleWorkspaceFloating` defaults to Hypr+L and encodes as
+`{"toggleWorkspaceFloating":{}}`. It acts on the workspace showing on the
+display under the cursor, like Hypr+Tab.
+
+```json
+{"toggleWorkspaceFloating":{}}
+{"action":{"toggleWorkspaceFloating":{}},"keyCode":37,"modifiers":1}
+```
+
+- **Floating.** Every window on the workspace floats where it stands: no
+  frame is written, nothing is centered. A maximized tile goes back to its
+  slot first. From then on, any window that reaches the workspace tiled
+  floats too: a new window, one back from minimize or Cmd-H, one moved or
+  dragged in. Hypr+Shift+N onto it carries the window over as a floater at
+  its size. Hypr+T on a window there is refused with the red shake ("Every
+  window floats on this workspace"). The workspace stays floating when you
+  switch away and back, and across display changes, sleep and pause.
+- **Tiled.** Pressing it again retiles that workspace fresh, picking the
+  windows the way Retile All does: every listed floater on it tiles, except
+  pop-ups, Open and Save panels, windows whose size can't be set, and
+  windows a float rule or Never tile covers. A window floated by hand with
+  Hypr+T tiles, as it does on Retile All (its hand choice is kept, as
+  there). A window that doesn't fit floats in place through the admission
+  recovery, as on any pass. A window that was hidden at the time keeps its
+  float and comes back floating, as with Retile All.
+- **Memory only.** The mode is never saved and has no Settings row. A
+  relaunch tiles every workspace; an update relaunch leaves those floaters
+  out of its handoff, so they tile. Retile All (Hypr+R, or the menu bar)
+  turns the mode off on every workspace before its pass.
+- **Refused.** On a display with tiling off (Settings → Monitors), or while
+  a scratchpad is up, it does nothing but beep and shake. While tiling is
+  paused it does nothing, like every key but pause and the two overlays. It
+  is dropped with a beep while a display transition is settling.
+
+Each press shows the switch HUD: the workspace's name, or "WORKSPACE 3",
+over "Floating" or "Tiled". The pass that floats the stragglers is
+`FloatingWindowController.floatStrays`, run by `tileAllVisibleSpaces`
+before each visible workspace's pass; the picks are pure functions in
+`WorkspaceFloatMode`. `mergeNewDefaults` injects Hypr+L only onto a free
+chord, and no `ConfigMigration` step is involved.
 
 ## Window rules
 
@@ -565,8 +609,8 @@ This pattern generalizes — any future case rename should add an
 alias entry rather than break the wire format.
 
 A case added later is frozen at the key it first shipped with, such as
-`moveToNextEmptyWorkspace`, `moveToWorkspaceAndFollow`, `retileAll` or
-`cycleWindowFocus`.
+`moveToNextEmptyWorkspace`, `moveToWorkspaceAndFollow`, `retileAll`,
+`cycleWindowFocus` or `toggleWorkspaceFloating`.
 
 The `hyprmac://action/<name>` link names (`ExternalCommand.actionNames`,
 `docs/external-control.md`) are a second frozen list. They use the Swift
