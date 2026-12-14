@@ -503,4 +503,265 @@ final class BSPTreeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(actual.height + TilingConfig.minSizeConflictSlackPx,
                                     needed.height, "height unsatisfied: " + context)
     }
+
+    // MARK: - manual resize (applyResizeDelta)
+
+    private let ultrawide = CGRect(x: 0, y: 0, width: 3440, height: 1440)
+
+    /// windows 1..n inserted dwindle-style, each split's axis and ratio set
+    /// in preorder where given
+    private func resizeTree(_ count: Int, axes: [SplitDirection?] = [],
+                            ratios: [CGFloat] = []) -> BSPTree {
+        let tree = BSPTree()
+        for id in 1...count { tree.insert(makeWindow(id: CGWindowID(id))) }
+        for (index, node) in splits(of: tree).enumerated() {
+            if index < axes.count, let axis = axes[index] { node.splitOverride = axis }
+            if index < ratios.count { node.splitRatio = ratios[index] }
+        }
+        return tree
+    }
+
+    private func splits(of tree: BSPTree) -> [BSPNode] {
+        var out: [BSPNode] = []
+        func walk(_ node: BSPNode) {
+            guard !node.isLeaf else { return }
+            out.append(node)
+            if let left = node.left { walk(left) }
+            if let right = node.right { walk(right) }
+        }
+        walk(tree.root)
+        return out
+    }
+
+    private func slot(_ id: CGWindowID, in tree: BSPTree, rect: CGRect) -> CGRect {
+        tree.layout(in: rect, gap: defaultGap, padding: defaultPadding)
+            .first { $0.0.windowID == id }!.1
+    }
+
+    private func window(_ id: CGWindowID, in tree: BSPTree) -> HyprWindow {
+        tree.allWindows.first { $0.windowID == id }!
+    }
+
+    private enum DraggedEdge: CaseIterable { case minX, maxX, minY, maxY }
+
+    /// `frame` with each of `edges` moved by `delta`, the opposite edges held
+    private func dragged(_ frame: CGRect, _ edges: [DraggedEdge], by delta: CGFloat) -> CGRect {
+        var minX = frame.minX, maxX = frame.maxX, minY = frame.minY, maxY = frame.maxY
+        for edge in edges {
+            switch edge {
+            case .minX: minX += delta
+            case .maxX: maxX += delta
+            case .minY: minY += delta
+            case .maxY: maxY += delta
+            }
+        }
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
+    /// the walk applyResizeDelta did before each edge got one split: every
+    /// ancestor took its ratio from the leaf's edge
+    private func legacyApplyResizeDelta(_ tree: BSPTree, window: HyprWindow, newFrame: CGRect,
+                                        in rect: CGRect) {
+        let gap = defaultGap
+        guard var node = tree.root.find(window) else { return }
+        while let parent = node.parent {
+            defer { node = parent }
+            guard let parentRect = tree.rectForNode(parent, in: rect, gap: gap,
+                                                    padding: defaultPadding) else { continue }
+            let isLeft = parent.left === node
+            let newRatio: CGFloat
+            switch parent.direction(for: parentRect) {
+            case .horizontal:
+                let splitX = isLeft ? newFrame.maxX + gap / 2 : newFrame.origin.x - gap / 2
+                newRatio = (splitX - parentRect.origin.x) / parentRect.width
+            case .vertical:
+                let splitY = isLeft ? newFrame.maxY + gap / 2 : newFrame.origin.y - gap / 2
+                newRatio = (splitY - parentRect.origin.y) / parentRect.height
+            }
+            let clamped = min(max(newRatio, TilingConfig.minRatio), TilingConfig.maxRatio)
+            if abs(clamped - parent.splitRatio) > TilingConfig.manualResizeRatioTolerance {
+                parent.splitRatio = clamped
+                parent.userSetRatio = true
+            }
+        }
+    }
+
+    func testDraggingTheInnerLeafsOuterEdgeLeavesTheRootSplitOnAnUltrawide() {
+        // the live case: [1 | [2 | 3]], both horizontal, 3's left edge +130
+        let tree = resizeTree(3, axes: [.horizontal, .horizontal], ratios: [0.5, 0.3747])
+        let original = slot(3, in: tree, rect: ultrawide)
+        tree.applyResizeDelta(for: window(3, in: tree), newFrame: dragged(original, [.minX], by: 130),
+                              in: ultrawide, gap: defaultGap, padding: defaultPadding)
+
+        XCTAssertEqual(tree.root.splitRatio, 0.5, "the root split is 1's edge, not 3's")
+        XCTAssertFalse(tree.root.userSetRatio)
+        XCTAssertEqual(tree.root.right!.splitRatio, 0.4508, accuracy: 0.0005)
+        XCTAssertTrue(tree.root.right!.userSetRatio)
+        XCTAssertEqual(slot(3, in: tree, rect: ultrawide).minX, original.minX + 130, accuracy: 0.5)
+        XCTAssertEqual(slot(2, in: tree, rect: ultrawide).width, 766, accuracy: 1,
+                       "2 grows into the space 3 gave up")
+    }
+
+    func testDraggingTheInnerLeftLeafsRightEdgeLeavesTheRootSplit() {
+        let tree = resizeTree(3, axes: [.horizontal, .horizontal], ratios: [0.5, 0.3747])
+        let original = slot(2, in: tree, rect: ultrawide)
+        tree.applyResizeDelta(for: window(2, in: tree), newFrame: dragged(original, [.maxX], by: 130),
+                              in: ultrawide, gap: defaultGap, padding: defaultPadding)
+
+        XCTAssertEqual(tree.root.splitRatio, 0.5)
+        XCTAssertFalse(tree.root.userSetRatio)
+        XCTAssertEqual(tree.root.right!.splitRatio, 0.4508, accuracy: 0.0005)
+        XCTAssertEqual(slot(2, in: tree, rect: ultrawide).minX, original.minX, accuracy: 0.5)
+    }
+
+    func testDraggingTheOuterEdgesMovesOnlyTheRootSplit() {
+        // 1's right edge and 2's left edge are both the root's split line
+        for (id, edge) in [(CGWindowID(1), DraggedEdge.maxX), (2, .minX)] {
+            let tree = resizeTree(3, axes: [.horizontal, .horizontal], ratios: [0.5, 0.3747])
+            let original = slot(id, in: tree, rect: ultrawide)
+            tree.applyResizeDelta(for: window(id, in: tree), newFrame: dragged(original, [edge], by: -200),
+                                  in: ultrawide, gap: defaultGap, padding: defaultPadding)
+
+            XCTAssertEqual(tree.root.splitRatio, (1720 - 200 - 8) / 3424, accuracy: 0.0005, "\(id)")
+            XCTAssertTrue(tree.root.userSetRatio)
+            XCTAssertEqual(tree.root.right!.splitRatio, 0.3747, "\(id): the inner split stays")
+            XCTAssertFalse(tree.root.right!.userSetRatio)
+        }
+    }
+
+    func testDraggingAnEdgeInAVerticalNestingMovesOnlyItsOwnSplit() {
+        // [1 over [2 over 3]] on a tall screen; 3's top edge is the inner split
+        let tall = CGRect(x: 0, y: 0, width: 1440, height: 3440)
+        let tree = resizeTree(3, axes: [.vertical, .vertical], ratios: [0.5, 0.3747])
+        let original = slot(3, in: tree, rect: tall)
+        tree.applyResizeDelta(for: window(3, in: tree), newFrame: dragged(original, [.minY], by: 130),
+                              in: tall, gap: defaultGap, padding: defaultPadding)
+
+        XCTAssertEqual(tree.root.splitRatio, 0.5)
+        XCTAssertFalse(tree.root.userSetRatio)
+        XCTAssertEqual(tree.root.right!.splitRatio, 0.4508, accuracy: 0.0005)
+        XCTAssertEqual(slot(3, in: tree, rect: tall).minY, original.minY + 130, accuracy: 0.5)
+    }
+
+    func testACornerDragMovesOneSplitPerAxis() {
+        // [1 | [2 | [3 over 4]]]: 4's top-left corner owns the [3 over 4]
+        // split and the [2 | ...] split, never the root
+        let tree = resizeTree(4, axes: [.horizontal, .horizontal, .vertical], ratios: [0.5, 0.4, 0.5])
+        let original = slot(4, in: tree, rect: ultrawide)
+        tree.applyResizeDelta(for: window(4, in: tree),
+                              newFrame: dragged(original, [.minX, .minY], by: 100),
+                              in: ultrawide, gap: defaultGap, padding: defaultPadding)
+
+        let moved = slot(4, in: tree, rect: ultrawide)
+        XCTAssertEqual(tree.root.splitRatio, 0.5)
+        XCTAssertFalse(tree.root.userSetRatio)
+        XCTAssertTrue(tree.root.right!.userSetRatio)
+        XCTAssertTrue(tree.root.right!.right!.userSetRatio)
+        XCTAssertEqual(moved.minX, original.minX + 100, accuracy: 0.5)
+        XCTAssertEqual(moved.minY, original.minY + 100, accuracy: 0.5)
+        XCTAssertEqual(moved.maxX, original.maxX, accuracy: 0.5)
+        XCTAssertEqual(moved.maxY, original.maxY, accuracy: 0.5)
+    }
+
+    func testEveryEdgeDragMovesOnlyTheSplitOnThatEdge() {
+        // every leaf, every edge and corner, both ways, across alternating
+        // dwindles, same-axis nestings and seeded random trees. a split the
+        // dragged edge lies on takes the old walk's ratio exactly; every
+        // other split keeps its ratio and its userSetRatio
+        var trees: [(String, () -> BSPTree, CGRect)] = [
+            ("dwindle 3", { self.resizeTree(3) }, defaultRect),
+            ("dwindle 5", { self.resizeTree(5) }, defaultRect),
+            ("dwindle 5 ultrawide", { self.resizeTree(5) }, self.ultrawide),
+            ("H in H", { self.resizeTree(3, axes: [.horizontal, .horizontal], ratios: [0.5, 0.3747]) },
+             ultrawide),
+            ("V in V", { self.resizeTree(3, axes: [.vertical, .vertical], ratios: [0.6, 0.3]) },
+             narrowRect),
+        ]
+        var rng = SeededGenerator(seed: 0x5EED)
+        for index in 0..<24 {
+            let count = Int.random(in: 2...7, using: &rng)
+            let axes: [SplitDirection?] = (0..<count).map { _ in
+                [nil, .horizontal, .vertical].randomElement(using: &rng)!
+            }
+            let ratios: [CGFloat] = (0..<count).map { _ in CGFloat.random(in: 0.3...0.7, using: &rng) }
+            let rect = [defaultRect, ultrawide, narrowRect].randomElement(using: &rng)!
+            trees.append(("random \(index)", { self.resizeTree(count, axes: axes, ratios: ratios) }, rect))
+        }
+        let drags: [[DraggedEdge]] = DraggedEdge.allCases.map { [$0] }
+            + [[.minX, .minY], [.minX, .maxY], [.maxX, .minY], [.maxX, .maxY]]
+        var cases = 0, legacyDiffered = 0
+
+        for (name, build, rect) in trees {
+            for leafWindow in build().allWindows {
+                let id = leafWindow.windowID
+                for edges in drags {
+                    for delta in [CGFloat(-24), 24] {
+                        let tree = build()
+                        let legacy = build()
+                        let original = slot(id, in: tree, rect: rect)
+                        let frame = dragged(original, edges, by: delta)
+                        // split lines before the drag, and the leaf's edges on them
+                        let owners = splits(of: tree).map { node -> Bool in
+                            let nodeRect = tree.rectForNode(node, in: rect, gap: defaultGap,
+                                                            padding: defaultPadding)!
+                            let leafIsLeft = node.left!.find(leafWindow) != nil
+                            switch node.direction(for: nodeRect) {
+                            case .horizontal:
+                                let line = nodeRect.minX + nodeRect.width * node.splitRatio
+                                let edge = leafIsLeft ? original.maxX + defaultGap / 2
+                                                      : original.minX - defaultGap / 2
+                                return node.find(leafWindow) != nil && abs(edge - line) < 1
+                            case .vertical:
+                                let line = nodeRect.minY + nodeRect.height * node.splitRatio
+                                let edge = leafIsLeft ? original.maxY + defaultGap / 2
+                                                      : original.minY - defaultGap / 2
+                                return node.find(leafWindow) != nil && abs(edge - line) < 1
+                            }
+                        }
+                        let before = splits(of: tree).map { ($0.splitRatio, $0.userSetRatio) }
+                        tree.applyResizeDelta(for: window(id, in: tree), newFrame: frame, in: rect,
+                                              gap: defaultGap, padding: defaultPadding)
+                        legacyApplyResizeDelta(legacy, window: window(id, in: legacy),
+                                               newFrame: frame, in: rect)
+                        let after = splits(of: tree).map { ($0.splitRatio, $0.userSetRatio) }
+                        let old = splits(of: legacy).map { ($0.splitRatio, $0.userSetRatio) }
+                        let label = "\(name) leaf \(id) edges \(edges) delta \(delta)"
+                        for index in before.indices {
+                            if owners[index] {
+                                XCTAssertEqual(after[index].0, old[index].0, "\(label) split \(index)")
+                                XCTAssertEqual(after[index].1, old[index].1, "\(label) split \(index)")
+                            } else {
+                                XCTAssertEqual(after[index].0, before[index].0, "\(label) split \(index)")
+                                XCTAssertEqual(after[index].1, before[index].1, "\(label) split \(index)")
+                            }
+                        }
+                        // one split per dragged edge at most
+                        let moved = zip(before, after).filter { $0.0 != $1.0 }.count
+                        XCTAssertLessThanOrEqual(moved, edges.count, label)
+                        let differs = zip(after, old).contains { $0.0 != $1.0 || $0.1 != $1.1 }
+                        if differs { legacyDiffered += 1 }
+                        if name == "dwindle 3" {
+                            XCTAssertFalse(differs, "no same-axis nesting, so the old walk agrees: \(label)")
+                        }
+                        cases += 1
+                    }
+                }
+            }
+        }
+        XCTAssertGreaterThan(cases, 1000)
+        XCTAssertGreaterThan(legacyDiffered, 0, "the nested trees must hit the old bug")
+    }
+}
+
+/// splitmix64, so the random trees are the same on every run
+private struct SeededGenerator: RandomNumberGenerator {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
 }

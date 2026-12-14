@@ -1862,6 +1862,16 @@ This hard limit also applies to Hypr swaps and manual resize candidates;
 an existing tree deeper than a newly lowered limit is restored rather than
 applied. Keyboard swapping retains its existing path.
 
+A resize candidate moves only the splits whose lines the dragged edges
+were (`BSPTree.applyResizeDelta`). Each edge of a leaf lies on at most one
+split: the lowest ancestor on that axis with the leaf on that side. A higher
+split on the same axis sits past a sibling, so it keeps its ratio. On an
+ultrawide `[A | [B | C]]` with both splits horizontal, dragging C's left
+edge moves only the inner split; the old walk also moved the root to C's
+edge and squeezed B to 417 pt. A corner drag moves at most one split per
+axis. Where no two ancestors share an axis, as in a three-window dwindle,
+the ratios are the same as before.
+
 The candidate's layout gets the known-minimum ratio adjustment. If a known
 minimum still overflows its slot by more than 20 points
 (`TilingConfig.frameToleranceXPx`), the drop is refused (`noRoom`) before
