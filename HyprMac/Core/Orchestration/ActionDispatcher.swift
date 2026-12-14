@@ -1238,6 +1238,9 @@ final class ActionDispatcher {
             context = own
         } else if let layer = scratchpadLayer() {
             context = (layer.id.workspace, layer.screen)
+        } else if let focused, untiledScreen(of: focused) != nil {
+            // a floater on a display with tiling off: no tree to cycle
+            return
         } else {
             guard let screen = screenUnderCursor(), !workspaceManager.isMonitorDisabled(screen) else { return }
             context = (workspaceManager.workspaceForScreen(screen), screen)
@@ -1434,8 +1437,19 @@ final class ActionDispatcher {
                 return (workspace, screen)
             }
         }
-        guard let screen = displayManager.screen(for: window) ?? displayManager.screens.first else { return nil }
+        // a display with tiling off has no workspace either. asking re-ran
+        // initializeMonitors and answered ws1
+        guard let screen = displayManager.screen(for: window) ?? displayManager.screens.first,
+              !workspaceManager.isMonitorDisabled(screen) else { return nil }
         return (workspaceManager.workspaceForScreen(screen), screen)
+    }
+
+    /// The display with tiling off that `window` is on, outside the
+    /// scratchpad. It has no workspace, so `tilingContext` gives nil.
+    private func untiledScreen(of window: HyprWindow) -> NSScreen? {
+        guard scratchpadLayer() == nil, let screen = displayManager.screen(for: window),
+              workspaceManager.isMonitorDisabled(screen) else { return nil }
+        return screen
     }
 
     /// The tiled windows a keyboard swap or the focus cycle may pick on
@@ -1490,9 +1504,17 @@ final class ActionDispatcher {
     /// keeps its slot and the tiles under it stay put. A floater goes back
     /// to the frame it had.
     private func toggleMaximize() {
-        guard let focused = currentFocusedWindow(),
-              let (workspace, screen) = tilingContext(for: focused) else {
+        guard let focused = currentFocusedWindow() else {
             NSSound.beep()
+            return
+        }
+        guard let (workspace, screen) = tilingContext(for: focused) else {
+            // a display with tiling off: nothing fills it (canFill), as before
+            if untiledScreen(of: focused) != nil {
+                rejectMaximize(focused)
+            } else {
+                NSSound.beep()
+            }
             return
         }
         if tilingEngine.maximizedWindowID(onWorkspace: workspace, screen: screen) == focused.windowID {
@@ -1681,6 +1703,11 @@ final class ActionDispatcher {
     private func toggleFloating() {
         guard let focused = currentFocusedWindow(),
               let screen = displayManager.screen(for: focused) ?? displayManager.screens.first else { return }
+        // everything floats on a display with tiling off, and it has no workspace to ask for
+        guard !workspaceManager.isMonitorDisabled(screen) else {
+            hyprLog(.debug, .floating, "toggle: monitor disabled, no tiling available")
+            return
+        }
         let workspace = workspaceManager.workspaceForScreen(screen)
         floatingController.toggle(focused, on: screen, in: workspace)
     }

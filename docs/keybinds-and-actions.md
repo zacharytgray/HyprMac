@@ -100,6 +100,10 @@ never count there, which the workspace 1 fallback used to allow.
 `cycleWorkspace` from such a display beeps and shakes the focused window
 there, or flashes at the cursor when it shows none: no workspace has its home
 there.
+The layout keys on a floater there ask for no workspace either
+(`tilingContext` gives nil): `toggleMaximize` refuses as it always has
+(`canFill`), and `toggleFloating`, `toggleSplit` and `cycleWindowFocus` do
+nothing.
 
 `focusMonitor(Direction)` (issue #131) moves focus to the nearest display that
 way, tiling on or off. The neighbor is the one `moveWindowToMonitor` picks

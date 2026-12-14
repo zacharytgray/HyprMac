@@ -48,6 +48,9 @@ private final class PlacedWindow: HyprWindow {
         super.init(element: AXUIElementCreateApplication(pid), windowID: id, ownerPID: pid)
     }
     override var frame: CGRect? { rect }
+    // a resizable window, not in full screen, with no app to ask
+    override var isSizeSettable: Bool? { nil }
+    override var fullScreenState: Bool? { false }
 }
 
 private final class StillCursor: CursorManager {
@@ -66,6 +69,9 @@ private final class UntiledRig {
     let resolver: FocusResolver
     let dispatcher: ActionDispatcher
     let brackets = FocusBrackets()
+    let engine: TilingEngine
+    let floating: FloatingWindowController
+    var maximizeChanges: [(screen: String, isOn: Bool)] = []
     var warps: [CGPoint] = []
     var routed: [CGWindowID] = []
     var bordered: [CGWindowID] = []
@@ -87,7 +93,7 @@ private final class UntiledRig {
         workspaceManager.reinits = 0
         let border = FocusBorder()
         focusController = FocusStateController(focusBorder: border)
-        let engine = TilingEngine(displayManager: displayManager)
+        engine = TilingEngine(displayManager: displayManager)
         let suppressions = SuppressionRegistry()
         let scratchpad = ScratchpadController(
             workspaceManager: workspaceManager, stateCache: cache, accessibility: ax,
@@ -108,7 +114,7 @@ private final class UntiledRig {
             focusController: focusController, focusBorder: border,
             dimmingOverlay: DimmingOverlay(), suppressions: suppressions,
             revalidation: MinimaRevalidation())
-        let floating = FloatingWindowController(
+        floating = FloatingWindowController(
             stateCache: cache, suppressions: suppressions,
             workspaceManager: workspaceManager, tilingEngine: engine,
             displayManager: displayManager, accessibility: ax,
@@ -137,6 +143,7 @@ private final class UntiledRig {
         dispatcher.updateFocusBorder = { [unowned self] in bordered.append($0.windowID) }
         dispatcher.focusWindow = { [unowned self] window, _ in focused.append(window.windowID) }
         dispatcher.layoutRefused = { [unowned self] id, _, _ in shakes.append(id) }
+        dispatcher.onFloaterMaximizeChanged = { [unowned self] in maximizeChanges.append(($0.localizedName, $1)) }
     }
 
     var listed: [StackedWindow] {
@@ -384,6 +391,37 @@ final class UntiledDisplayFocusTests: XCTestCase {
         rig.dispatcher.dispatch(.cycleWorkspace(1))
 
         XCTAssertEqual(rig.shakes, [0])
+    }
+
+    // MARK: keys on a floater of an untiled display
+
+    func testMaximizeIsStillRefusedOnTheUntiledDisplay() {
+        // nothing fills a display with tiling off (canFill), since Hypr+F
+        // became maximize. the refusal now asks no workspace first
+        rig.focusController.recordFocus(f.windowID, reason: "test")
+        rig.cursor(onScreen: 1)
+
+        rig.dispatcher.dispatch(.toggleMaximize)
+
+        XCTAssertFalse(rig.floating.isMaximized(f.windowID))
+        XCTAssertTrue(rig.maximizeChanges.isEmpty)
+        XCTAssertEqual(rig.workspaceManager.reinits, 0)
+    }
+
+    func testFloatToggleSplitAndCycleAskNoWorkspace() {
+        rig.focusController.recordFocus(f.windowID, reason: "test")
+        rig.cursor(onScreen: 1)
+
+        rig.dispatcher.dispatch(.toggleFloating)
+        rig.dispatcher.dispatch(.toggleSplit)
+        rig.dispatcher.dispatch(.cycleWindowFocus(1))
+        // the cursor on the tiled display changes nothing: f has no tree to cycle
+        rig.cursor(onScreen: 0)
+        rig.dispatcher.dispatch(.cycleWindowFocus(1))
+
+        XCTAssertTrue(rig.cache.floatingWindowIDs.contains(f.windowID))
+        XCTAssertTrue(rig.focused.isEmpty)
+        XCTAssertEqual(rig.workspaceManager.reinits, 0)
     }
 
     func testCycleWorkspaceOnAnUntiledDisplayShakesAndSwitchesNothing() {
