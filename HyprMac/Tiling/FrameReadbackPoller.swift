@@ -21,6 +21,13 @@ struct FrameReadbackPoller {
         /// the crossing's, so it stays this window's and never becomes the
         /// app's hint (issue #43)
         var positionFirst = false
+        /// a position-first window that also came up short on the axis it
+        /// did not refuse: it had taken neither axis of its target yet, so
+        /// the oversize is where it stood, not a floor. this pass still
+        /// answers it as a conflict; the engine does not remember it. Orca
+        /// parked, then written 1064x1874 onto the portrait display, read
+        /// back 1096x1429 and took 1064 on the retry 250 ms later
+        var unsettled = false
         /// the size the window stood at before the pass wrote it, when the
         /// caller handed the originals over. diagnostic only
         var preWriteSize: CGSize?
@@ -366,13 +373,18 @@ struct FrameReadbackPoller {
                 if refusal == nil {
                     conflicts.append(Conflict(window: window, allocated: target, actual: actual.size))
                     if learnWidth || learnHeight {
+                        let positionFirst = configuration.positionSettleWindowIDs.contains(window.windowID)
+                        let undershoot = self.configuration.sizeUndershootTolerance
+                        let shortWidth = actual.width < target.width - undershoot
+                        let shortHeight = actual.height < target.height - undershoot
                         observations.append(Observation(window: window, target: target.size,
                                                         actual: actual.size,
                                                         widthConflict: learnWidth,
                                                         heightConflict: learnHeight,
-                                                        positionFirst: configuration
-                                                            .positionSettleWindowIDs
-                                                            .contains(window.windowID),
+                                                        positionFirst: positionFirst,
+                                                        unsettled: positionFirst
+                                                            && ((learnWidth && shortHeight)
+                                                                || (learnHeight && shortWidth)),
                                                         preWriteSize: originalFrames[window.windowID]?.size))
                     }
                 }

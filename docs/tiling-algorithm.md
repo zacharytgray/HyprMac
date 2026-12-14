@@ -1464,6 +1464,19 @@ window that never moved is the case this exists for: its size is whatever
 it already was, and reading it as a minimum is how a stale full-screen
 bound gets invented.
 
+A position-first window that is over its target on one axis and more than
+the undershoot tolerance (20 px) short on the other has taken neither axis
+yet (`Observation.unsettled`). Its oversize is where it stood, not a floor.
+The pass still answers it as a conflict, so the adjusted pass runs as
+before, but the engine records nothing and logs `min-size not learned:`.
+Orca, parked and then written 1064x1874 onto the portrait display, read back
+1096x1429. That taught a 1096 floor, which the retry 250 ms later lowered to
+the 1064 it took and never cleared, so every layout and drag kept Orca at
+1064 or wider while it declares 600. A window over its target on both axes,
+the parked Ghostty of issue #43, is still learned, and so is one that took
+the other axis. A real floor shows again on the next in-place pass that
+asks for less.
+
 **Provenance.** Each entry records one of three things. `seeded` is an
 `AXMinimumSize` value or a per-bundle-id guess, which nothing has refused.
 `observed` is a bound the app actually refused to shrink below. `appHint`
