@@ -703,6 +703,9 @@ final class FloatingWindowController {
         guard !ids.isEmpty else { return }
         let screenRect = displayManager.cgRect(for: screen)
         for window in windows where ids.contains(window.windowID) {
+            // it leaves the tree as a Hypr+T float does: no longer an admitted
+            // tile, so tiling it again later treats it as a newcomer
+            tilingEngine.removeWindowMembershipOnly(window, fromWorkspace: workspace)
             floatInPlace(window, reason: "ws\(workspace) floats every window")
             guard let frame = window.frame, !frame.isSubstantiallyVisible(on: screenRect),
                   workspaceManager.isInNativeFullScreen(window) == false else { continue }
