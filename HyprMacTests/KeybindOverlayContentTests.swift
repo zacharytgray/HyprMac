@@ -16,12 +16,13 @@ final class KeybindOverlayContentTests: XCTestCase {
     func testSendToScratchpadHasNoFloatingMarkerWhileSentWindowsTile() {
         XCTAssertTrue(UserConfigDefaults.scratchpadTileByDefault)
         XCTAssertEqual(floatingRows(scratchpadTiles: true),
-                       ["Cycle Floating Windows", "Toggle Floating", "Toggle Scratchpad"])
+                       ["Cycle Floating Windows", "Toggle Floating", "Toggle Scratchpad", "Float or Tile Workspace"])
     }
 
     func testSendToScratchpadGetsTheFloatingMarkerWhenSentWindowsFloat() {
         XCTAssertEqual(floatingRows(scratchpadTiles: false),
-                       ["Cycle Floating Windows", "Toggle Floating", "Toggle Scratchpad", "Send to Scratchpad"])
+                       ["Cycle Floating Windows", "Toggle Floating", "Toggle Scratchpad", "Send to Scratchpad",
+                        "Float or Tile Workspace"])
     }
 
     // the settings list and the overlay ask the same helper
@@ -30,6 +31,7 @@ final class KeybindOverlayContentTests: XCTestCase {
             XCTAssertTrue(Action.toggleFloating.showsFloatingMarker(scratchpadTilesSentWindows: tiles))
             XCTAssertTrue(Action.focusFloating.showsFloatingMarker(scratchpadTilesSentWindows: tiles))
             XCTAssertTrue(Action.toggleScratchpad.showsFloatingMarker(scratchpadTilesSentWindows: tiles))
+            XCTAssertTrue(Action.toggleWorkspaceFloating.showsFloatingMarker(scratchpadTilesSentWindows: tiles))
             XCTAssertFalse(Action.toggleMaximize.showsFloatingMarker(scratchpadTilesSentWindows: tiles))
             XCTAssertFalse(Action.closeWindow.showsFloatingMarker(scratchpadTilesSentWindows: tiles))
             XCTAssertEqual(Action.moveToScratchpad.showsFloatingMarker(scratchpadTilesSentWindows: tiles), !tiles)
@@ -89,6 +91,7 @@ final class KeybindOverlayContentTests: XCTestCase {
             "Switch to workspace N",
             "Move window to workspace N",
             "Move window to workspace N and follow",
+            "Float or Tile Workspace",
             "Next Workspace",
             "Previous Workspace",
         ])
