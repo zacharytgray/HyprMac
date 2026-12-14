@@ -2987,18 +2987,21 @@ class WindowManager {
 
     /// Where every window is now: trees, floaters and their frames, the
     /// scratchpad, the workspace each screen shows, the focused window.
-    /// `forRelaunch`: a floating workspace's floaters are left out, so they
-    /// tile after the relaunch. Hypr+L lives in memory only.
+    /// `forRelaunch`: Hypr+L lives in memory only, so a floating workspace's
+    /// windows that tile when its mode ends are written as tiles still to
+    /// place on that workspace. They come back tiled there. What floats on
+    /// its own stays a floater.
     private func currentDesk(forRelaunch: Bool = false) -> RelaunchHandoff {
         let ghosts = stateCache.hiddenWindowIDs
         let exact = layoutRestorer(ref: { RelaunchHandoff.ref(id: $0.windowID, pid: $0.ownerPID) })
         func key(_ id: CGWindowID) -> RelaunchHandoff.WindowKey? {
             stateCache.windowOwners[id].map { RelaunchHandoff.WindowKey(id: id, pid: $0) }
         }
+        let modeTiles = forRelaunch ? floatingController.relaunchTiles() : [:]
+        let tiledAgain = modeTiles.values.reduce(into: Set<CGWindowID>()) { $0.formUnion($1) }
         let floaters = stateCache.floatingWindowIDs.sorted().compactMap { id -> RelaunchHandoff.Floater? in
-            guard !ghosts.contains(id), !scratchpad.contains(id), let key = key(id),
-                  let workspace = workspaceManager.workspaceFor(id),
-                  !(forRelaunch && floatingController.isFloatingWorkspace(workspace)) else { return nil }
+            guard !ghosts.contains(id), !scratchpad.contains(id), !tiledAgain.contains(id), let key = key(id),
+                  let workspace = workspaceManager.workspaceFor(id) else { return nil }
             // a parked floater's real frame is the one saved when it was hidden
             let frame = workspaceManager.isWorkspaceVisible(workspace)
                 ? stateCache.cachedWindows[id]?.frame
@@ -3011,7 +3014,8 @@ class WindowManager {
             visibleWorkspaces: workspaceManager.enabledScreensLeftToRight()
                 .map(workspaceManager.workspaceForScreen),
             focused: key(focusController.lastFocusedID),
-            workspaces: exact.capture(),
+            workspaces: RelaunchHandoff.placing(
+                modeTiles.mapValues { $0.sorted().compactMap(key) }, into: exact.capture()),
             floaters: floaters,
             scratchpad: scratchpad.members(of: .main).subtracting(ghosts).sorted().compactMap(key),
             customScratchpads: RelaunchHandoff.customScratchpads(

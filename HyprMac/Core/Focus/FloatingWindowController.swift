@@ -625,24 +625,9 @@ final class FloatingWindowController {
         guard let retile else { return isFloatingWorkspace(workspace) }
         focusBorder.hide()
         dimmingOverlay.hideAll()
-        if floatingWorkspaces.remove(workspace) != nil {
-            let byID = Dictionary(walk().map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
-            let excluded = excludedBundleIDs(), rules = floatingRules()
-            let ids = WorkspaceFloatMode.windowsToTile(
-                onWorkspace: workspaceManager.windowIDs(onWorkspace: workspace), listed: Set(byID.keys),
-                floating: stateCache.floatingWindowIDs, hidden: stateCache.hiddenWindowIDs,
-                floatsOnItsOwn: { [self] id in
-                    byID[id].map { shouldAutoFloat($0, excludedBundleIDs: excluded, floatingRules: rules) } ?? true
-                })
-            hyprLog(.notice, .floating, "workspace floating mode off: ws\(workspace), tiling \(ids.sorted())")
-            retile { [self] in
-                for id in ids.sorted() {
-                    guard let window = byID[id] else { continue }
-                    // a floater's own maximize ends with its float
-                    forgetMaximized(id)
-                    stateCache.setFloating(false, window: window)
-                }
-            }
+        if floatingWorkspaces.contains(workspace) {
+            let windows = walk()
+            retile { [self] in endFloatingMode(on: [workspace], windows: windows, reason: "hypr+l") }
             return false
         }
         floatingWorkspaces.insert(workspace)
@@ -651,6 +636,55 @@ final class FloatingWindowController {
         tilingEngine.endMaximize(onWorkspace: workspace, screen: screen)
         retile {}
         return true
+    }
+
+    /// The floating mode off on `workspaces`, and their windows that can
+    /// tile unfloated, picked the way Retile All picks
+    /// (`windowsThatTileAgain`). No retile: Hypr+L runs this as its retile's
+    /// prepare, and a layout restore before it matches. Workspaces not in
+    /// floating mode are left alone.
+    @discardableResult
+    func endFloatingMode(on workspaces: Set<Int>, windows: [HyprWindow], reason: String) -> Set<CGWindowID> {
+        let ending = workspaces.intersection(floatingWorkspaces)
+        guard !ending.isEmpty else { return [] }
+        floatingWorkspaces.subtract(ending)
+        let byID = Dictionary(windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
+        var tiling: Set<CGWindowID> = []
+        for workspace in ending { tiling.formUnion(windowsThatTileAgain(onWorkspace: workspace, windows: byID)) }
+        hyprLog(.notice, .floating, "workspace floating mode off: ws\(ending.sorted()) (\(reason)), tiling \(tiling.sorted())")
+        for id in tiling.sorted() {
+            guard let window = byID[id] else { continue }
+            // a floater's own maximize ends with its float
+            forgetMaximized(id)
+            stateCache.setFloating(false, window: window)
+        }
+        return tiling
+    }
+
+    /// The floaters on `workspace` that tile when its floating mode ends:
+    /// all but hidden ones and the ones that float on their own (a pop-up,
+    /// an Open or Save panel, a fixed size, a float rule, Never tile).
+    func windowsThatTileAgain(onWorkspace workspace: Int, windows byID: [CGWindowID: HyprWindow]) -> Set<CGWindowID> {
+        let excluded = excludedBundleIDs(), rules = floatingRules()
+        return WorkspaceFloatMode.windowsToTile(
+            onWorkspace: workspaceManager.windowIDs(onWorkspace: workspace), listed: Set(byID.keys),
+            floating: stateCache.floatingWindowIDs, hidden: stateCache.hiddenWindowIDs,
+            floatsOnItsOwn: { [self] id in
+                byID[id].map { shouldAutoFloat($0, excludedBundleIDs: excluded, floatingRules: rules) } ?? true
+            })
+    }
+
+    /// For an update relaunch: each floating workspace's windows that tile
+    /// when the mode ends, from the last walk. The mode is not carried over,
+    /// so these come back tiled on the same workspace.
+    func relaunchTiles() -> [Int: Set<CGWindowID>] {
+        let known = stateCache.cachedWindows
+        var tiles: [Int: Set<CGWindowID>] = [:]
+        for workspace in floatingWorkspaces {
+            let ids = windowsThatTileAgain(onWorkspace: workspace, windows: known)
+            if !ids.isEmpty { tiles[workspace] = ids }
+        }
+        return tiles
     }
 
     /// Before a pass tiles `workspace` on `screen`: in floating mode, every
