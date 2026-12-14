@@ -520,6 +520,13 @@ final class ActionDispatcher {
         } + changes.returned.filter { changes.reopenedAfterClose.contains($0.windowID) }
         guard !candidates.isEmpty, let cursorScreen = screenUnderCursor() else { return [:] }
         let cursorEnabled = !workspaceManager.isMonitorDisabled(cursorScreen)
+        // tiling off there: every window stays (cursorMonitorDisabled), and
+        // the display has no workspace to ask for
+        guard cursorEnabled else {
+            hyprLog(.debug, .orchestration, "open on cursor monitor skipped: \(candidates.count) window(s),"
+                    + " cursor on \(cursorScreen.localizedName): \(CursorPlacementSkip.cursorMonitorDisabled.rawValue)")
+            return [:]
+        }
         let target = workspaceManager.workspaceForScreen(cursorScreen)
         let batch = Set((changes.newWindows + changes.returned).map(\.windowID))
         let quickLook = Set(allWindows.filter(\.isQuickLookPanel).map(\.windowID))
