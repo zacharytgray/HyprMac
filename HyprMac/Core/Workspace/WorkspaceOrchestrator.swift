@@ -214,7 +214,7 @@ final class WorkspaceOrchestrator {
            isFloatingWorkspace(destination) {
             hyprLog(.notice, .workspace, "moveToNextEmptyWorkspace: ws\(destination) floats every window"
                     + " — moving \(focused.windowID) there as a floater")
-            moveToWorkspace(destination, follow: true)
+            move(focused, toWorkspace: destination, follow: true)
             return
         }
         // a direct ask: no rule refuses it. only a window that can't take a
@@ -998,6 +998,12 @@ final class WorkspaceOrchestrator {
             return
         }
         guard let focused = currentFocusedWindow() else { return }
+        move(focused, toWorkspace: number, follow: follow)
+    }
+
+    /// `moveToWorkspace` for a window already picked: a caller that resolved
+    /// it once moves that one, not whatever the focus resolver says now.
+    private func move(_ focused: HyprWindow, toWorkspace number: Int, follow: Bool) {
         // hold polls off for the duration of the transition. Tahoe AX
         // writes lag, so a poll mid-transition reads the moved window
         // at its OLD pre-hide tile rect and drift detection
@@ -1162,7 +1168,11 @@ final class WorkspaceOrchestrator {
             } else {
                 // target hidden — park at the global hide corner until the
                 // workspace is shown.
-                if (isFloating || destinationFloats) && !onDisabledMonitor {
+                if !isFloating && destinationFloats && !onDisabledMonitor {
+                    // a tile the floating workspace takes as a floater shows
+                    // on that workspace's display when it is revealed
+                    saveArrivingFloaterFrame(focused, from: screen, to: targetScreen)
+                } else if isFloating && !onDisabledMonitor {
                     workspaceManager.saveFloatingFrame(focused)
                 } else if isFloating && (isNeverTile || destinationFloats), let frame = focused.frame {
                     // still floating off a disabled monitor: save a frame on
@@ -1255,6 +1265,18 @@ final class WorkspaceOrchestrator {
             Self.carriedFloaterFrame(frame, from: displayManager.cgRect(for: sourceScreen), to: targetRect),
             reason: "carry to another screen", on: screen, from: frame, displayManager: displayManager)
         return carried
+    }
+
+    /// Park a tile that a hidden floating workspace takes as a floater: its
+    /// frame now, carried onto the workspace's display, is what the reveal
+    /// puts back. A floater's own saved frame is left as it always was.
+    private func saveArrivingFloaterFrame(_ window: HyprWindow, from source: NSScreen, to target: NSScreen) {
+        workspaceManager.saveFloatingFrame(window)
+        guard let saved = workspaceManager.savedFloatingFrame(for: window.windowID) else { return }
+        workspaceManager.setSavedFloatingFrame(
+            Self.carriedFloaterFrame(saved, from: displayManager.cgRect(for: source),
+                                     to: displayManager.cgRect(for: target)),
+            for: window.windowID)
     }
 
     /// Where a floater at `frame` lands when carried from the screen at
@@ -1514,7 +1536,11 @@ final class WorkspaceOrchestrator {
                 // tiled arrivals already hold their verified slot
                 if floater { carryFloaterToScreen(plan.window, plan.targetScreen) }
             } else {
-                if floater { workspaceManager.saveFloatingFrame(plan.window) }
+                if floatsHere {
+                    saveArrivingFloaterFrame(plan.window, from: plan.sourceScreen, to: plan.targetScreen)
+                } else if floater {
+                    workspaceManager.saveFloatingFrame(plan.window)
+                }
                 workspaceManager.hideInCorner(plan.window, on: plan.targetScreen)
                 if plan.tiled, case .revalidatable = outlooks[plan.destination] {
                     revalidation.park(plan.id, toWorkspace: plan.destination, screen: plan.targetScreen,
