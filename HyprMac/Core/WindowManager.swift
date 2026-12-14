@@ -770,6 +770,10 @@ class WindowManager {
         tiledDrag.isFullscreenSuppressed = { [weak self] w in self?.isFullscreenSuppressed(focused: w) ?? false }
         tiledDrag.refreshDimming = { [weak self] rects in self?.refreshDimming(tiledRectsOverride: rects) }
         tiledDrag.schedulePoll = { [weak self] in self?.pollingScheduler.schedule(trigger: .drag) }
+        tiledDrag.isFloatingWorkspace = { [weak self] in self?.floatingController.isFloatingWorkspace($0) ?? false }
+        tiledDrag.sendToWorkspace = { [weak self] window, workspace in
+            self?.workspaceOrchestrator.moveWindows([(window, workspace)]).moved[window.windowID] == workspace
+        }
         focusBorder.onErrorFeedbackFinishedToken = { [weak self] token in
             self?.tiledDragFeedback.errorFinished(token: token)
         }

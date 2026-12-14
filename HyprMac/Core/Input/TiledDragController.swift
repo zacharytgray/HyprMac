@@ -42,6 +42,10 @@ final class TiledDragController {
     var isFullscreenSuppressed: (HyprWindow) -> Bool = { _ in false }
     var refreshDimming: (_ tiledRects: [CGWindowID: CGRect]) -> Void = { _ in }
     var schedulePoll: () -> Void = {}
+    var isFloatingWorkspace: (Int) -> Bool = { _ in false }
+    /// send a window to a workspace the way a layout restore does
+    /// (`WorkspaceOrchestrator.moveWindows`). true when it moved
+    var sendToWorkspace: (HyprWindow, Int) -> Bool = { _, _ in false }
 
     private var isRunning: Bool { isManagerRunning() }
 
@@ -140,6 +144,9 @@ final class TiledDragController {
                 var releaseLocation: () -> (workspace: Int, screen: NSScreen,
                                             floatingIDs: Set<CGWindowID>)? = { nil }
                 if case let .crossMonitor(pointer, _) = mode {
+                    if let workspace = self.floatingReleaseWorkspace(pointer, leaving: snapshot) {
+                        return self.dropOnFloatingWorkspace(snapshot, workspace: workspace)
+                    }
                     releaseLocation = self.tiledDragReleaseLocation(pointer, leaving: snapshot)
                 }
                 let outcome = self.tilingEngine.dropTiledDrag(
@@ -220,6 +227,8 @@ final class TiledDragController {
         var target: TiledDragCrossTarget?
         if let screen = exactFullScreen(containing: point),
            Self.tiledDragDisplayID(screen) != snapshot.context.physicalDisplayID {
+            // a floating workspace has no slot to show
+            if floatingReleaseWorkspace(point, leaving: snapshot) != nil { return nil }
             let found = dropPreviewTarget(on: screen, snapshot: snapshot)
             target = found?.target
             release = .otherMonitor(slots: found?.slots)
@@ -338,7 +347,39 @@ final class TiledDragController {
         TiledDragReleasePolicy.resolve(
             monitorDisabled: workspaceManager.isMonitorDisabled(screen),
             scratchpadVisible: scratchpad.isVisible,
-            visibleWorkspace: { workspaceManager.workspaceForScreen(screen) })
+            visibleWorkspace: { workspaceManager.workspaceForScreen(screen) },
+            isFloatingWorkspace: isFloatingWorkspace)
+    }
+
+    /// The floating workspace a release at `pointer` lands on, when it is on
+    /// another monitor and that monitor shows one. nil for a scratchpad
+    /// tile, which never crosses.
+    private func floatingReleaseWorkspace(_ pointer: CGPoint, leaving snapshot: TiledDragSnapshot) -> Int? {
+        guard !ScratchpadID.isScratchpad(snapshot.context.workspace),
+              let screen = exactFullScreen(containing: pointer),
+              Self.tiledDragDisplayID(screen) != snapshot.context.physicalDisplayID,
+              case let .floatingWorkspace(workspace) = tiledDragReleasePolicy(on: screen) else { return nil }
+        return workspace
+    }
+
+    /// A tile dropped on a floating workspace goes there and floats where it
+    /// was dropped, like any window arriving on it. The move's own retile
+    /// lays the source out without it. Nothing of the tiled drop runs, so
+    /// the outcome is `.ignored`.
+    private func dropOnFloatingWorkspace(_ snapshot: TiledDragSnapshot, workspace: Int) -> TiledDragDropOutcome {
+        let id = snapshot.draggedID
+        guard tilingEngine.currentLayoutGeneration == snapshot.generation,
+              workspaceManager.workspaceFor(id) == snapshot.context.workspace,
+              let window = stateCache.cachedWindows[id] else { return .superseded }
+        hyprLog(.notice, .tiling, "tiled drag across monitors: ws\(workspace) floats every window"
+                + " — \(id) floats where it was dropped")
+        guard sendToWorkspace(window, workspace) else {
+            hyprLog(.notice, .tiling, "tiled drag across monitors: \(id) not moved to ws\(workspace)")
+            return .superseded
+        }
+        minimaRevalidation.cancel(id, reason: "tiled drag onto a floating workspace")
+        focusController.recordFocus(id, reason: "tiled drag onto a floating workspace")
+        return .ignored
     }
 
     private func tiledDragLocation(for snapshot: TiledDragSnapshot)

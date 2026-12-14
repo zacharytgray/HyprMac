@@ -70,16 +70,20 @@ struct TiledDragPressResolver {
 /// Which workspace a tiled drag released on another monitor lands in: the
 /// one visible there. A disabled monitor tiles nothing, and while the
 /// scratchpad layer is up its scrim covers every other monitor's tiles, so
-/// both refuse and the drop restores.
+/// both refuse and the drop restores. A workspace in Hypr+L's floating mode
+/// has no slot: the window goes there and floats where it was dropped.
 enum TiledDragReleasePolicy: Equatable {
     case workspace(Int)
+    case floatingWorkspace(Int)
     case refused(String)
 
     static func resolve(monitorDisabled: Bool, scratchpadVisible: Bool,
-                        visibleWorkspace: () -> Int) -> TiledDragReleasePolicy {
+                        visibleWorkspace: () -> Int,
+                        isFloatingWorkspace: (Int) -> Bool = { _ in false }) -> TiledDragReleasePolicy {
         if monitorDisabled { return .refused("monitor disabled") }
         if scratchpadVisible { return .refused("scratchpad visible") }
-        return .workspace(visibleWorkspace())
+        let workspace = visibleWorkspace()
+        return isFloatingWorkspace(workspace) ? .floatingWorkspace(workspace) : .workspace(workspace)
     }
 }
 
