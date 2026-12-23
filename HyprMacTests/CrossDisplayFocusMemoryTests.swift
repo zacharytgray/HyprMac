@@ -238,3 +238,21 @@ private final class MemoryWindow: HyprWindow {
     override func readSize() -> (AXError, CGSize?) { (.success, CGSize(width: 600, height: 400)) }
     override func writePosition(_ point: CGPoint) -> AXError { .success }
 }
+
+/// sending the focused window to a hidden workspace hands focus to one that stays
+final class RefocusAfterMoveTests: XCTestCase {
+    func testFocusGoesToTheTileFocusedLastNotTheLowestID() {
+        // 10 is the oldest window, 30 was in use just before 20 was sent away
+        XCTAssertEqual(WorkspaceOrchestrator.refocusPick(among: [10, 30], floating: [], recent: [20, 30, 10]), 30)
+    }
+
+    func testATileComesBeforeAFloaterFocusedMoreRecently() {
+        XCTAssertEqual(WorkspaceOrchestrator.refocusPick(among: [10, 30], floating: [30], recent: [20, 30]), 10)
+        XCTAssertEqual(WorkspaceOrchestrator.refocusPick(among: [30, 40], floating: [30, 40], recent: [20, 40]), 40)
+    }
+
+    func testWindowsNeverFocusedFallBackToTheLowestID() {
+        XCTAssertEqual(WorkspaceOrchestrator.refocusPick(among: [30, 10], floating: [], recent: [20]), 10)
+        XCTAssertNil(WorkspaceOrchestrator.refocusPick(among: [], floating: [], recent: [20]))
+    }
+}
