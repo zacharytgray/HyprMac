@@ -124,7 +124,12 @@ final class ForceInsertWindowFallbackTests: XCTestCase {
                 },
                 writePosition: { id, position, _ in positions[id] = position; return .success },
                 readPosition: { id, _ in (.success, positions[id] ?? .zero) },
-                readSize: { id, _ in (.success, sizes[id] ?? CGSize(width: 100, height: 100)) },
+                // never below its own floor. a floater at the origin did stand
+                // at 100x100, and where the main screen puts the origin inside
+                // the test screen the rollback could not give it that back
+                readSize: { id, _ in
+                    (.success, sizes[id] ?? CGSize(width: 100, height: max(100, floors()[id] ?? 0)))
+                },
                 now: { 0 }, sleep: { _ in }, currentGeneration: generation)
         })
     }
