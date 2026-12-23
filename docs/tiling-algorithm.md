@@ -38,8 +38,9 @@ off its screen, such as one still parked in the hide corner, is centered
 on that screen at its own size, clamped to the usable frame, before it
 floats. One already on screen floats where it stands. A newcomer the fit
 check turned away is centered the same way. Every other recovery float (a
-fixed size, a newcomer smart insert refused) floats where it stands, as
-in 67cf0c6. User actions run as in 67cf0c6 and never drop.
+fixed size, a newcomer smart insert refused) floats where it stands, also
+on another display, and is centered on its workspace's screen only when no
+display shows it. User actions run as in 67cf0c6 and never drop.
 
 Display fingerprints refresh their input and are the sorted list of each
 display's name and frame, plus the usable bounds. The physical display id
@@ -1245,8 +1246,9 @@ its workspace's screen (`isSubstantiallyVisible`) is moved to the center
 of that screen's usable frame, at its own size clamped to it
 (`placeFloating`), so it never floats in the hide corner. The check uses
 the workspace's own screen, the one in the record, not the screen the
-window stands on. So a refused newcomer that its app moved to another
-display is brought back to its workspace's screen before it floats. Then the key gets
+window stands on. So a newcomer the fit check turned away that its app
+moved to another display is brought back to its workspace's screen before
+it floats. A float for any other reason stays on that display. Then the key gets
 the same ordinary retile as after any float. A window on a hidden
 workspace waits for the reveal, like a parked newcomer. A dropped window
 keeps its workspace, so occupancy still counts it. Until it floats,

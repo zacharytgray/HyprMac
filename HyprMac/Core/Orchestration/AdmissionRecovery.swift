@@ -216,12 +216,13 @@ final class AdmissionRecovery {
     /// whether that budget has room for another round
     var budgetLeft: () -> Bool = { true }
     var floatInPlace: (HyprWindow, String) -> Void = { _, _ in }
-    /// the usable rect of a workspace's screen. nil: no move before a fit
-    /// drop floats
+    /// the usable rect of a workspace's screen. nil: no move before a float
     var usableFrame: (NSScreen) -> CGRect? = { _ in nil }
     /// where the window stands now
     var frameOf: (HyprWindow) -> CGRect? = { $0.frame }
-    /// move a fit drop to `frame` on `screen` before it floats. production
+    /// whether any display shows enough of `frame` to find the window
+    var isOnAnyDisplay: (CGRect) -> Bool = { _ in true }
+    /// move a window to `frame` on `screen` before it floats. production
     /// hands it `placeFloating`
     var placeOnScreen: (HyprWindow, CGRect, NSScreen) -> Void = { _, _, _ in }
     /// whether HyprMac can size the window now (`HyprWindow.isResizable`).
@@ -565,7 +566,7 @@ final class AdmissionRecovery {
                 if !record.fitDrop, !isTiled(id), let window = liveWindow(id), isResizable(window) == false {
                     hyprLog(.notice, .tiling, "admission recovery: \(id) \(Self.fixedSizeCause)"
                             + " — floated in place on ws\(record.workspace) without a retry")
-                    floatInPlace(window, Self.fixedSizeCause)
+                    float(window, record: record, cause: Self.fixedSizeCause)
                     records.removeValue(forKey: id)
                     clearUnverified(record.workspace, record.screen)
                     floated[record.workspace] = record.screen
@@ -884,10 +885,7 @@ final class AdmissionRecovery {
         }
         hyprLog(.notice, .tiling, "admission recovery fallback: policy=\(outcome.rawValue)"
                 + " floated \(id) in place on ws\(record.workspace) \(cause)")
-        // only a window the fit check left out can be stuck in the hide
-        // corner. any other float stays where it stands, as next
-        if record.fitDrop || record.fitRefused { bringOnScreen(window, screen: record.screen) }
-        floatInPlace(window, record.fitDrop ? Self.fitDropCause : cause)
+        float(window, record: record, cause: record.fitDrop ? Self.fitDropCause : cause)
         records.removeValue(forKey: id)
         // the key may be able to speak for itself again now that nothing is
         // waiting on it. the engine decides: it saw every attempt that marked
@@ -896,15 +894,24 @@ final class AdmissionRecovery {
         return true
     }
 
-    /// A window the fit check left out (a fit drop, or a newcomer it
-    /// turned away) about to float that stands mostly off its workspace's
-    /// screen, such as one a hidden workspace parked in the corner and no
-    /// pass wrote since, is moved onto it first. One already on screen
-    /// floats exactly where it stands. Every other float stays where it
-    /// stands, as in next.
-    private func bringOnScreen(_ window: HyprWindow, screen: NSScreen) {
+    /// The one way the recovery floats a window. In place, unless in place
+    /// is nowhere: a window that reached its workspace from the hide corner
+    /// and got no tile was never written, so it still stands there. Floated
+    /// like that it had no frame a reveal could restore, and nothing brought
+    /// it back.
+    private func float(_ window: HyprWindow, record: Record, cause: String) {
+        bringOnScreen(window, screen: record.screen, evenFromAnotherDisplay: record.fitDrop || record.fitRefused)
+        floatInPlace(window, cause)
+    }
+
+    /// Move a window about to float onto its workspace's screen when no
+    /// display shows it. One that stands on another display stays there,
+    /// except a window the fit check left out (a fit drop, or a newcomer it
+    /// turned away), which goes to its own screen.
+    private func bringOnScreen(_ window: HyprWindow, screen: NSScreen, evenFromAnotherDisplay: Bool) {
         guard let usable = usableFrame(screen), let frame = frameOf(window),
-              let target = Self.visibleFrame(for: frame, on: usable) else { return }
+              let target = Self.visibleFrame(for: frame, on: usable),
+              evenFromAnotherDisplay || !isOnAnyDisplay(frame) else { return }
         hyprLog(.notice, .tiling, "admission recovery: \(window.windowID) stands off screen at \(frame)"
                 + " — centered on its screen before it floats")
         placeOnScreen(window, target, screen)

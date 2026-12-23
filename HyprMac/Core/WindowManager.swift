@@ -5029,6 +5029,12 @@ private extension WindowManager {
         admissionRecovery.usableFrame = { [weak self] screen in
             self?.displayManager.cgRect(for: screen)
         }
+        admissionRecovery.isOnAnyDisplay = { [weak self] frame in
+            guard let self else { return true }
+            return self.displayManager.screens.contains {
+                frame.isSubstantiallyVisible(on: self.displayManager.cgRect(for: $0))
+            }
+        }
         // before the float, so the outline is drawn where the window lands
         admissionRecovery.placeOnScreen = { [weak self] window, frame, screen in
             guard let self else { return }
