@@ -70,6 +70,7 @@ final class FocusStateController {
             recentIDs.insert(id, at: 0)
             if recentIDs.count > Self.recentLimit { recentIDs.removeLast() }
         }
+        HyprWindow.reassert.moved(to: id)
         hyprLog(.debug, .focus, "focus \(prev) → \(id) (\(reason))")
         onMove(prev, id)
         onChange()
