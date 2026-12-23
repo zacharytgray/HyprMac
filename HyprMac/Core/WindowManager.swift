@@ -1462,6 +1462,7 @@ class WindowManager {
         isRunning = false
         hyprHeld = false
         focusBrackets.hide()
+        cancelDisplaySettle()
         admissionRecovery.cancelAll(reason: "stop")
         minimaRevalidation.cancelAll(reason: "stop")
         // the observers go below, so no end notification would reach a span
@@ -4834,6 +4835,17 @@ class WindowManager {
             // a rule change that waited out the transition
             self.floatingRulesChanged()
         }
+    }
+
+    /// Drop a display settle under way. Its timer runs a reconcile, which
+    /// parks the hidden workspaces that `stop()` has just put on screen. The
+    /// next start judges the displays as they are then, and nothing may wait
+    /// for the end of a transition that no timer will declare over.
+    private func cancelDisplaySettle() {
+        guard displayTransitionPending else { return }
+        hyprLog(.notice, .lifecycle, "display settle cancelled: stopped before it ended")
+        displayChangeGeneration += 1
+        displayTransitionPending = false
     }
 
     /// Stable string identity for the current monitor layout. Used to
