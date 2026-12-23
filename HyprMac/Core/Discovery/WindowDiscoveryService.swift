@@ -263,11 +263,17 @@ final class WindowDiscoveryService {
     /// window moved to another Space for good is hidden once it passes.
     static let listedHoldSpan: TimeInterval = 5.0
 
+    /// The known windows the last cycle's walk did not have.
+    private var missingFromWalk: Set<CGWindowID> = []
+
     /// Every known window the last cycle held, for whatever reason. A tile
     /// pass between polls keeps their leaves and writes them nothing.
-    var heldWindowIDs: Set<CGWindowID> {
-        heldUnreadableIDs.union(heldListedIDs).union(heldBehindFullScreenIDs).union(tabHolds.keys)
-    }
+    ///
+    /// Not collected from the reasons but read off the outcome: a window the
+    /// cycle judged gone is no longer known, so one that was missing and is
+    /// still known is held. A cycle that judges nothing (a locked session,
+    /// the mass-gone guard) holds everything it missed.
+    var heldWindowIDs: Set<CGWindowID> { missingFromWalk.intersection(stateCache.knownWindowIDs) }
 
     /// How long until the earliest off-screen or tab hold runs out, so the
     /// caller can poll then rather than at the next reconcile. nil without
@@ -623,6 +629,13 @@ final class WindowDiscoveryService {
         return held
     }
 
+    /// Forget how long the timed holds have run. A window still missing at
+    /// the first poll after an interruption gets its whole span from there.
+    private func restartHoldSpans() {
+        listedSince.removeAll()
+        tabHolds.removeAll()
+    }
+
     /// Start or end one reason for a session interruption, by notification
     /// name. Names that open or close no span are ignored.
     func noteSystemInterruption(_ name: String) {
@@ -702,7 +715,26 @@ final class WindowDiscoveryService {
         // pull the window out of its tree, expand the neighbour over it, and
         // re-insert it somewhere else on the next poll.
         let missing = stateCache.knownWindowIDs.subtracting(currentIDs)
+        missingFromWalk = missing
         let unreadable = missing.intersection(unreadableWindowIDs)
+
+        // while locked or asleep nothing is marked gone, and nothing else in
+        // the cycle is applied either: the snapshot is not the desktop. asked
+        // before the holds below, which are spans of time: run through a
+        // lock, one was spent by the time the session came back, and a night
+        // of polls began and ended the same tab hold every ten seconds
+        let unseen = missing.subtracting(unreadable)
+        if !unseen.isEmpty, sessionInterruptionActive() {
+            restartHoldSpans()
+            let line = "session interruption: \(unseen.count)/\(stateCache.knownWindowIDs.count)"
+                + " known windows missing — holding them, nothing marked gone"
+            hyprLog(interruptionHoldLogged ? .debug : .notice, .discovery, line)
+            interruptionHoldLogged = true
+            return WindowChanges(newWindows: [], newOnDisabledMonitor: [], returned: [],
+                                 goneIDs: [], fullyForgottenIDs: [], screenDrift: [],
+                                 focusedWindowGone: false, requestsRecheck: false,
+                                 heldForInterruption: true)
+        }
         // an app lists only the windows on the current Space, so AX reads a
         // window on a Space its display does not show as closed. the window
         // server knows better: one question per missing window per cycle
@@ -797,18 +829,6 @@ final class WindowDiscoveryService {
         // whole cycle before mutating any cache state — but only a bounded
         // number of times, so a genuine mass close still processes.
         let apparentlyGone = missing.subtracting(held).subtracting(switched)
-        // while locked or asleep nothing is marked gone, and nothing else in
-        // the cycle is applied either: the snapshot is not the desktop
-        if !apparentlyGone.isEmpty, sessionInterruptionActive() {
-            let line = "session interruption: \(apparentlyGone.count)/\(stateCache.knownWindowIDs.count)"
-                + " known windows missing — holding them, nothing marked gone"
-            hyprLog(interruptionHoldLogged ? .debug : .notice, .discovery, line)
-            interruptionHoldLogged = true
-            return WindowChanges(newWindows: [], newOnDisabledMonitor: [], returned: [],
-                                 goneIDs: [], fullyForgottenIDs: [], screenDrift: [],
-                                 focusedWindowGone: false, requestsRecheck: false,
-                                 heldForInterruption: true)
-        }
         if apparentlyGone.count >= 3, apparentlyGone.count * 2 > stateCache.knownWindowIDs.count,
            massGoneSkips < 3 {
             massGoneSkips += 1

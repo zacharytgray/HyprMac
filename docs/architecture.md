@@ -507,14 +507,21 @@ hold: `heldWindowIDsSource` names the windows the walk could not hand
 over, every pass asks it and holds the members its list does not carry,
 so a retile, a move onto the workspace, a scratchpad show, the recovery's
 passes and the drift re-apply all keep the held leaf, and no caller can
-forget it. A pass given no list (a removal such as a send to the
+forget it. What discovery holds is not collected from the reasons above:
+`heldWindowIDs` is every known window the last walk missed. One the cycle
+judged gone is no longer known, so nothing can be missing, known and not
+held, whichever path the cycle took. A cycle the mass-gone guard skips
+holds all it missed. `DiscoveryModelTests` checks that over every short
+sequence of events. A pass given no list (a removal such as a send to the
 scratchpad, a resize, a swap, a split toggle, a force insert) holds every
 member of its tree the source names, so it neither reads a hung app's
 window nor writes to one on another Space. A layout restore keeps a held
 member of the live tree as an incumbent instead of dropping its leaf.
 While the session is locked, the displays sleep, or the user session is
 switched out, `computeChanges` treats a missing window as no evidence and
-skips the cycle, and `pollWindowChanges` stops there;
+skips the cycle, and `pollWindowChanges` stops there. It does so before
+any hold is looked at: a hold is a span of time, and one still open when
+the session comes back starts over;
 `WindowManager.systemInterruption` opens and closes that span.
 
 ### Reveal retry

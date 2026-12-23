@@ -451,6 +451,73 @@ final class WindowDiscoveryServiceTests: XCTestCase {
         XCTAssertFalse(back.heldForInterruption)
     }
 
+    /// a night of polls began and ended the same tab hold every ten seconds,
+    /// 4176 times in one log, and asked AX about each window to do it
+    func testALockedSessionAsksNothingAndStartsNoHold() {
+        let access = StubAccessibility()
+        access.stateAnswer = .present
+        let cache = WindowStateCache()
+        let (svc, _, _) = makeService(cache: cache, accessibility: access)
+        let windows = [CGWindowID(1), 2].map { makeWindow(id: $0, pid: 8000) }
+        _ = compute(svc, snapshot: windows, runningPIDs: [8000])
+        svc.isOrderedOutBesideAnother = { _, _ in XCTFail("asked the window server"); return true }
+        svc.noteSystemInterruption(Self.locked)
+
+        for _ in 0..<4 { XCTAssertTrue(compute(svc, snapshot: [], runningPIDs: [8000]).heldForInterruption) }
+
+        XCTAssertTrue(access.queries.isEmpty)
+        XCTAssertNil(svc.secondsUntilAHoldEnds)
+        XCTAssertEqual(svc.heldWindowIDs, [1, 2])
+    }
+
+    /// the five seconds a listed window gets ran on while the displays
+    /// slept, so it was taken out of its tree at the first poll after a wake
+    func testAHoldThatBeganBeforeASleepGetsItsWholeSpanAfterIt() {
+        let access = StubAccessibility()
+        access.stateAnswer = .present
+        let (svc, _, _) = makeService(accessibility: access)
+        var clock = Date(timeIntervalSinceReferenceDate: 0)
+        svc.now = { clock }
+        let one = makeWindow(id: 1, pid: 8000), two = makeWindow(id: 2, pid: 8001)
+        let pids: Set<pid_t> = [8000, 8001]
+        _ = compute(svc, snapshot: [one, two], runningPIDs: pids)
+        XCTAssertTrue(compute(svc, snapshot: [two], runningPIDs: pids).goneIDs.isEmpty)
+
+        svc.noteSystemInterruption(NSWorkspace.screensDidSleepNotification.rawValue)
+        clock.addTimeInterval(3600)
+        _ = compute(svc, snapshot: [], runningPIDs: pids)
+        svc.noteSystemInterruption(NSWorkspace.screensDidWakeNotification.rawValue)
+
+        XCTAssertTrue(compute(svc, snapshot: [two], runningPIDs: pids).goneIDs.isEmpty)
+        clock.addTimeInterval(WindowDiscoveryService.listedHoldSpan - 0.1)
+        XCTAssertTrue(compute(svc, snapshot: [two], runningPIDs: pids).goneIDs.isEmpty)
+        clock.addTimeInterval(0.2)
+        XCTAssertEqual(compute(svc, snapshot: [two], runningPIDs: pids).goneIDs, [1])
+    }
+
+    /// the guard skips the cycle, but the poll goes on to the recovery and
+    /// the drift re-apply, and the user can act: any pass in between ran
+    /// over a walk without those windows and took them out of the tree
+    func testAPassDuringTheMassGoneGuardKeepsEveryLeaf() throws {
+        let screen = MassGoneScreen()
+        let engine = TilingEngine(displayManager: DisplayManager(),
+                                  frameSizingIOFactory: acceptingFrameSizingIOFactory())
+        let (svc, _, _) = makeService()
+        engine.heldWindowIDsSource = { svc.heldWindowIDs }
+        let windows = (1...4).map { makeWindow(id: CGWindowID($0), pid: 8000) }
+        _ = compute(svc, snapshot: windows, runningPIDs: [8000])
+        engine.tileWindows(windows, onWorkspace: 1, screen: screen)
+        let shape = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: screen)).structuralFingerprint()
+
+        let partial = [windows[0]]
+        XCTAssertTrue(compute(svc, snapshot: partial, runningPIDs: [8000]).requestsRecheck)
+        engine.tileWindows(partial, onWorkspace: 1, screen: screen)
+
+        let tree = try XCTUnwrap(engine.existingTree(forWorkspace: 1, screen: screen))
+        XCTAssertEqual(tree.allWindows.map(\.windowID).sorted(), [1, 2, 3, 4])
+        XCTAssertEqual(tree.structuralFingerprint(), shape)
+    }
+
     func testTheSpanLastsUntilEveryReasonHasEnded() {
         let (svc, _, _) = lockFixture()
         svc.noteSystemInterruption(NSWorkspace.screensDidSleepNotification.rawValue)
@@ -2602,4 +2669,10 @@ private final class DiscoveryFramedWindow: HyprWindow {
     }
     override func readPosition() -> (AXError, CGPoint?) { (.success, storedFrame.origin) }
     override func readSize() -> (AXError, CGSize?) { (.success, storedFrame.size) }
+}
+
+private final class MassGoneScreen: SyntheticScreen {
+    override var frame: NSRect { NSRect(x: 0, y: 0, width: 2400, height: 1400) }
+    override var visibleFrame: NSRect { frame }
+    override var localizedName: String { "mass-gone-test" }
 }
