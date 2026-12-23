@@ -147,7 +147,7 @@ final class AXErrorDeciderTests: XCTestCase {
         }
     }
 
-    func testTheResendStopsOnAnyNudgeAnswerButSuccess() {
+    func testTheResendStopsOnAnyNudgeAnswerButSuccessAndARefusal() {
         let target = CGSize(width: 500, height: 400)
         for e in allAXErrors {
             var writes: [CGSize] = []
@@ -155,7 +155,7 @@ final class AXErrorDeciderTests: XCTestCase {
                 writes.append(size)
                 return writes.count == 1 ? e : .notEnoughPrecision
             }
-            if e.rawValue == success {
+            if e.rawValue == success || e.rawValue == attributeUnsupported {
                 XCTAssertEqual(writes, [CGSize(width: 499, height: 400), target])
                 XCTAssertEqual(answer, .notEnoughPrecision)
             } else {
