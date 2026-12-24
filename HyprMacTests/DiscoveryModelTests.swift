@@ -97,9 +97,12 @@ final class DiscoveryModelTests: XCTestCase {
         var dark: Bool { locked || blank }
         var shown: Set<CGWindowID> { dark ? [] : Set(place.filter { $0.value == .shown }.keys) }
 
+        /// answers no AX read. 100, 200 and 300 can be real processes here
+        private static let noApp = AXUIElementCreateApplication(0)
+
         func snapshot() -> [HyprWindow] {
             shown.sorted().map { id in
-                let w = makeWindow(id: id, pid: Self.owners[id]!)
+                let w = HyprWindow(element: Self.noApp, windowID: id, ownerPID: Self.owners[id]!)
                 w.cachedFrame = CGRect(x: 300 * CGFloat(id), y: 0, width: 280, height: 700)
                 return w
             }
