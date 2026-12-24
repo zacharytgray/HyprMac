@@ -2702,6 +2702,39 @@ the holder quits, so trust it only while `lsof` shows a process. If the line
 says `another copy of HyprMac is running` with no name, the holder had not
 written it yet. See "Single instance" in `docs/architecture.md`.
 
+### Settings opened at login (#135)
+
+No code in a launch opens Settings, and a stand-in app with the same scenes
+stayed closed on macOS 15 and 27, with a simulated login-item launch too.
+Without a click in HyprMac, only a reopen opens it
+(`applicationShouldHandleReopen`). macOS sends one when a second launch request reaches a copy that is running or still
+starting. Two requests at login therefore open Settings with nobody asking.
+Things that can send the second one:
+
+- Show in Dock is on, so macOS puts HyprMac on its list of apps to reopen at
+  login, and Launch at login starts it too. With Show in Dock off it isn't on
+  that list.
+- the Nix launchd agent and Launch at login are both on (`docs/nix.md`)
+- another tool or script opens HyprMac at login
+
+None of these has been watched on a real login yet. Each reopen logs a
+`.notice` under `lifecycle`:
+
+```
+reopen: opening Settings, 0.0 s after launch, launched as a login item, sent by loginwindow (pid 412)
+```
+
+Read it after the login:
+
+```sh
+/usr/bin/log show --last 10m --predicate \
+  'subsystem BEGINSWITH "com.zachgray.HyprMac" AND eventMessage BEGINSWITH "reopen:"'
+```
+
+A small age means the two requests came together. The sender is who asked; a
+short-lived one such as `open` reads `pid <n>, name unknown`. No line at all
+means the window came some other way.
+
 ## Retile churn / full-screen flicker
 
 Symptom: two tiled windows, one keeps snapping full-screen and back

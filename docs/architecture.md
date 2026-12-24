@@ -1758,7 +1758,9 @@ under two bundle ids.
 
 macOS does not prevent it. LaunchServices folds a second launch into the
 running app only when the launch goes through it and names the same bundle
-path. Then the running app gets a reopen, which shows Settings. These all
+path. Then the running app gets a reopen, which shows Settings, even when
+the two launches come together at login (`docs/debugging.md`, "Settings
+opened at login"). These all
 start a second process instead:
 
 - a launchd agent that runs `Contents/MacOS/HyprMac` directly, as the Home
