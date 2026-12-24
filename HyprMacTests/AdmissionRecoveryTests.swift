@@ -907,32 +907,49 @@ final class AdmissionRecoveryTests: XCTestCase {
         XCTAssertEqual(harness.floated.map(\.reason), [AdmissionRecovery.fitDropCause])
     }
 
-    /// only a window the fit check left out is moved before it floats. a
-    /// fixed size, a newcomer the retry gave up on and one smart insert
-    /// refused float where they stand, as next, even off their screen
-    func testOnlyAWindowTheFitCheckLeftOutIsMovedOnScreenBeforeItFloats() throws {
-        for path in ["fixedSize", "fallback", "smartInsert", "fitRefused"] {
-            try setUpWithError()
-            var placed: [CGWindowID] = []
-            recovery.usableFrame = { _ in CGRect(x: 0, y: 0, width: 1000, height: 700) }
-            recovery.frameOf = { _ in CGRect(x: 999, y: 699, width: 480, height: 400) }
-            recovery.placeOnScreen = { window, _, _ in placed.append(window.windowID) }
-            switch path {
-            case "fixedSize":
-                recovery.isResizable = { _ in false }
-                recovery.note(failedAdmission([26]))
-            case "fallback":
-                recovery.note(failedAdmission([26]))
-            default:
-                var result = failedAdmission([], failure: nil, restored: [], refused: [26])
-                if path == "fitRefused" { result.fitRefusedIDs = [26] }
-                recovery.note(result)
-            }
-            harness.fire()
+    /// a window from a hidden workspace that got no slot floated in the hide
+    /// corner. Preview's stood there from 14:12 to 08:34 the next day: with no
+    /// frame saved for it, no switch in between could bring it back
+    func testAWindowNoDisplayShowsIsBroughtOnScreenBeforeItFloats() throws {
+        for path in Self.floatPaths {
+            let placed = try floatFromOffScreen(path, onAnotherDisplay: false)
+            XCTAssertEqual(placed, [26], path)
+        }
+    }
 
-            XCTAssertEqual(harness.floated.map(\.id), [26], path)
+    /// one that stands on another display is visible, and stays there unless
+    /// the fit check left it out
+    func testAWindowOnAnotherDisplayFloatsWhereItStands() throws {
+        for path in Self.floatPaths {
+            let placed = try floatFromOffScreen(path, onAnotherDisplay: true)
             XCTAssertEqual(placed, path == "fitRefused" ? [26] : [], path)
         }
+    }
+
+    private static let floatPaths = ["fixedSize", "fallback", "smartInsert", "fitRefused"]
+
+    private func floatFromOffScreen(_ path: String, onAnotherDisplay: Bool) throws -> [CGWindowID] {
+        try setUpWithError()
+        var placed: [CGWindowID] = []
+        recovery.usableFrame = { _ in CGRect(x: 0, y: 0, width: 1000, height: 700) }
+        recovery.frameOf = { _ in CGRect(x: 999, y: 699, width: 480, height: 400) }
+        recovery.isOnAnyDisplay = { _ in onAnotherDisplay }
+        recovery.placeOnScreen = { window, _, _ in placed.append(window.windowID) }
+        switch path {
+        case "fixedSize":
+            recovery.isResizable = { _ in false }
+            recovery.note(failedAdmission([26]))
+        case "fallback":
+            recovery.note(failedAdmission([26]))
+        default:
+            var result = failedAdmission([], failure: nil, restored: [], refused: [26])
+            if path == "fitRefused" { result.fitRefusedIDs = [26] }
+            recovery.note(result)
+        }
+        harness.fire()
+
+        XCTAssertEqual(harness.floated.map(\.id), [26], path)
+        return placed
     }
 
     func testAFloatOffScreenIsCenteredFirst() {
