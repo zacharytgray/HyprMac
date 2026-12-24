@@ -2249,6 +2249,32 @@ final class RefusedSizeResendTests: XCTestCase {
         XCTAssertFalse(HyprWindow.hasSize(CGSize(width: 1496, height: 931), CGSize(width: 1496, height: 932)))
     }
 
+    /// Dia moved to another display: macOS may cut the window there, the
+    /// server still shows the old size, and Dia ignores a size it had last
+    func testASizeThatLooksRightIsStillResentAfterADisplayChange() {
+        let size = CGSize(width: 744, height: 932)
+        XCTAssertTrue(HyprWindow.needsNoResend(server: size, size, crossedDisplays: false))
+        XCTAssertFalse(HyprWindow.needsNoResend(server: size, size, crossedDisplays: true))
+        XCTAssertFalse(HyprWindow.needsNoResend(server: nil, size, crossedDisplays: false))
+    }
+
+    func testAMoveCrossesDisplaysOnlyFromOneItStandsOn() {
+        let laptop = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let wide = CGRect(x: 1512, y: 0, width: 3440, height: 1440)
+        func crosses(_ frame: CGRect?, _ x: CGFloat) -> Bool {
+            HyprWindow.crossesDisplays(from: frame, to: CGPoint(x: x, y: 38), displays: [laptop, wide])
+        }
+        let onLaptop = CGRect(x: 8, y: 38, width: 744, height: 932)
+        XCTAssertTrue(crosses(onLaptop, 1520))
+        XCTAssertFalse(crosses(onLaptop, 760), "a swap on one display")
+        // the hide corner is on the ultrawide, whatever display the
+        // workspace is on. a reveal must keep skipping
+        let parked = CGRect(x: wide.maxX - 1, y: wide.maxY - 1, width: 744, height: 932)
+        XCTAssertFalse(crosses(parked, 8))
+        XCTAssertFalse(crosses(parked, 1520))
+        XCTAssertTrue(crosses(nil, 8), "unknown: resend")
+    }
+
     func testAResendThatIsRefusedAgainReportsTheRefusal() {
         let error = HyprWindow.resendRefusedSize(CGSize(width: 744, height: 839)) { _ in .attributeUnsupported }
         XCTAssertEqual(error, .attributeUnsupported)

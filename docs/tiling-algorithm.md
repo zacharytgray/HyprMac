@@ -656,7 +656,10 @@ an equal write. So the code is not evidence either way.
 
 `HyprWindow.writeSize` asks the window server first. A window that has the
 size already is not written again: most are on a reveal, where only the
-position changes. One that does not gets one point narrower and then the
+position changes. The first size after a move to another display is resent
+whatever the server shows: it may still show the size from before the move
+(`needsNoResend`). A parked window stands on no display, so a reveal is no
+such move. A window without the size gets one point narrower and then the
 target (`resendRefusedSize`). The target follows a refused nudge too, since a
 refused write can land: Gemini refuses every size and takes it. Either way
 the window becomes a suspect.
