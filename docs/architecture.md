@@ -1094,7 +1094,8 @@ Max BSP depth is 3 by default (smallest slot = 1/8 of screen), and each
 monitor can set 1 to 7 in Settings. Beyond that, smart
 insert finds no fitting leaf. The pass reports the window as refused on its
 `AdmissionResult`; nothing routes it elsewhere, and `AdmissionRecovery`
-gives it one bounded retry and then floats it where it stands. A retry
+gives it one bounded retry and then floats it where it stands, or centered
+on its screen when no display shows it. A retry
 refused on some of its newcomers floats only those and runs the pass again
 for the rest, at most three times.
 
@@ -1152,7 +1153,8 @@ recovery floats them in place at its next turn (`cause=fitDrop`), with no
 retry, rule prompt or shake. A window the fit check left out that stands
 mostly off its screen is centered on it first: a fit drop, or a newcomer
 in `AdmissionResult.fitRefusedIDs` (the recovery's `fitRefused`). Every
-other recovery float stays where it stands, as in next. A rebuild names
+other recovery float stays where it stands, on another display too, and is
+centered on its screen only when no display shows it. A rebuild names
 the arrivals it left out for fit in `rebuildFitDroppedNewcomers`. When
 its visible pass is refused (`.rejected`, next's shape), only those go to
 the recovery. A newcomer smart insert found no slot for is not handed

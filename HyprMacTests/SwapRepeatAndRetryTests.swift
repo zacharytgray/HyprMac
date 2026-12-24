@@ -120,7 +120,7 @@ final class SwapAutorepeatTests: XCTestCase {
         var actions: [Action] = []
         manager.onAction = { [unowned manager] action in
             actions.append(action)
-            if action == .resizeDirection(.right) { manager.resizeStopped() }
+            if action == .resizeDirection(.right) { manager.resizeStopped(1) }
         }
 
         XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow)))
@@ -146,7 +146,7 @@ final class SwapAutorepeatTests: XCTestCase {
         var actions: [Action] = []
         manager.onAction = { [unowned manager] action in
             actions.append(action)
-            if action == .resizeDirection(.right) { manager.resizeStopped() }
+            if action == .resizeDirection(.right) { manager.resizeStopped(1) }
         }
 
         for _ in 0..<4 { XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow))) }
@@ -162,7 +162,7 @@ final class SwapAutorepeatTests: XCTestCase {
         var actions: [Action] = []
         manager.onAction = { [unowned manager] action in
             actions.append(action)
-            if action == .resizeDirection(.right) { manager.resizeStopped() }
+            if action == .resizeDirection(.right) { manager.resizeStopped(1) }
         }
 
         XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow)))
@@ -173,6 +173,74 @@ final class SwapAutorepeatTests: XCTestCase {
         drainMain()
         XCTAssertEqual(actions, [.resizeDirection(.right), .resizeDirection(.left), .resizeDirection(.right),
                                  .focusDirection(.left), .resizeDirection(.right)])
+    }
+
+    /// released at the limit, then Hypr+arrow held and Ctrl+Shift added: the
+    /// whole new hold is repeats, and the press they follow is an old one
+    func testAHoldThatStartsAsAnotherChordIsNotTheStoppedOne() {
+        // what went down before Ctrl+Shift: a focus chord, or a plain arrow
+        for hyprFirst in [true, false] {
+            let manager = manager()
+            var resizes = 0
+            var stops = true
+            manager.onAction = { [unowned manager] action in
+                guard case .resizeDirection = action else { return }
+                resizes += 1
+                if stops { manager.resizeStopped(1) }
+            }
+            XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow)))
+            if hyprFirst {
+                // the focus chord goes down while the step still runs
+                XCTAssertNil(manager.handleEvent(.keyDown, chord(kVK_RightArrow, shift: false)))
+                drainMain()
+            } else {
+                drainMain()
+                manager.resetTrackingAfterTapInterruption()
+                XCTAssertNotNil(manager.handleEvent(.keyDown, chord(kVK_RightArrow, shift: false)))
+                XCTAssertNil(manager.handleEvent(.keyDown, CGEvent(
+                    keyboardEventSource: nil, virtualKey: CGKeyCode(HyprKey.capsLock.keyCode), keyDown: true)!))
+            }
+            stops = false
+            for _ in 0..<2 {
+                XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow, isRepeat: true)))
+                drainMain()
+            }
+            XCTAssertEqual(resizes, 3, "hypr first: \(hyprFirst)")
+        }
+    }
+
+    /// a repeat the other way is not the hold that stopped either
+    func testARepeatTheOtherWayRunsAfterAStop() {
+        let manager = manager()
+        var actions: [Action] = []
+        manager.onAction = { [unowned manager] action in
+            actions.append(action)
+            if action == .resizeDirection(.right) { manager.resizeStopped(1) }
+        }
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow)))
+        drainMain()
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_LeftArrow, isRepeat: true)))
+        drainMain()
+        XCTAssertEqual(actions, [.resizeDirection(.right), .resizeDirection(.left)])
+    }
+
+    /// a click or a hover moves the focus without a key. the press queued
+    /// for the other window is not the one that hit the limit
+    func testAQueuedPressRunsWhenTheFocusMovedToAnotherWindow() {
+        for moved in [true, false] {
+            let manager = manager()
+            var focused: CGWindowID = 1
+            var steps: [CGWindowID] = []
+            manager.isFocused = { $0 == focused }
+            manager.onAction = { [unowned manager] _ in
+                steps.append(focused)
+                manager.resizeStopped(focused)
+                if moved { focused = 2 }
+            }
+            for _ in 0..<3 { XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow))) }
+            drainMain()
+            XCTAssertEqual(steps, moved ? [1, 2] : [1], "the third press is behind window 2's own stop")
+        }
     }
 
     /// a queued resize that never reaches the engine (tiling paused, no

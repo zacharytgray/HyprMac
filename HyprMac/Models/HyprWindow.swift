@@ -370,10 +370,18 @@ class HyprWindow: Equatable, Hashable {
         AXUIElementSetMessagingTimeout(element, Float(timeout))
     }
 
+    /// Whether the last position write took the window to another display,
+    /// or may have: a window that never refused a write is not looked up.
+    /// The next size write uses it up.
+    private var crossedDisplays = false
+
     func writePosition(_ point: CGPoint) -> AXError {
         var point = point
         guard let value = AXValueCreate(.cgPoint, &point) else { return .illegalArgument }
         cachedFrame = nil
+        crossedDisplays = !FrameSuspects.shared.contains(FrameSuspects.Key(pid: ownerPID, windowID: windowID))
+            || Self.crossesDisplays(from: WindowStacking.bounds(of: windowID), to: point,
+                                    displays: Self.displayBounds())
         let error = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
         // recorded when the answer returns, as a size write's is, so a
         // caller that stops on its deadline cannot lose it
@@ -384,6 +392,8 @@ class HyprWindow: Equatable, Hashable {
     }
 
     func writeSize(_ size: CGSize) -> AXError {
+        let crossed = crossedDisplays
+        crossedDisplays = false
         let error = setSize(size)
         // the resend below can hide this answer behind a success code. the
         // window gave it all the same, so it is marked by identity, not on
@@ -395,7 +405,7 @@ class HyprWindow: Equatable, Hashable {
         // the reads here are the window server's, about 0.2 ms each and no
         // call into the app. an AX read would wait on the app again, outside
         // the attempt's timeout bookkeeping
-        if let bounds = WindowStacking.bounds(of: windowID), Self.hasSize(bounds.size, size) {
+        if Self.needsNoResend(server: WindowStacking.bounds(of: windowID)?.size, size, crossedDisplays: crossed) {
             hyprLog(.debug, .tiling, "size write refused: wid=\(windowID) pid=\(ownerPID)"
                     + " size=\(Int(size.width))x\(Int(size.height)) — the window has it, nothing resent")
             return error
@@ -434,14 +444,39 @@ class HyprWindow: Equatable, Hashable {
     /// The target follows a refused nudge as well. Gemini answers every size
     /// write with -25205 and carries it out, so stopping there left its
     /// window a point narrower than its tile, and a point more with each
-    /// rollback. Only an app that did not answer, or a window that is gone,
-    /// is not asked again.
+    /// rollback. Any other answer ends it: the app did not answer, the
+    /// window is gone, access was denied, or an error nobody knows.
     static func resendRefusedSize(_ size: CGSize, write: (CGSize) -> AXError) -> AXError {
         let nudge = write(CGSize(width: max(size.width - 1, 1), height: size.height))
         switch AXFault.classify(nudge, .write) {
         case .none, .refused: return write(size)
         default: return nudge
         }
+    }
+
+    /// Whether a refused size write is left at that: the window server shows
+    /// the size. Not right after a move to another display. macOS may have
+    /// cut the window there, the server can still show the size from before,
+    /// and Dia does nothing for a size it was asked for last.
+    static func needsNoResend(server: CGSize?, _ wanted: CGSize, crossedDisplays: Bool) -> Bool {
+        guard let server, !crossedDisplays else { return false }
+        return hasSize(server, wanted)
+    }
+
+    /// Whether moving a window from `frame` to `point` changes its display.
+    /// A parked window stands on none, so a reveal is no crossing. An
+    /// unknown frame counts as one.
+    static func crossesDisplays(from frame: CGRect?, to point: CGPoint, displays: [CGRect]) -> Bool {
+        guard let frame else { return true }
+        let standing = displays.filter { frame.isSubstantiallyVisible(on: $0) }
+        return !standing.isEmpty && !standing.contains { $0.contains(point) }
+    }
+
+    private static func displayBounds() -> [CGRect] {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(UInt32(ids.count), &ids, &count)
+        return ids.prefix(Int(count)).map(CGDisplayBounds)
     }
 
     /// Whether a window of `actual` size has the size it was asked for. The

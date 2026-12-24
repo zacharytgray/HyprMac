@@ -850,8 +850,9 @@ final class AdmissionRecovery {
         }
     }
 
-    /// Second failure. A readable visible newcomer is left floating exactly
-    /// where it is; it is not sent anywhere.
+    /// Second failure. A readable visible newcomer is left floating where it
+    /// is; it is not sent to another workspace. One that no display shows is
+    /// centered on its screen first (`bringOnScreen`).
     /// - Returns: whether it actually floated the window.
     @discardableResult
     private func finish(_ id: CGWindowID, retryFailure: FrameSizingFailure?) -> Bool {

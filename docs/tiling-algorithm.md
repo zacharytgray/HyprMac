@@ -173,8 +173,10 @@ retries, drift re-applies) never shake.
 That stop also ends the hold: the engine reports it (`onResizeStopped`), and
 `ResizeRepeatGate` skips the remaining key repeats and the presses queued
 right behind it in that direction. A press queued after a step the other way
-or after another action still runs. The next real press tries again, because
-an app's minimum can change. Repeats are also dropped while a resize is queued or
+or another key still runs, and so does one made after the focus moved to
+another window. The next real press tries again, because an app's minimum can
+change. A pass nothing refused, such as a timeout, does not end the hold.
+Repeats are also dropped while a resize is queued or
 running, so none are left to run after the key comes up. Before, each repeat
 wrote the too-narrow layout and put it back, and the queue kept two windows
 bouncing for seconds.
@@ -654,7 +656,10 @@ an equal write. So the code is not evidence either way.
 
 `HyprWindow.writeSize` asks the window server first. A window that has the
 size already is not written again: most are on a reveal, where only the
-position changes. One that does not gets one point narrower and then the
+position changes. The first size after a move to another display is resent
+whatever the server shows: it may still show the size from before the move
+(`needsNoResend`). A parked window stands on no display, so a reveal is no
+such move. A window without the size gets one point narrower and then the
 target (`resendRefusedSize`). The target follows a refused nudge too, since a
 refused write can land: Gemini refuses every size and takes it. Either way
 the window becomes a suspect.
