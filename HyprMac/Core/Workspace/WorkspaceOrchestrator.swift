@@ -1367,8 +1367,8 @@ final class WorkspaceOrchestrator {
     }
 
     /// Focus the best remaining window on `screen`'s active workspace
-    /// after `movedID` left it. Prefers tiled windows; hides the chrome
-    /// when the workspace emptied out.
+    /// after `movedID` left it (`refocusPick`); hides the chrome when the
+    /// workspace emptied out.
     private func refocusAfterMove(on screen: NSScreen, excluding movedID: CGWindowID) {
         guard !workspaceManager.isMonitorDisabled(screen) else { return }
         let ws = workspaceManager.workspaceForScreen(screen)
@@ -1376,8 +1376,8 @@ final class WorkspaceOrchestrator {
             .subtracting(stateCache.hiddenWindowIDs)
             .subtracting([movedID])
             .filter { stateCache.cachedWindows[$0] != nil }
-            .sorted()
-        let pick = remaining.first { !stateCache.floatingWindowIDs.contains($0) } ?? remaining.first
+        let pick = Self.refocusPick(among: remaining, floating: stateCache.floatingWindowIDs,
+                                    recent: focusController.recentIDs)
         guard let wid = pick, let w = stateCache.cachedWindows[wid] else {
             focusBorder.hide(); dimmingOverlay.hideAll()
             return
@@ -1385,6 +1385,17 @@ final class WorkspaceOrchestrator {
         w.focusWithoutRaise()
         focusController.recordFocus(wid, reason: "moveToWorkspace-refocus")
         updateFocusBorder(w)
+    }
+
+    /// The window that takes focus when the focused one is sent away: the
+    /// tile focused last before it, else the floater, else the lowest id.
+    /// The lowest id alone was the oldest window, so sending two windows
+    /// away in a row moved one the user had not touched.
+    static func refocusPick(among ids: Set<CGWindowID>, floating: Set<CGWindowID>,
+                            recent: [CGWindowID]) -> CGWindowID? {
+        let tiled = ids.subtracting(floating)
+        return DirectionalGeometry.entryWindow(among: tiled.isEmpty ? ids : tiled, recent: recent,
+                                               frontToBack: nil)
     }
 
     // MARK: - batch move (layout restore)
