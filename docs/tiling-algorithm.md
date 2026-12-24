@@ -1905,7 +1905,11 @@ edge and squeezed B to 417 pt. A corner drag moves at most one split per
 axis. An edge the drag left within 3 points of where it was
 (`TiledDragSnapshot.heldEdgeTolerance`) moves nothing, even if the window
 was not exactly on its slot: a terminal 12 pt short of its slot, dragged by
-its right edge, used to move the split under its bottom edge too. Where no two ancestors share an axis, as in a three-window dwindle,
+its right edge, used to move the split under its bottom edge too. A split
+line that would move less than a point stays
+(`TilingConfig.manualResizeMinimumMove`), and one never moves against the
+drag: that terminal dragged 8 pt wider still ends 4 pt inside the line, which
+stays where it is. Where no two ancestors share an axis, as in a three-window dwindle,
 the ratios are the same as before.
 
 The candidate's layout gets the known-minimum ratio adjustment. If a known

@@ -627,6 +627,29 @@ final class BSPTreeTests: XCTestCase {
         XCTAssertFalse(tree.root.userSetRatio)
     }
 
+    /// a terminal 12 pt short of its slot, dragged one 8 pt cell wider: its
+    /// edge is still 4 pt inside the split line, which must not come in
+    func testAShortDragOutwardNeverPullsTheSplitIn() {
+        let rect = CGRect(x: 0, y: 34, width: 1512, height: 948)
+        for (id, edge, short, drag) in [(CGWindowID(1), DraggedEdge.maxX, CGFloat(-12), CGFloat(8)),
+                                        (2, .minX, 12, -8)] {
+            let tree = resizeTree(2, axes: [.horizontal], ratios: [0.5])
+            let before = dragged(slot(id, in: tree, rect: rect), [edge], by: short)
+            tree.applyResizeDelta(for: window(id, in: tree), newFrame: dragged(before, [edge], by: drag),
+                                  in: rect, gap: defaultGap, padding: defaultPadding, before: before)
+            XCTAssertEqual(tree.root.splitRatio, 0.5, "\(id)")
+            XCTAssertFalse(tree.root.userSetRatio, "\(id)")
+
+            // past the line it moves, to where the edge was let go
+            let past = dragged(before, [edge], by: drag * 3)
+            tree.applyResizeDelta(for: window(id, in: tree), newFrame: past,
+                                  in: rect, gap: defaultGap, padding: defaultPadding, before: before)
+            let moved = slot(id, in: tree, rect: rect)
+            XCTAssertEqual(edge == .maxX ? moved.maxX : moved.minX,
+                           edge == .maxX ? past.maxX : past.minX, accuracy: 0.5, "\(id)")
+        }
+    }
+
     func testDraggingTheInnerLeftLeafsRightEdgeLeavesTheRootSplit() {
         let tree = resizeTree(3, axes: [.horizontal, .horizontal], ratios: [0.5, 0.3747])
         let original = slot(2, in: tree, rect: ultrawide)
