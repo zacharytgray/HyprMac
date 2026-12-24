@@ -4883,6 +4883,10 @@ class TilingEngine {
         return outcome
     }
 
+    /// Set by `WindowManager`: a keyboard resize stopped short, so a held
+    /// key has nothing left to do.
+    var onResizeStopped: (() -> Void)?
+
     /// Resize the focused window by moving the nearest matching-axis split
     /// boundary in `direction`. Walks from the leaf upward to find the first
     /// ancestor whose split direction matches the resize axis, then shifts
@@ -4890,6 +4894,8 @@ class TilingEngine {
     /// `userSetRatio = true` so the adjustment survives retiles.
     ///
     /// Returns the layout's outcome, or nil when no split moved.
+    /// `onResizeStopped` fires when the split did not end up where the step
+    /// put it: a window's minimum took it back, or the pass was refused.
     @discardableResult
     func resizeInDirection(_ window: HyprWindow, direction: Direction,
                            onWorkspace workspace: Int, screen: NSScreen) -> LayoutApplicationOutcome? {
@@ -4905,7 +4911,7 @@ class TilingEngine {
         let positive = (direction == .right || direction == .down)
 
         var node = leaf
-        var didResize = false
+        var moved: (split: BSPNode, ratio: CGFloat)?
         while let parent = node.parent {
             guard let parentRect = t.rectForNode(parent, in: rect, gap: gapSize, padding: outerPadding) else {
                 node = parent
@@ -4925,15 +4931,23 @@ class TilingEngine {
             guard newRatio != parent.splitRatio else { break }
             parent.splitRatio = newRatio
             parent.userSetRatio = true
-            didResize = true
+            moved = (parent, newRatio)
             hyprLog(.debug, .tiling, "resizeDirection \(direction): ratio → \(String(format: "%.2f", newRatio))")
             break
         }
 
-        guard didResize else { return nil }
+        guard let moved else { return nil }
         let outcome = retile(key: key, screen: screen, generation: generation,
                              keepsPreShape: true, fitSource: "resize")
-        if case .accepted = outcome { return outcome }
+        if case .accepted = outcome {
+            if abs(moved.split.splitRatio - moved.ratio) > 0.0001 {
+                hyprLog(.debug, .tiling, "resizeDirection \(direction): stopped at \(String(format: "%.4f", moved.split.splitRatio))"
+                        + " — a window's minimum")
+                onResizeStopped?()
+            }
+            return outcome
+        }
+        onResizeStopped?()
         if layoutGeneration == generation { t.restore(snapshot) }
         return outcome
     }

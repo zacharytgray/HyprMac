@@ -169,6 +169,14 @@ asks a window to shrink below what it takes stops at that width, with no
 shake. Background passes (discovery retiles, admissions, the recovery's
 retries, drift re-applies) never shake.
 
+That stop also ends the hold: the engine reports it (`onResizeStopped`), and
+`ResizeRepeatGate` skips the remaining key repeats and the presses already
+queued in that direction. The next real press tries again, because an app's
+minimum can change. Repeats are also dropped while a resize is queued or
+running, so none are left to run after the key comes up. Before, each repeat
+wrote the too-narrow layout and put it back, and the queue kept two windows
+bouncing for seconds.
+
 Toggle split and the keyboard resize run as in 67cf0c6. They start a
 layout generation, change the tree and retile with next's pre-shape
 (`keepsPreShape`). Next's adjusted pass may settle a refusal, and may give
