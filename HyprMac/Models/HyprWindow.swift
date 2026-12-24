@@ -627,6 +627,10 @@ class HyprWindow: Equatable, Hashable {
         AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
     }
 
+    /// Which window the queued re-assert in `focus()` still speaks for.
+    /// main thread
+    static var reassert = FocusReassert()
+
     /// Bring this window forward and give it keyboard focus, raising
     /// it above the other windows of its app and activating the app
     /// itself if it is not already frontmost.
@@ -641,6 +645,8 @@ class HyprWindow: Equatable, Hashable {
         let app = NSRunningApplication(processIdentifier: ownerPID)
         let alreadyActive = app?.isActive ?? false
         let wid = windowID
+
+        Self.reassert.requested(wid)
 
         let raiseRC = AXUIElementPerformAction(element, kAXRaiseAction as CFString)
         let mainRC = AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
@@ -672,6 +678,12 @@ class HyprWindow: Equatable, Hashable {
             }
             let el = element
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                // a busy main thread runs this late, after focus went on to
+                // another window or the workspace was left again
+                guard Self.reassert.stands(for: wid) else {
+                    hyprLog(.debug, .focus, "focus(\(wid)) re-assert dropped — focus has moved on")
+                    return
+                }
                 let r2 = AXUIElementPerformAction(el, kAXRaiseAction as CFString)
                 let m2 = AXUIElementSetAttributeValue(el, kAXMainAttribute as CFString, kCFBooleanTrue)
                 let f2 = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
@@ -690,6 +702,7 @@ class HyprWindow: Equatable, Hashable {
         if leftToModal("focusWithoutRaise") { return }
         Self.activationObserver?(ownerPID)
         let wid = windowID
+        Self.reassert.moved(to: wid)
 
         // window-level AX: doesn't raise on its own — kAXRaiseAction is what raises.
         let mainRC = AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
@@ -802,4 +815,22 @@ class HyprWindow: Equatable, Hashable {
     func hash(into hasher: inout Hasher) {
         hasher.combine(windowID)
     }
+}
+
+/// The window `HyprWindow.focus()` was last asked for, until focus goes to
+/// another one. `focus()` writes raise, main and focused a second time 50 ms
+/// later, because the app's activation can undo the first. Those writes are
+/// right only while nothing else has taken focus: the user's click, hover, a
+/// second switch.
+struct FocusReassert {
+    private var windowID: CGWindowID = 0
+
+    mutating func requested(_ id: CGWindowID) { windowID = id }
+
+    /// Focus is on `id` now, whoever moved it.
+    mutating func moved(to id: CGWindowID) {
+        if id != windowID { windowID = 0 }
+    }
+
+    func stands(for id: CGWindowID) -> Bool { id != 0 && id == windowID }
 }

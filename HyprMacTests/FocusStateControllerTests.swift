@@ -383,3 +383,41 @@ final class FocusBracketDimensionTests: XCTestCase {
         XCTAssertFalse(brackets.isVisible)
     }
 }
+
+/// `focus()` writes raise and focus a second time 50 ms later. In a log one
+/// of 96 ran a second late, after focus had gone on, and raised the old window
+final class FocusReassertTests: XCTestCase {
+    func testItRunsWhileNothingElseTookFocus() {
+        var reassert = FocusReassert()
+        reassert.requested(1)
+        reassert.moved(to: 1) // the caller records the focus it asked for
+        XCTAssertTrue(reassert.stands(for: 1))
+    }
+
+    func testItIsDroppedOnceFocusWentElsewhereAndStaysDropped() {
+        var reassert = FocusReassert()
+        reassert.requested(1)
+        reassert.moved(to: 2)
+        XCTAssertFalse(reassert.stands(for: 1))
+        reassert.moved(to: 1)
+        XCTAssertFalse(reassert.stands(for: 1), "that focus made its own writes")
+    }
+
+    func testASecondFocusTakesOver() {
+        var reassert = FocusReassert()
+        reassert.requested(1)
+        reassert.requested(2)
+        XCTAssertFalse(reassert.stands(for: 1))
+        XCTAssertTrue(reassert.stands(for: 2))
+    }
+
+    /// a click, hover and a switch all end in the focus record
+    func testTheFocusRecordEndsIt() {
+        let focus = FocusStateController(focusBorder: FocusBorder())
+        HyprWindow.reassert.requested(1)
+        focus.recordFocus(1, reason: "test")
+        XCTAssertTrue(HyprWindow.reassert.stands(for: 1))
+        focus.recordFocus(2, reason: "test")
+        XCTAssertFalse(HyprWindow.reassert.stands(for: 1))
+    }
+}
