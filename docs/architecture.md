@@ -521,7 +521,9 @@ While the session is locked, the displays sleep, or the user session is
 switched out, `computeChanges` treats a missing window as no evidence and
 skips the cycle, and `pollWindowChanges` stops there. It does so before
 any hold is looked at: a hold is a span of time, and one still open when
-the session comes back starts over;
+the interruption begins starts over after it. Until it ends every known
+window counts as held, so an app that quits before the first poll of a
+lock retiles nothing away;
 `WindowManager.systemInterruption` opens and closes that span.
 
 ### Reveal retry

@@ -273,7 +273,14 @@ final class WindowDiscoveryService {
     /// cycle judged gone is no longer known, so one that was missing and is
     /// still known is held. A cycle that judges nothing (a locked session,
     /// the mass-gone guard) holds everything it missed.
-    var heldWindowIDs: Set<CGWindowID> { missingFromWalk.intersection(stateCache.knownWindowIDs) }
+    ///
+    /// Through a lock or a display sleep it is every known window: the first
+    /// poll comes seconds after the lock, and an app that quits before it
+    /// retiles over an empty walk. The caller takes out what its walk read.
+    var heldWindowIDs: Set<CGWindowID> {
+        isSessionInterrupted ? stateCache.knownWindowIDs
+            : missingFromWalk.intersection(stateCache.knownWindowIDs)
+    }
 
     /// How long until the earliest off-screen or tab hold runs out, so the
     /// caller can poll then rather than at the next reconcile. nil without
@@ -631,6 +638,8 @@ final class WindowDiscoveryService {
 
     /// Forget how long the timed holds have run. A window still missing at
     /// the first poll after an interruption gets its whole span from there.
+    /// Done when the interruption begins: no hold starts during one, and a
+    /// Mac that goes to sleep with its displays may not poll before it wakes.
     private func restartHoldSpans() {
         listedSince.removeAll()
         tabHolds.removeAll()
@@ -645,6 +654,7 @@ final class WindowDiscoveryService {
             guard interruptions[span.reason] == nil else { return }
             interruptions[span.reason] = now()
             if !wasActive {
+                restartHoldSpans()
                 interruptionHoldLogged = false
                 hyprLog(.notice, .discovery, "session interruption began (\(span.reason))"
                         + " — missing windows are not marked gone until it ends")
@@ -725,7 +735,6 @@ final class WindowDiscoveryService {
         // of polls began and ended the same tab hold every ten seconds
         let unseen = missing.subtracting(unreadable)
         if !unseen.isEmpty, sessionInterruptionActive() {
-            restartHoldSpans()
             let line = "session interruption: \(unseen.count)/\(stateCache.knownWindowIDs.count)"
                 + " known windows missing — holding them, nothing marked gone"
             hyprLog(interruptionHoldLogged ? .debug : .notice, .discovery, line)
