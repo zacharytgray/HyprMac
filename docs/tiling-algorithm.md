@@ -173,8 +173,10 @@ retries, drift re-applies) never shake.
 That stop also ends the hold: the engine reports it (`onResizeStopped`), and
 `ResizeRepeatGate` skips the remaining key repeats and the presses queued
 right behind it in that direction. A press queued after a step the other way
-or after another action still runs. The next real press tries again, because
-an app's minimum can change. Repeats are also dropped while a resize is queued or
+or another key still runs, and so does one made after the focus moved to
+another window. The next real press tries again, because an app's minimum can
+change. A pass nothing refused, such as a timeout, does not end the hold.
+Repeats are also dropped while a resize is queued or
 running, so none are left to run after the key comes up. Before, each repeat
 wrote the too-narrow layout and put it back, and the queue kept two windows
 bouncing for seconds.

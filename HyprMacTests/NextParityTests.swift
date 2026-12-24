@@ -403,7 +403,7 @@ final class NextParityTests: XCTestCase {
         let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
         let a = rig.window(216), b = rig.window(217)
         var stops = 0
-        rig.engine.onResizeStopped = { stops += 1 }
+        rig.engine.onResizeStopped = { XCTAssertEqual($0, 216); stops += 1 }
         rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
         rig.refuse(b, CGSize(width: 870, height: 0))
         rig.app.reset()
@@ -415,6 +415,23 @@ final class NextParityTests: XCTestCase {
         let again = rig.engine.resizeInDirection(a, direction: .right, onWorkspace: 1, screen: rig.screen)
         XCTAssertEqual(first, "accepted setters=12 batches=[216:1043x1064,217:853x1064 | 216:1026x1064,217:870x1064] frames=[216:8,8,1026x1064 217:1042,8,870x1064] tree=(0.5410 Ha u 216 217) last=1920x1080 floors=[217:870x0/observed]")
         XCTAssertEqual(ParityRig.describe(again) + " " + rig.fingerprint(), "accepted setters=12 batches=[216:1121x1064,217:775x1064 | 216:1026x1064,217:870x1064] frames=[216:8,8,1026x1064 217:1042,8,870x1064] tree=(0.5410 Ha u 216 217) last=1920x1080 floors=[217:870x0/observed]")
+    }
+
+    /// one missed AX answer is no refusal: the key gives no shake, and a
+    /// held one goes on. a window that will not take its frame ends it
+    func testOnlyARefusedResizeEndsAHold() {
+        for timesOut in [true, false] {
+            let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
+            let a = rig.window(218), b = rig.window(219)
+            var stops = 0
+            rig.engine.onResizeStopped = { _ in stops += 1 }
+            rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
+            if timesOut { rig.app.failNextSizeWriteID = 219 } else { rig.app.frozen = [219] }
+            let outcome = rig.engine.resizeInDirection(a, direction: .right, onWorkspace: 1, screen: rig.screen)
+            if case .accepted? = outcome { XCTFail("precondition: the pass was not accepted") }
+            XCTAssertEqual(ActionDispatcher.refusalTarget(outcome, 218) == nil, timesOut, ParityRig.describe(outcome))
+            XCTAssertEqual(stops, timesOut ? 0 : 1, ParityRig.describe(outcome))
+        }
     }
 
     /// [A|(B/C)] with A's 1100 floor: A trades places with B

@@ -4883,9 +4883,9 @@ class TilingEngine {
         return outcome
     }
 
-    /// Set by `WindowManager`: a keyboard resize stopped short, so a held
-    /// key has nothing left to do.
-    var onResizeStopped: (() -> Void)?
+    /// Set by `WindowManager`: a keyboard resize of this window stopped
+    /// short, so a held key has nothing left to do.
+    var onResizeStopped: ((CGWindowID) -> Void)?
 
     /// Resize the focused window by moving the nearest matching-axis split
     /// boundary in `direction`. Walks from the leaf upward to find the first
@@ -4895,7 +4895,9 @@ class TilingEngine {
     ///
     /// Returns the layout's outcome, or nil when no split moved.
     /// `onResizeStopped` fires when the split did not end up where the step
-    /// put it: a window's minimum took it back, or the pass was refused.
+    /// put it: a window's minimum took it back, or a window refused the
+    /// pass. A timeout or an unreadable window refused nothing
+    /// (`refusingWindowIDs`), so a held key goes on.
     @discardableResult
     func resizeInDirection(_ window: HyprWindow, direction: Direction,
                            onWorkspace workspace: Int, screen: NSScreen) -> LayoutApplicationOutcome? {
@@ -4943,11 +4945,11 @@ class TilingEngine {
             if abs(moved.split.splitRatio - moved.ratio) > 0.0001 {
                 hyprLog(.debug, .tiling, "resizeDirection \(direction): stopped at \(String(format: "%.4f", moved.split.splitRatio))"
                         + " — a window's minimum")
-                onResizeStopped?()
+                onResizeStopped?(window.windowID)
             }
             return outcome
         }
-        onResizeStopped?()
+        if Self.failure(of: outcome)?.refusingWindowIDs.isEmpty == false { onResizeStopped?(window.windowID) }
         if layoutGeneration == generation { t.restore(snapshot) }
         return outcome
     }

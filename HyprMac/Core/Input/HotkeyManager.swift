@@ -87,9 +87,13 @@ class HotkeyManager {
     private let switchCoalescer = SwitchCoalescer()
     private let resizeGate = ResizeRepeatGate()
 
-    /// Main thread: the resize `onAction` is running stopped short, so the
-    /// rest of this hold has nothing to do.
-    func resizeStopped() { resizeGate.stop() }
+    /// Main thread: the resize of `window` that `onAction` is running stopped
+    /// short, so the rest of this hold has nothing to do.
+    func resizeStopped(_ window: CGWindowID) { resizeGate.stop(window) }
+
+    /// Main thread: whether a resize now would act on this window. Unset =
+    /// always.
+    var isFocused: ((CGWindowID) -> Bool)?
 
     /// Fires when the Hypr key transitions from up to down.
     var onHyprKeyDown: (() -> Void)?
@@ -605,7 +609,7 @@ class HotkeyManager {
                 guard let token = resizeGate.enqueue(direction, isRepeat: isRepeat) else { return nil }
                 resizeToken = token
             } else {
-                resizeGate.otherAction()
+                resizeGate.otherKey()
                 resizeToken = nil
             }
             // case tag only — interpolating the Action would put payload
@@ -628,7 +632,7 @@ class HotkeyManager {
                     hyprLog(.debug, .lifecycle, "coalesced: cycleWorkspace n=\(merged) delta=\(delta)")
                 }
                 if let resizeToken {
-                    self.resizeGate.run(resizeToken) { self.onAction?(run) }
+                    self.resizeGate.run(resizeToken, isFocused: { self.isFocused?($0) ?? true }) { self.onAction?(run) }
                 } else {
                     self.onAction?(run)
                 }
@@ -636,6 +640,7 @@ class HotkeyManager {
             return nil
         }
 
+        if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { resizeGate.otherKey() }
         return event
     }
 
