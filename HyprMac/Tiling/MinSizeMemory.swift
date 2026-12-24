@@ -90,11 +90,11 @@ class MinSizeMemory {
     /// rest of the entry, but they never feed the app's hint back.
     private var carriedHintAxes: [CGWindowID: Set<FixedSize.Axis>] = [:]
     /// Axes of an `observed` entry raised only by a position-first readback
-    /// that was short on its other axis, each with the window's own bound
-    /// there from before that raise. Such a floor counts like any other.
-    /// It may be where the window stood, not a floor, so an accepted size
-    /// below it drops it back to that earlier bound instead of lowering it
-    /// to the size taken. A settled refusal on the axis confirms it.
+    /// that was short on its other axis or still at its size from before the
+    /// write, each with the window's own bound there from before that raise.
+    /// Such a floor counts like any other. It may be where the window stood,
+    /// not a floor, so an accepted size below it drops it back to that
+    /// earlier bound instead of lowering it to the size taken. A settled refusal on the axis confirms it.
     private var provisionalAxes: [CGWindowID: [FixedSize.Axis: CGFloat]] = [:]
     /// The floor a window declares to WindowServer, nil when it declares
     /// none or the read failed. Only caps a borrowed hint: a declared floor
@@ -486,7 +486,7 @@ class MinSizeMemory {
         if provisional, let marked = provisionalAxes[id] {
             hyprLog(.notice, .lifecycle, "min-size provisional: wid=\(id) floor=\(Self.text(updated)) "
                     + "axes=\(marked.keys.map(\.rawValue).sorted().joined(separator: "+")) "
-                    + "— position-first and short on the other axis; an accepted size below drops it")
+                    + "— position-first and may not have settled; an accepted size below drops it")
         }
     }
 

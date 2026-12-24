@@ -26,10 +26,13 @@ struct FrameReadbackPoller {
         /// not have settled, so the floor it teaches is provisional: it
         /// counts like any floor until the window takes a size below it.
         /// Orca, parked, then written 1064x1874 onto the portrait display,
-        /// read back 1096x1429 and took 1064 on the retry 250 ms later
+        /// read back 1096x1429 and took 1064 on the retry 250 ms later.
+        /// a refused axis still at its length from before the write counts
+        /// too: Outlook, parked at 2544 and written 1268 wide, read back
+        /// 2544 and took 2158 on the retry
         var unsettled = false
         /// the size the window stood at before the pass wrote it, when the
-        /// caller handed the originals over. diagnostic only
+        /// caller handed the originals over
         var preWriteSize: CGSize?
     }
 
@@ -377,6 +380,10 @@ struct FrameReadbackPoller {
                         let undershoot = self.configuration.sizeUndershootTolerance
                         let shortWidth = actual.width < target.width - undershoot
                         let shortHeight = actual.height < target.height - undershoot
+                        let preWriteSize = originalFrames[window.windowID]?.size
+                        let kept = Self.keptPreWriteAxes(before: preWriteSize, actual: actual.size,
+                                                         widthConflict: learnWidth,
+                                                         heightConflict: learnHeight)
                         observations.append(Observation(window: window, target: target.size,
                                                         actual: actual.size,
                                                         widthConflict: learnWidth,
@@ -384,8 +391,9 @@ struct FrameReadbackPoller {
                                                         positionFirst: positionFirst,
                                                         unsettled: positionFirst
                                                             && ((learnWidth && shortHeight)
-                                                                || (learnHeight && shortWidth)),
-                                                        preWriteSize: originalFrames[window.windowID]?.size))
+                                                                || (learnHeight && shortWidth)
+                                                                || kept.width || kept.height),
+                                                        preWriteSize: preWriteSize))
                     }
                 }
                 hyprLog(.debug, .tiling, "min evidence: wid=\(window.windowID) "
@@ -452,8 +460,8 @@ struct FrameReadbackPoller {
 
     /// The refused axes whose readback is, within a point, the size the
     /// window had before the write: the same rule `fixedAxis` uses. A floor
-    /// taught on such an axis may be the old size and not the app's.
-    /// Diagnostic only.
+    /// taught on such an axis may be the old size and not the app's, so a
+    /// position-first window's is provisional (`Observation.unsettled`).
     static func keptPreWriteAxes(before: CGSize?, actual: CGSize, widthConflict: Bool,
                                  heightConflict: Bool) -> (width: Bool, height: Bool) {
         guard let before else { return (false, false) }

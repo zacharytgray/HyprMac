@@ -224,6 +224,57 @@ final class FrameReadbackPollerTests: XCTestCase {
         }
     }
 
+    // Outlook at 13:30:30: parked at 2544 wide, written 1268 on a reveal,
+    // read back 2544 with its height on target. it had not resized yet
+    private func outlookPass(readbackWidth: CGFloat, positionFirst: Bool) -> FrameReadbackPoller.Result {
+        let window = makeWindow(id: 301)
+        let target = CGRect(x: -2552, y: 38, width: 1268, height: 1394)
+        let usable = CGRect(x: -2560, y: 30, width: 2560, height: 1410)
+        let parked = CGRect(x: 2559, y: 1439, width: 2544, height: 1394)
+        var frame = parked
+        var time: TimeInterval = 0
+        let io = FrameSizingIO(
+            setMessagingTimeout: { _, _ in .success },
+            writeSize: { _, size, _ in
+                frame.size = CGSize(width: readbackWidth, height: size.height)
+                return .success
+            },
+            writePosition: { _, position, _ in frame.origin = position; return .success },
+            readPosition: { _, _ in (.success, frame.origin) },
+            readSize: { _, _ in (.success, frame.size) },
+            now: { time }, sleep: { time += $0 }, currentGeneration: { 1 })
+        return FrameReadbackPoller(generation: { 1 }, ioFactory: { _, _ in io })
+            .applyWorkspaceReveal([(window, target)], positionFirstWindowIDs: positionFirst ? [301] : [],
+                                  usableFrame: usable, gap: 8, generation: 1,
+                                  originalFrames: [301: parked])
+    }
+
+    func testAPositionFirstReadbackAtItsPreWriteSizeIsUnsettled() throws {
+        let result = outlookPass(readbackWidth: 2544, positionFirst: true)
+
+        guard case .rejected = result.verdict else { return XCTFail("\(result.verdict)") }
+        let observation = try XCTUnwrap(result.observations.first)
+        XCTAssertTrue(observation.widthConflict)
+        XCTAssertFalse(observation.heightConflict)
+        XCTAssertTrue(observation.unsettled)
+    }
+
+    func testAPositionFirstReadbackThatLeftItsPreWriteSizeIsSettled() throws {
+        let result = outlookPass(readbackWidth: 1400, positionFirst: true)
+
+        let observation = try XCTUnwrap(result.observations.first)
+        XCTAssertTrue(observation.widthConflict)
+        XCTAssertFalse(observation.unsettled, "it resized and stopped at its own floor")
+    }
+
+    func testASizeFirstReadbackAtItsPreWriteSizeIsSettled() throws {
+        let result = outlookPass(readbackWidth: 2544, positionFirst: false)
+
+        let observation = try XCTUnwrap(result.observations.first)
+        XCTAssertTrue(observation.widthConflict)
+        XCTAssertFalse(observation.unsettled, "only a window moved before it was sized is held back")
+    }
+
     func testAPositionFirstReadbackOverOnBothAxesIsSettled() {
         // the parked Ghostty of issue #43 keeps teaching its own floor
         let window = makeWindow(id: 47)

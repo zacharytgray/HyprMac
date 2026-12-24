@@ -734,8 +734,10 @@ the stored floor keeps the larger of the old floor and the readback.
 The line is evidence to weigh, not proof of a false floor. It also comes on
 a true floor: a size-first window already at its real minimum, given a
 smaller slot, reads back its old size because it cannot go smaller. Such a
-window logs `positionFirst=false`. Nothing reads the line: the floor is
-recorded as before.
+window logs `positionFirst=false`. With `positionFirst=true` the floor is
+provisional: it counts, and an accepted size below it drops it (see "What may
+teach a minimum" in `docs/tiling-algorithm.md`). With `positionFirst=false` it
+is recorded as any other.
 
 `before` is the frame the candidate pass started from, so the line only
 comes from a candidate pass. The adjusted pass and the layout fit re-ask have
