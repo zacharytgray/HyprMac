@@ -61,6 +61,23 @@ final class WindowStackingTests: XCTestCase {
         XCTAssertNil(popup([menu, tile], front: nil))
     }
 
+    func testOnlyAnUnmanagedWindowOfTheAppInFrontOfItsTileCountsAsItsPopup() {
+        let tile = win(1, CGRect(x: 0, y: 0, width: 800, height: 800))
+        let rect = CGRect(x: 500, y: 60, width: 320, height: 200)
+
+        func counts(_ windows: [StackedWindow]) -> Bool {
+            WindowStacking.hasUnmanagedWindow(over: 1, pid: frontPID, managed: [1, 2], in: windows)
+        }
+
+        XCTAssertTrue(counts([win(9, rect), tile]))
+        XCTAssertFalse(counts([tile, win(9, rect)]), "behind the tile")
+        XCTAssertFalse(counts([win(2, rect), tile]), "managed")
+        XCTAssertFalse(counts([win(9, pid: otherPID, rect), tile]), "another app's")
+        XCTAssertFalse(counts([win(9, layer: 3, rect), tile]), "a floating panel")
+        XCTAssertFalse(counts([win(9, rect, alpha: 0), tile]), "invisible")
+        XCTAssertFalse(counts([win(9, CGRect(x: 0, y: 778, width: 400, height: 22)), tile]), "the link status bubble")
+    }
+
     func testHitTestStopsAtTheFrontAppsRaisedWindows() {
         let menu = win(2, layer: 101, CGRect(x: 0, y: 0, width: 300, height: 300))
         let panel = win(4, layer: 3, CGRect(x: 0, y: 0, width: 300, height: 300))

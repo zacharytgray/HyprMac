@@ -274,6 +274,16 @@ enum WindowStacking {
         return !shared.isNull && shared.width >= minOverlap && shared.height >= minOverlap
     }
 
+    /// Whether the app has a window HyprMac doesn't manage in front of its own
+    /// tile. Tooltips and Chrome's link status bubble are under the minimum size.
+    static func hasUnmanagedWindow(over tile: CGWindowID, pid: pid_t, managed: Set<CGWindowID>,
+                                   in windows: [StackedWindow]) -> Bool {
+        windows.prefix { $0.windowID != tile }.contains {
+            $0.layer == 0 && $0.ownerPID == pid && $0.isVisible && !managed.contains($0.windowID)
+                && min($0.bounds?.width ?? 0, $0.bounds?.height ?? 0) >= 40
+        }
+    }
+
     /// Floaters stacked above `target` that overlap it, front to back. A
     /// floater at the floating level is above every normal window; it is
     /// still at risk, because activating the tile's app drops it to layer 0.

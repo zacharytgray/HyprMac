@@ -1891,6 +1891,83 @@ final class FloatingRaiseRegressionTests: XCTestCase {
         XCTAssertEqual(raises, [12])
     }
 
+    private static func extensionPopup(id: CGWindowID = 99, pid: pid_t = 100) -> [String: Any] {
+        [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: 0,
+         kCGWindowBounds as String: CGRect(x: 640, y: 40, width: 320, height: 200).dictionaryRepresentation]
+    }
+
+    // issue #132: the raise used to run before Chrome's popup was on screen
+    func testAClickedPopupButtonHoldsTheRaiseUntilItsPopupCloses() {
+        let (controller, _, _, _) = makeController(tiledPID: 100, floatingPID: 200)
+        let bare = [[kCGWindowNumber as String: CGWindowID(13)]] + Self.coveredStack
+        var raises: [CGWindowID] = []
+        var queued: [(TimeInterval, () -> Void)] = []
+        var stack = bare
+        var clock: TimeInterval = 1000.1
+        var click: TimeInterval? = 1000
+        controller.now = { clock }
+        controller.popupButtonClick = { $0 == 100 ? click : nil }
+        controller.windowListForZOrder = { stack }
+        controller.performRaise = { raises.append($0.windowID); return .success }
+        controller.scheduleAfter = { delay, body in queued.append((delay, body)) }
+
+        controller.raiseBehind()
+        controller.raiseBehind()
+        XCTAssertEqual(raises, [], "the popup is not on screen yet")
+        XCTAssertEqual(queued.map(\.0), [FloatingWindowController.popupRetryDelay], "one pending retry")
+
+        // open, and a click inside it is no longer on the button
+        stack = [Self.extensionPopup()] + bare
+        click = nil
+        for time in [1000.6, 1005, 1025] {
+            clock = time
+            queued.removeFirst().1()
+            XCTAssertEqual(raises, [], "still open at \(time)")
+        }
+
+        stack = bare
+        clock = 1025.5
+        queued.removeFirst().1()
+        XCTAssertEqual(raises, [12], "the floater comes back up once it closes")
+    }
+
+    func testAPopupThatNeverOpensOrNeverClosesDoesNotKeepTheFloaterCovered() {
+        for (popups, limit) in [([], FloatingWindowController.popupOpenGrace),
+                                ([Self.extensionPopup()], FloatingWindowController.popupHoldLimit)] {
+            let (controller, _, _, _) = makeController(tiledPID: 100, floatingPID: 200)
+            var raises: [CGWindowID] = []
+            var clock: TimeInterval = 1000
+            controller.now = { clock }
+            controller.popupButtonClick = { _ in clock < 1001 ? 1000 : nil }
+            controller.windowListForZOrder = { popups + [[kCGWindowNumber as String: CGWindowID(13)]] + Self.coveredStack }
+            controller.performRaise = { raises.append($0.windowID); return .success }
+            controller.scheduleAfter = { _, _ in }
+
+            controller.raiseBehind()
+            clock = 1000 + limit - 0.1
+            controller.raiseBehind()
+            XCTAssertEqual(raises, [])
+            clock = 1000 + limit
+            controller.raiseBehind()
+            XCTAssertEqual(raises, [12])
+        }
+    }
+
+    // a sheet, a helper window or a tab not taken in yet
+    func testAnUnmanagedWindowWithoutAClickedPopupButtonDoesNotHoldTheRaise() {
+        let (controller, _, _, _) = makeController(tiledPID: 100, floatingPID: 200)
+        var raises: [CGWindowID] = []
+        controller.windowListForZOrder = {
+            [Self.extensionPopup(), [kCGWindowNumber as String: CGWindowID(13)]] + Self.coveredStack
+        }
+        controller.performRaise = { raises.append($0.windowID); return .success }
+        controller.scheduleAfter = { _, _ in }
+
+        controller.raiseBehind()
+
+        XCTAssertEqual(raises, [12])
+    }
+
     func testAnIneffectiveRaiseCoolsThePairDown() {
         let (controller, _, _, _) = makeController(tiledPID: 100, floatingPID: 200)
         var raises: [CGWindowID] = []

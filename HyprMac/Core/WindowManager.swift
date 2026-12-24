@@ -95,6 +95,7 @@ class WindowManager {
     private let tiledFocusRouter = TiledFocusRouter()
     // the current left press was a real click on a window. read at mouse-up
     private var realClickInProgress = false
+    private var lastRealClick: (point: CGPoint, at: TimeInterval)?
     // a restack refresh is queued; later triggers ride along with it
     private var restackRefreshPending = false
 
@@ -672,6 +673,12 @@ class WindowManager {
         }
         floatingController.findPopup = { [weak self] windows, front in
             self?.mouseTracker.livePopup(in: windows, frontmostPID: front)
+        }
+        floatingController.popupButtonClick = { [weak self] pid in
+            guard let self, let click = self.lastRealClick,
+                  ProcessInfo.processInfo.systemUptime - click.at < FloatingWindowController.popupOpenGrace
+            else { return nil }
+            return self.accessibility.isPopupButton(at: click.point, pid: pid) ? click.at : nil
         }
         floatingController.drawnFrame = { $0.onScreenFrame() }
         floatingController.axFrame = { $0.frame }
@@ -1708,6 +1715,7 @@ class WindowManager {
                 let wasRealClick = self.realClickInProgress
                 self.realClickInProgress = false
                 if wasRealClick, !isDrag, !release.swapRequested {
+                    self.lastRealClick = (releasePoint, ProcessInfo.processInfo.systemUptime)
                     DispatchQueue.main.asyncAfter(deadline: .now() + FloatingWindowController.clickRaiseDelay) { [weak self] in
                         // a new press means a double click; its own mouse-up decides
                         guard let self, self.isRunning, !self.mouseButtonDown else { return }

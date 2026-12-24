@@ -415,6 +415,8 @@ final class FloatingWindowController {
     var findPopup: ([StackedWindow], pid_t?) -> StackedWindow? = { windows, front in
         WindowStacking.openPopup(in: windows, frontmostPID: front, ownPID: getpid())
     }
+    // when the last click landed on a pop-up button of this app, if it just did
+    var popupButtonClick: (pid_t) -> TimeInterval? = { _ in nil }
     var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     var throttle = RaiseBehindThrottle()
     // the stack may have changed: redraw floater cutouts and outlines
@@ -463,6 +465,12 @@ final class FloatingWindowController {
     private var popupRetryPending = false
     private var popupRetries = 0
     private var lastDeferredPopupID: CGWindowID = 0
+    // a clicked pop-up button gets this long to show its popup (Chrome took 1.5 s
+    // once, 0.3 s is usual), and the popup
+    // this long before the floater comes back up anyway
+    static let popupOpenGrace: TimeInterval = 2
+    static let popupHoldLimit: TimeInterval = 30
+    private var popupHold: (pid: pid_t, start: TimeInterval)?
 
     init(stateCache: WindowStateCache,
          suppressions: SuppressionRegistry,
@@ -964,6 +972,10 @@ final class FloatingWindowController {
         let frontsApp = focusedTiledPID != nil && frontBefore == focusedTiledPID
         // a click's mouse-up runs this check again
         if frontsApp, isMouseDown() { return }
+        if frontsApp, let frontBefore, holdsForClickedPopup(windows, tile: previousFocusID, pid: frontBefore) {
+            retryRaiseBehind(after: Self.popupRetryDelay)
+            return
+        }
         if frontsApp, deferFrontedRaise() { return }
 
         let now = self.now()
@@ -1195,6 +1207,23 @@ final class FloatingWindowController {
             self?.popupRetryPending = false
             self?.raiseBehind()
         }
+    }
+
+    /// Chrome's extension popups are layer 0 windows, so `findPopup` can't tell
+    /// them from any other, and they close when another app comes to the front.
+    /// Only a click on a pop-up button starts the hold. It lasts while the popup
+    /// opens and stays up (issue #132).
+    private func holdsForClickedPopup(_ windows: [StackedWindow], tile: CGWindowID, pid: pid_t) -> Bool {
+        if let click = popupButtonClick(pid), popupHold?.start != click {
+            popupHold = (pid, click)
+            hyprLog(.notice, .floating, "raise behind held: pop-up button clicked pid=\(pid)")
+        }
+        guard let hold = popupHold, hold.pid == pid else { return false }
+        let age = now() - hold.start
+        let holds = age < Self.popupOpenGrace || (age < Self.popupHoldLimit && WindowStacking.hasUnmanagedWindow(
+            over: tile, pid: pid, managed: stateCache.knownWindowIDs, in: windows))
+        if !holds { popupHold = nil }
+        return holds
     }
 
     // MARK: - manual choices

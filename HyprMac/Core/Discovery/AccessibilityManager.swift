@@ -286,6 +286,18 @@ class AccessibilityManager {
         return err == .success && wid != 0 ? wid : nil
     }
 
+    /// Whether `pid` has a control that opens a popup at this point.
+    func isPopupButton(at point: CGPoint, pid: pid_t) -> Bool {
+        if stallBackoff.isBackingOff(pid, now: now()) { return false }
+        let appRef = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appRef, Self.discoveryMessagingTimeout)
+        var element: AXUIElement?, role: AnyObject?
+        guard AXUIElementCopyElementAtPosition(appRef, Float(point.x), Float(point.y), &element) == .success,
+              let element, AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success
+        else { return false }
+        return [kAXPopUpButtonRole, kAXMenuButtonRole].contains(role as? String)
+    }
+
     /// `CGWindowID` of `pid`'s AX-focused window, or nil when AX cannot
     /// say. Two round-trips to that one app, no walk.
     func focusedWindowID(ofPID pid: pid_t) -> CGWindowID? {

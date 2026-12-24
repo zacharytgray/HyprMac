@@ -1258,6 +1258,17 @@ How it works:
   a click lifted the new tile before anything could run (no hover first), it raises the
   floater and lifts the tile again in the same turn, which shows as a blink of about
   70 ms over that tile.
+- Chrome's extension popups are the exception to the layer 101 rule. They are layer 0
+  windows of a kind HyprMac doesn't manage, and they close when another app comes to the
+  front. The raise after the click ran about 100 ms before the popup was on screen, so
+  no window list check could see it (issue #132). `raiseBehind` now asks AX what the last
+  click landed on when it is about to front another app. If that is a pop-up or menu
+  button of the front app, the raise waits 2 s for the popup, then for as long as an
+  unmanaged layer 0 window of that app sits in front of the focused tile, up to 30 s
+  after the click. It looks again every 0.5 s, so the floater comes back up right after
+  the popup closes. Without such a click nothing is held: a sheet or a helper window
+  alone never counts. A popup opened from the keyboard, or from a control that isn't a
+  pop-up button to AX, is not covered.
 - AXRaise on another app's window does nothing on macOS 27 (`raise behind ineffective`),
   so both raises front the floater's app first (`frontApp`, SkyLight with no activate).
   Keys go to the front app, so a raise waits 250 ms after the last key and for the last
@@ -1290,6 +1301,7 @@ Log lines, all at notice level:
 | `raise before focus: wids=[…] under=[…] focus=<id>` | floating | floaters raised from under the old tile before the new one lifts |
 | `raise behind: wids=[…] under=[…] focus=<id> front=<pid>` | floating | floaters raised by the backstop, and the tiles that covered them |
 | `raise behind deferred: popup wid=<id> pid=<pid> layer=<n>` | floating | raise held until the menu closes |
+| `raise behind held: pop-up button clicked pid=<pid>` | floating | the click may be opening a popup; the raise waits for it to open and close |
 | `raise before focus failed: wid=<id> rc=<AXError>` | floating | the pre-focus raise of a floater failed |
 | `raise behind cooldown: pair=<…> reason=<…> for <n>s` | floating | a plain raise for that pair is paused |
 | `raise behind ineffective: wid=<id> still under <id> — cooldown <n>s` | floating | the raise didn't land |
