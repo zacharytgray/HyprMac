@@ -605,6 +605,7 @@ class HotkeyManager {
                 guard let token = resizeGate.enqueue(direction, isRepeat: isRepeat) else { return nil }
                 resizeToken = token
             } else {
+                resizeGate.otherAction()
                 resizeToken = nil
             }
             // case tag only — interpolating the Action would put payload

@@ -155,6 +155,46 @@ final class SwapAutorepeatTests: XCTestCase {
         XCTAssertEqual(actions, [.resizeDirection(.right), .resizeDirection(.left)])
     }
 
+    /// a press queued behind a step the other way, or behind a focus move,
+    /// is not the one that hit the limit: it runs
+    func testAPressQueuedAfterAnotherActionIsNotSkipped() {
+        let manager = manager()
+        var actions: [Action] = []
+        manager.onAction = { [unowned manager] action in
+            actions.append(action)
+            if action == .resizeDirection(.right) { manager.resizeStopped() }
+        }
+
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow)))
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_LeftArrow)))
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow)))
+        XCTAssertNil(manager.handleEvent(.keyDown, chord(kVK_LeftArrow, shift: false)))
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow)))
+        drainMain()
+        XCTAssertEqual(actions, [.resizeDirection(.right), .resizeDirection(.left), .resizeDirection(.right),
+                                 .focusDirection(.left), .resizeDirection(.right)])
+    }
+
+    /// a queued resize that never reaches the engine (tiling paused, no
+    /// focused tile) must not keep later repeats out
+    func testRepeatsStillRunAfterAResizeThatDidNothing() {
+        let manager = manager()
+        var actions = 0
+        manager.onAction = nil
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow)))
+        // the tap was off for a moment: Hypr has to go down again
+        manager.resetTrackingAfterTapInterruption()
+        drainMain()
+        manager.onAction = { _ in actions += 1 }
+        XCTAssertNil(manager.handleEvent(.keyDown, CGEvent(
+            keyboardEventSource: nil, virtualKey: CGKeyCode(HyprKey.capsLock.keyCode), keyDown: true)!))
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow)))
+        drainMain()
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow, isRepeat: true)))
+        drainMain()
+        XCTAssertEqual(actions, 2)
+    }
+
     /// a second real press that comes in while a swap is still writing
     /// waits for it: every press runs on main, one after the other, so two
     /// swaps never write at once
