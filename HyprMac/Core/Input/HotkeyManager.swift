@@ -85,6 +85,11 @@ class HotkeyManager {
     /// queued switch can give way to a later one there. Unset = never.
     var sharesHomeMonitor: ((Int, Int) -> Bool)?
     private let switchCoalescer = SwitchCoalescer()
+    private let resizeGate = ResizeRepeatGate()
+
+    /// Main thread: the resize `onAction` is running stopped short, so the
+    /// rest of this hold has nothing to do.
+    func resizeStopped() { resizeGate.stop() }
 
     /// Fires when the Hypr key transitions from up to down.
     var onHyprKeyDown: (() -> Void)?
@@ -595,6 +600,13 @@ class HotkeyManager {
                 action, tilingEnabled: tilingEnabled, isRepeat: isRepeat) else {
                 return nil
             }
+            let resizeToken: ResizeRepeatGate.Token?
+            if case .resizeDirection(let direction) = action {
+                guard let token = resizeGate.enqueue(direction, isRepeat: isRepeat) else { return nil }
+                resizeToken = token
+            } else {
+                resizeToken = nil
+            }
             // case tag only — interpolating the Action would put payload
             // text (a runCommand command line) in the file log.
             hyprLog(.debug, .lifecycle,
@@ -614,7 +626,11 @@ class HotkeyManager {
                 if merged > 1, case .cycleWorkspace(let delta) = run {
                     hyprLog(.debug, .lifecycle, "coalesced: cycleWorkspace n=\(merged) delta=\(delta)")
                 }
-                self.onAction?(run)
+                if let resizeToken {
+                    self.resizeGate.run(resizeToken) { self.onAction?(run) }
+                } else {
+                    self.onAction?(run)
+                }
             }
             return nil
         }
