@@ -382,6 +382,8 @@ final class MoveAroundLessonTests: XCTestCase {
         let leading = StageSession.onboarding(accessGranted: true)
         leading.onTutorialStart = { onboardingSaves += 1 }
         leading.finishOnboarding(takeTutorial: true)
+        // a runner without Screen Recording waits at that step first
+        leading.continuePastScreenRecording()
         XCTAssertEqual(onboardingSaves, 1)
         leading.close()
     }
