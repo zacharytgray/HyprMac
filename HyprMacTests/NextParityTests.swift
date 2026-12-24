@@ -402,11 +402,14 @@ final class NextParityTests: XCTestCase {
     func testKeyboardResizeJustPastAnObservedFloor() {
         let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1920, height: 1080)], listed: true)
         let a = rig.window(216), b = rig.window(217)
+        var stops = 0
+        rig.engine.onResizeStopped = { stops += 1 }
         rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
         rig.refuse(b, CGSize(width: 870, height: 0))
         rig.app.reset()
         let outcome = rig.engine.resizeInDirection(a, direction: .right, onWorkspace: 1, screen: rig.screen)
         let first = ParityRig.describe(outcome) + " " + rig.fingerprint()
+        XCTAssertEqual(stops, 1, "the floor took part of the step back")
         // the same step again
         rig.app.reset()
         let again = rig.engine.resizeInDirection(a, direction: .right, onWorkspace: 1, screen: rig.screen)

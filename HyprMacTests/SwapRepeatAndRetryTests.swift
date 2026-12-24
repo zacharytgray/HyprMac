@@ -79,6 +79,82 @@ final class SwapAutorepeatTests: XCTestCase {
         XCTAssertEqual(actions, [.focusDirection(.right), .focusDirection(.right)])
     }
 
+    // MARK: - a held resize
+
+    private func resizeChord(_ code: Int, isRepeat: Bool = false) -> CGEvent {
+        let event = chord(code, isRepeat: isRepeat)
+        event.flags.insert(.maskControl)
+        return event
+    }
+
+    private func drainMain() {
+        let drained = expectation(description: "main drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 1)
+    }
+
+    /// key repeat outruns a pass that takes hundreds of ms. the repeats made
+    /// during it must not run after it
+    func testResizeRepeatsDoNotPileUpBehindASlowPass() {
+        let manager = manager()
+        var actions: [Action] = []
+        manager.onAction = { actions.append($0) }
+
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow)))
+        for _ in 0..<30 {
+            XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow, isRepeat: true)))
+        }
+        drainMain()
+        XCTAssertEqual(actions, [.resizeDirection(.right)])
+
+        // main is free again: holding still walks
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow, isRepeat: true)))
+        drainMain()
+        XCTAssertEqual(actions, [.resizeDirection(.right), .resizeDirection(.right)])
+    }
+
+    /// the recording: Slack widened until WhatsApp would not shrink, and
+    /// both windows bounced on every repeat
+    func testAHoldEndsWhereTheLayoutStops() {
+        let manager = manager()
+        var actions: [Action] = []
+        manager.onAction = { [unowned manager] action in
+            actions.append(action)
+            if action == .resizeDirection(.right) { manager.resizeStopped() }
+        }
+
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow)))
+        drainMain()
+        for _ in 0..<5 {
+            XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow, isRepeat: true)))
+            drainMain()
+        }
+        XCTAssertEqual(actions, [.resizeDirection(.right)], "the rest of the hold does nothing")
+
+        // the other way works at once, and so does a new press this way
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_LeftArrow)))
+        drainMain()
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow)))
+        drainMain()
+        XCTAssertEqual(actions, [.resizeDirection(.right), .resizeDirection(.left), .resizeDirection(.right)])
+    }
+
+    /// quick taps queue up behind a slow pass too. the ones made before the
+    /// stop are skipped, the other direction is not
+    func testTapsQueuedBeforeAStopAreSkipped() {
+        let manager = manager()
+        var actions: [Action] = []
+        manager.onAction = { [unowned manager] action in
+            actions.append(action)
+            if action == .resizeDirection(.right) { manager.resizeStopped() }
+        }
+
+        for _ in 0..<4 { XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_RightArrow))) }
+        XCTAssertNil(manager.handleEvent(.keyDown, resizeChord(kVK_LeftArrow)))
+        drainMain()
+        XCTAssertEqual(actions, [.resizeDirection(.right), .resizeDirection(.left)])
+    }
+
     /// a second real press that comes in while a swap is still writing
     /// waits for it: every press runs on main, one after the other, so two
     /// swaps never write at once
