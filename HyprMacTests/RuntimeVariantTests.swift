@@ -120,6 +120,26 @@ final class RuntimeVariantTests: XCTestCase {
         XCTAssertEqual(info["LSUIElement"] as? Bool, true)
     }
 
+    // #135: the log line has to tell a login's second launch from a user's open
+    func testReopenLineNamesTheLoginLaunchAndTheSender() {
+        let event = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEOpenApplication),
+            targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID))
+        XCTAssertFalse(AppDelegate.isLoginItemLaunch(nil))
+        XCTAssertFalse(AppDelegate.isLoginItemLaunch(event))
+        event.setParam(NSAppleEventDescriptor(enumCode: OSType(keyAELaunchedAsLogInItem)),
+                       forKeyword: AEKeyword(keyAEPropData))
+        XCTAssertTrue(AppDelegate.isLoginItemLaunch(event))
+
+        XCTAssertEqual(
+            AppDelegate.reopenMessage(sinceLaunch: 0.04, asLoginItem: true, sender: "loginwindow (pid 412)"),
+            "reopen: opening Settings, 0.0 s after launch, launched as a login item, sent by loginwindow (pid 412)")
+        XCTAssertEqual(
+            AppDelegate.reopenMessage(sinceLaunch: nil, asLoginItem: false, sender: "unknown"),
+            "reopen: opening Settings, before launch finished, ordinary launch, sent by unknown")
+    }
+
     func testDebugSkipsUpdateWelcomeForExistingReleaseUser() {
         XCTAssertNil(RuntimeVariant.shouldShowWelcome(
             alreadyOnboarded: true, lastVersion: nil,

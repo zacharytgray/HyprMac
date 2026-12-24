@@ -18,6 +18,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var diagnosticOnly = false
     private var dockIconObserver: NSObjectProtocol?
     private var terminateSignalSource: DispatchSourceSignal?
+    private var launchedAt: TimeInterval?
+    private var launchedAsLoginItem = false
 
     /// `hyprmac://` links from a status bar or another app. A raw Apple
     /// Event handler, so SwiftUI never sees the URL and opens no window for it.
@@ -69,10 +71,37 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Opening HyprMac again (Spotlight, Finder, a Dock click) shows
     /// Settings. With both icons hidden, this is the way back in.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        hyprLog(.notice, .lifecycle, Self.reopenMessage(
+            sinceLaunch: launchedAt.map { ProcessInfo.processInfo.systemUptime - $0 },
+            asLoginItem: launchedAsLoginItem,
+            sender: Self.senderName(of: NSAppleEventManager.shared().currentAppleEvent)))
         if !SettingsWindow.show() {
             hyprLog(.notice, .lifecycle, "reopen: no settings opener captured yet")
         }
         return false
+    }
+
+    /// The line a reopen logs. macOS turns a second launch request into a
+    /// reopen, so two requests at login open Settings with nobody asking
+    /// (#135). The age, the login mark and the sender tell the two apart.
+    static func reopenMessage(sinceLaunch: TimeInterval?, asLoginItem: Bool, sender: String) -> String {
+        let age = sinceLaunch.map { String(format: "%.1f s after launch", $0) } ?? "before launch finished"
+        return "reopen: opening Settings, \(age), \(asLoginItem ? "launched as a login item" : "ordinary launch"), sent by \(sender)"
+    }
+
+    /// True when macOS marked the launch event as a login item's.
+    static func isLoginItemLaunch(_ event: NSAppleEventDescriptor?) -> Bool {
+        event?.eventID == AEEventID(kAEOpenApplication)
+            && event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+    }
+
+    /// Program name and pid behind an Apple Event. `open` and Finder's
+    /// helpers are often gone by the time the event is read.
+    private static func senderName(of event: NSAppleEventDescriptor?) -> String {
+        guard let pid = event?.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value else { return "unknown" }
+        var path = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return "pid \(pid), name unknown" }
+        return "\(URL(fileURLWithPath: String(cString: path)).lastPathComponent) (pid \(pid))"
     }
 
     @objc private func handleGetURL(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
@@ -91,6 +120,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// grant lands, then starts automatically. No relaunch needed:
     /// TCC flips `AXIsProcessTrusted` live for a running process.
     func applicationDidFinishLaunching(_ notification: Notification) {
+        launchedAt = ProcessInfo.processInfo.systemUptime
+        launchedAsLoginItem = Self.isLoginItemLaunch(NSAppleEventManager.shared().currentAppleEvent)
         installDockIconPolicy()
 
         hyprLog(.debug, .lifecycle, "bundle: \(Bundle.main.bundleIdentifier ?? "?")")
