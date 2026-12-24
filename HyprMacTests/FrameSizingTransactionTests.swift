@@ -2227,12 +2227,34 @@ final class RefusedSizeResendTests: XCTestCase {
         XCTAssertEqual(window.writes.dropFirst(), [CGSize(width: 1495, height: 839), target])
     }
 
+    /// Gemini answers -25205 to every size write and carries each one out.
+    /// The resend stopped at the refused nudge and left it a point narrow
+    func testAWindowThatRefusesEveryWriteAndObeysEndsOnTheTarget() {
+        var real = CGSize(width: 744, height: 932)
+        let target = CGSize(width: 1496, height: 932)
+        let write: (CGSize) -> AXError = { real = $0; return .attributeUnsupported }
+
+        XCTAssertEqual(write(target), .attributeUnsupported)
+        XCTAssertEqual(HyprWindow.resendRefusedSize(target, write: write), .attributeUnsupported,
+                       "still the window server's to judge")
+
+        XCTAssertEqual(real, target)
+    }
+
+    func testAPointShortIsNotTheSizeAskedForButARoundedHalfPointIs() {
+        let slot = CGSize(width: 743.5, height: 932)
+        XCTAssertTrue(HyprWindow.hasSize(CGSize(width: 744, height: 932), slot))
+        XCTAssertTrue(HyprWindow.hasSize(CGSize(width: 743, height: 932), slot))
+        XCTAssertFalse(HyprWindow.hasSize(CGSize(width: 1495, height: 932), CGSize(width: 1496, height: 932)))
+        XCTAssertFalse(HyprWindow.hasSize(CGSize(width: 1496, height: 931), CGSize(width: 1496, height: 932)))
+    }
+
     func testAResendThatIsRefusedAgainReportsTheRefusal() {
         let error = HyprWindow.resendRefusedSize(CGSize(width: 744, height: 839)) { _ in .attributeUnsupported }
         XCTAssertEqual(error, .attributeUnsupported)
     }
 
-    func testANudgeThatFailsIsNotFollowedByTheTarget() {
+    func testANudgeTheAppDidNotAnswerIsNotFollowedByTheTarget() {
         var writes: [CGSize] = []
         let error = HyprWindow.resendRefusedSize(CGSize(width: 744, height: 839)) { size in
             writes.append(size)

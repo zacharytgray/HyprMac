@@ -642,8 +642,12 @@ the window server had the new size when the answer came back) and to a close
 press that closed the window. A note from 2026-10-30 also has it not applying
 an equal write. So the code is not evidence either way.
 
-`HyprWindow.writeSize` first answers it by writing one point narrower and then
-the target (`resendRefusedSize`). Either way the window becomes a suspect.
+`HyprWindow.writeSize` asks the window server first. A window that has the
+size already is not written again: most are on a reveal, where only the
+position changes. One that does not gets one point narrower and then the
+target (`resendRefusedSize`). The target follows a refused nudge too, since a
+refused write can land: Gemini refuses every size and takes it. Either way
+the window becomes a suspect.
 
 Suspects live in `FrameSuspects`, keyed by owner pid and window id. The key is
 not the `HyprWindow` wrapper, because a fresh window walk builds new wrappers

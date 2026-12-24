@@ -392,10 +392,15 @@ class HyprWindow: Equatable, Hashable {
             FrameSuspects.shared.mark(FrameSuspects.Key(pid: ownerPID, windowID: windowID))
         }
         guard Self.isRefusedWrite(error) else { return error }
+        // the reads here are the window server's, about 0.2 ms each and no
+        // call into the app. an AX read would wait on the app again, outside
+        // the attempt's timeout bookkeeping
+        if let bounds = WindowStacking.bounds(of: windowID), Self.hasSize(bounds.size, size) {
+            hyprLog(.debug, .tiling, "size write refused: wid=\(windowID) pid=\(ownerPID)"
+                    + " size=\(Int(size.width))x\(Int(size.height)) — the window has it, nothing resent")
+            return error
+        }
         let resent = Self.resendRefusedSize(size, write: setSize)
-        // the one extra read here is the window server's, about 0.2 ms and
-        // no call into the app. an AX read would wait on the app again,
-        // outside the attempt's timeout bookkeeping
         hyprLog(.notice, .tiling, "size write refused: wid=\(windowID) pid=\(ownerPID)"
                 + " size=\(Int(size.width))x\(Int(size.height)) — resent after a 1pt nudge: \(resent.rawValue)"
                 + " server=\(Self.traced(WindowStacking.bounds(of: windowID)))")
@@ -425,10 +430,24 @@ class HyprWindow: Equatable, Hashable {
     /// had 688x446, so the grow into a closed neighbour's slot never landed.
     /// A size one point narrower is a real change; the target after it is
     /// one too.
+    ///
+    /// The target follows a refused nudge as well. Gemini answers every size
+    /// write with -25205 and carries it out, so stopping there left its
+    /// window a point narrower than its tile, and a point more with each
+    /// rollback. Only an app that did not answer, or a window that is gone,
+    /// is not asked again.
     static func resendRefusedSize(_ size: CGSize, write: (CGSize) -> AXError) -> AXError {
         let nudge = write(CGSize(width: max(size.width - 1, 1), height: size.height))
-        guard AXFault.classify(nudge, .write) == .none else { return nudge }
-        return write(size)
+        switch AXFault.classify(nudge, .write) {
+        case .none, .refused: return write(size)
+        default: return nudge
+        }
+    }
+
+    /// Whether a window of `actual` size has the size it was asked for. The
+    /// window server deals in whole points, a slot can end on a half.
+    static func hasSize(_ actual: CGSize, _ wanted: CGSize) -> Bool {
+        abs(actual.width - wanted.width) < 1 && abs(actual.height - wanted.height) < 1
     }
 
     func readPosition() -> (AXError, CGPoint?) {
