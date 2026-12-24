@@ -616,8 +616,10 @@ class BSPTree {
     /// 12 pt short of its slot would otherwise move the split under its
     /// bottom edge when only the right edge was dragged. Touched ancestors are
     /// flagged `userSetRatio = true` so subsequent retiles preserve them.
-    /// Sub-pixel changes below `TilingConfig.manualResizeRatioTolerance` are
-    /// skipped to avoid AX writes from drag jitter.
+    /// A split line that moves less than `TilingConfig.manualResizeMinimumMove`
+    /// stays. Jitter is already out by then, in points: held edges above,
+    /// and `TiledDragSnapshot.resizeMinimumChange` before the drop counts as
+    /// a resize at all.
     func applyResizeDelta(for window: HyprWindow, newFrame: CGRect,
                           in rect: CGRect, gap: CGFloat, padding: CGFloat,
                           before: CGRect? = nil) {
@@ -662,7 +664,7 @@ class BSPTree {
                 }
                 let newRatio = (splitX - parentRect.origin.x) / parentRect.width
                 let clamped = min(max(newRatio, TilingConfig.minRatio), TilingConfig.maxRatio)
-                if abs(clamped - parent.splitRatio) > TilingConfig.manualResizeRatioTolerance {
+                if abs(clamped - parent.splitRatio) * parentRect.width >= TilingConfig.manualResizeMinimumMove {
                     parent.splitRatio = clamped
                     parent.userSetRatio = true
                     hyprLog(.debug, .lifecycle, "manual resize: horizontal ratio → \(String(format: "%.2f", clamped))")
@@ -682,7 +684,7 @@ class BSPTree {
                 }
                 let newRatio = (splitY - parentRect.origin.y) / parentRect.height
                 let clamped = min(max(newRatio, TilingConfig.minRatio), TilingConfig.maxRatio)
-                if abs(clamped - parent.splitRatio) > TilingConfig.manualResizeRatioTolerance {
+                if abs(clamped - parent.splitRatio) * parentRect.height >= TilingConfig.manualResizeMinimumMove {
                     parent.splitRatio = clamped
                     parent.userSetRatio = true
                     hyprLog(.debug, .lifecycle, "manual resize: vertical ratio → \(String(format: "%.2f", clamped))")
