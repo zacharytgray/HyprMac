@@ -1388,9 +1388,10 @@ final class WorkspaceOrchestrator {
     }
 
     /// The window that takes focus when the focused one is sent away: the
-    /// tile focused last before it, else the floater, else the lowest id.
-    /// The lowest id alone was the oldest window, so sending two windows
-    /// away in a row moved one the user had not touched.
+    /// tile focused last before it, or the lowest id when none of the tiles
+    /// had focus yet. Floaters count only when no tile is left, by the same
+    /// rule. The lowest id alone was the oldest window, so sending two
+    /// windows away in a row moved one the user had not touched.
     static func refocusPick(among ids: Set<CGWindowID>, floating: Set<CGWindowID>,
                             recent: [CGWindowID]) -> CGWindowID? {
         let tiled = ids.subtracting(floating)
