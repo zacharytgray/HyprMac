@@ -1261,3 +1261,36 @@ tiled region, 0–0.15; 0.06 default keeps the scrimmed border visible,
 
 Find any app's bundle ID:
 `mdls -name kMDItemCFBundleIdentifier /Applications/AppName.app`
+
+### Keeping the config in a dotfiles checkout
+
+Keep `~/Library/Application Support/HyprMac` a real folder and link only
+`config.json` and `monitor-config.json` into the checkout. Changes made in
+Settings are saved through those links. HyprMac's generated files stay in the
+real folder, out of the checkout.
+
+Linking the whole folder also works, but then the generated files land in the
+checkout. Ignore these:
+
+```gitignore
+# generated state, rewritten by HyprMac
+state.json
+layout-snapshots.json
+fixed-size-hints.json
+relaunch-handoff.json
+tutorial-desk.json
+instance.lock
+
+# copies kept before HyprMac replaces a file
+*.unreadable
+*.unreadable.*
+*.replaced
+*.replaced.*
+
+# temporary files from turning iCloud sync on or off
+config.json.tmp-*
+config.json.link-*
+```
+
+Don't link the generated files one by one. HyprMac replaces or deletes
+most of them, and that breaks the link.
