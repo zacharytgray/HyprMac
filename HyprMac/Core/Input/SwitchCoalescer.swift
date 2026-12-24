@@ -72,3 +72,82 @@ final class SwitchCoalescer {
         return later.contains { sameMonitor($0, mine.value) } ? nil : (action, 1)
     }
 }
+
+/// Keeps a held resize key from piling up steps, and ends the hold where
+/// the layout can't go further.
+///
+/// Each step holds main for its whole verified pass. An app at its minimum
+/// width makes that a write, a readback and a write back, far slower than
+/// key repeat, so the queued repeats kept two windows bouncing long after
+/// the key was up.
+/// - A repeat is taken only when no resize is queued or running.
+/// - Once a step stops short, the rest of its hold and the presses queued
+///   right behind it the same way are skipped. A press queued after a step
+///   the other way or another action still runs: that one made room, or
+///   moved the focus. So does the next real press: an app's minimum can
+///   change.
+final class ResizeRepeatGate {
+    private let lock = NSLock()
+    private var seq: UInt64 = 0
+    private var pending = 0
+    // the press the newest event belongs to
+    private var press: UInt64 = 0
+    private var stoppedPress: UInt64?
+    // events one way with no other action in between share a stretch
+    private var stretch: UInt64 = 0
+    private var lastDirection: Direction?
+    // events of this stretch up to `through` were made before the stop
+    private var stopped: (stretch: UInt64, through: UInt64)?
+    private var running: Token?
+
+    struct Token: Equatable {
+        fileprivate let seq: UInt64
+        fileprivate let press: UInt64
+        fileprivate let stretch: UInt64
+    }
+
+    /// Tap thread, per key event. nil = drop it.
+    func enqueue(_ direction: Direction, isRepeat: Bool) -> Token? {
+        lock.lock()
+        defer { lock.unlock() }
+        if isRepeat, pending > 0 || stoppedPress == press { return nil }
+        seq += 1
+        if !isRepeat { press = seq }
+        if direction != lastDirection {
+            stretch += 1
+            lastDirection = direction
+        }
+        pending += 1
+        return Token(seq: seq, press: press, stretch: stretch)
+    }
+
+    /// Tap thread: an action that is no resize was queued.
+    func otherAction() {
+        lock.lock()
+        defer { lock.unlock() }
+        lastDirection = nil
+    }
+
+    /// Main. Runs `body` unless a step of the same stretch already stopped.
+    func run(_ token: Token, _ body: () -> Void) {
+        lock.lock()
+        let skip = stopped.map { $0.stretch == token.stretch && token.seq <= $0.through } ?? false
+        if !skip { running = token }
+        lock.unlock()
+        if !skip { body() }
+        lock.lock()
+        running = nil
+        pending -= 1
+        lock.unlock()
+    }
+
+    /// Main, from inside `run`: the step under way could not go the whole
+    /// way. Ignored for a resize no key started.
+    func stop() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let running else { return }
+        stoppedPress = running.press
+        stopped = (running.stretch, seq)
+    }
+}

@@ -36,9 +36,10 @@ enum TilingConfig {
     static let maxRatio: CGFloat = 0.85
     static let defaultRatio: CGFloat = 0.5
 
-    // ratios within this delta of the current value are not written back —
-    // avoids no-op AX writes triggered by sub-pixel jitter during manual resize.
-    static let manualResizeRatioTolerance: CGFloat = 0.01
+    // a dragged border moves its split once the split line moves this many
+    // points. in points, not as a share of the split: one percent is 15 pt on
+    // a laptop and 34 pt on an ultrawide, and a drag that short was undone.
+    static let manualResizeMinimumMove: CGFloat = 1
 
     // step size for keyboard-driven resize (resizeDirection action).
     static let resizeStep: CGFloat = 0.05

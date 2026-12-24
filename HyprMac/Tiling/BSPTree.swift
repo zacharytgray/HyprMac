@@ -616,8 +616,12 @@ class BSPTree {
     /// 12 pt short of its slot would otherwise move the split under its
     /// bottom edge when only the right edge was dragged. Touched ancestors are
     /// flagged `userSetRatio = true` so subsequent retiles preserve them.
-    /// Sub-pixel changes below `TilingConfig.manualResizeRatioTolerance` are
-    /// skipped to avoid AX writes from drag jitter.
+    /// A split line that moves less than `TilingConfig.manualResizeMinimumMove`
+    /// stays. Jitter is already out by then, in points: held edges above,
+    /// and `TiledDragSnapshot.resizeMinimumChange` before the drop counts as
+    /// a resize at all. A split never moves against the drag either: a
+    /// terminal 12 pt short of its slot, dragged 8 pt wider, still ends short
+    /// of the split line and would pull it in.
     func applyResizeDelta(for window: HyprWindow, newFrame: CGRect,
                           in rect: CGRect, gap: CGFloat, padding: CGFloat,
                           before: CGRect? = nil) {
@@ -632,6 +636,11 @@ class BSPTree {
         func held(_ new: CGFloat, _ old: KeyPath<CGRect, CGFloat>) -> Bool {
             guard let before else { return false }
             return abs(new - before[keyPath: old]) <= TiledDragSnapshot.heldEdgeTolerance
+        }
+        // the split line would go the way the edge was dragged
+        func follows(_ change: CGFloat, _ new: CGFloat, _ old: KeyPath<CGRect, CGFloat>) -> Bool {
+            guard let before else { return true }
+            return change * (new - before[keyPath: old]) > 0
         }
 
         var node = leaf
@@ -662,7 +671,9 @@ class BSPTree {
                 }
                 let newRatio = (splitX - parentRect.origin.x) / parentRect.width
                 let clamped = min(max(newRatio, TilingConfig.minRatio), TilingConfig.maxRatio)
-                if abs(clamped - parent.splitRatio) > TilingConfig.manualResizeRatioTolerance {
+                let change = clamped - parent.splitRatio
+                if abs(change) * parentRect.width >= TilingConfig.manualResizeMinimumMove,
+                   isLeft ? follows(change, newFrame.maxX, \.maxX) : follows(change, newFrame.minX, \.minX) {
                     parent.splitRatio = clamped
                     parent.userSetRatio = true
                     hyprLog(.debug, .lifecycle, "manual resize: horizontal ratio → \(String(format: "%.2f", clamped))")
@@ -682,7 +693,9 @@ class BSPTree {
                 }
                 let newRatio = (splitY - parentRect.origin.y) / parentRect.height
                 let clamped = min(max(newRatio, TilingConfig.minRatio), TilingConfig.maxRatio)
-                if abs(clamped - parent.splitRatio) > TilingConfig.manualResizeRatioTolerance {
+                let change = clamped - parent.splitRatio
+                if abs(change) * parentRect.height >= TilingConfig.manualResizeMinimumMove,
+                   isLeft ? follows(change, newFrame.maxY, \.maxY) : follows(change, newFrame.minY, \.minY) {
                     parent.splitRatio = clamped
                     parent.userSetRatio = true
                     hyprLog(.debug, .lifecycle, "manual resize: vertical ratio → \(String(format: "%.2f", clamped))")

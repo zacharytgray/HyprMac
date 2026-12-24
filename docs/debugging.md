@@ -380,6 +380,8 @@ A setter that answers -25205, all `[notice] [tiling]`:
   nudge: <code> server=(…)`: the first answer, the code the resend got, and
   where the window server had the window right after. The server trails the
   app by a few tens of ms, so an old size here is not yet a failed write.
+  With `the window has it, nothing resent` (`.debug`) the server showed the
+  size after the first answer.
 - `size write answered -25205 before its resend: wid=<id> phase=<phase>
   target=(…): the window server judges this window`: the resend got a success
   code. The readback still comes from the window server.

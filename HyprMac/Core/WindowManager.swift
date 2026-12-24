@@ -552,6 +552,8 @@ class WindowManager {
             self.performUserAction(action)
         }
 
+        tilingEngine.onResizeStopped = { [weak self] in self?.hotkeyManager.resizeStopped() }
+
         hotkeyManager.sharesHomeMonitor = { [weak self] a, b in
             guard let wm = self?.workspaceManager,
                   let sa = wm.homeScreenForWorkspace(a),

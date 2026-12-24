@@ -170,6 +170,15 @@ asks a window to shrink below what it takes stops at that width, with no
 shake. Background passes (discovery retiles, admissions, the recovery's
 retries, drift re-applies) never shake.
 
+That stop also ends the hold: the engine reports it (`onResizeStopped`), and
+`ResizeRepeatGate` skips the remaining key repeats and the presses queued
+right behind it in that direction. A press queued after a step the other way
+or after another action still runs. The next real press tries again, because
+an app's minimum can change. Repeats are also dropped while a resize is queued or
+running, so none are left to run after the key comes up. Before, each repeat
+wrote the too-narrow layout and put it back, and the queue kept two windows
+bouncing for seconds.
+
 Toggle split and the keyboard resize run as in 67cf0c6. They start a
 layout generation, change the tree and retile with next's pre-shape
 (`keepsPreShape`). Next's adjusted pass may settle a refusal, and may give
@@ -643,8 +652,12 @@ the window server had the new size when the answer came back) and to a close
 press that closed the window. A note from 2026-10-30 also has it not applying
 an equal write. So the code is not evidence either way.
 
-`HyprWindow.writeSize` first answers it by writing one point narrower and then
-the target (`resendRefusedSize`). Either way the window becomes a suspect.
+`HyprWindow.writeSize` asks the window server first. A window that has the
+size already is not written again: most are on a reveal, where only the
+position changes. One that does not gets one point narrower and then the
+target (`resendRefusedSize`). The target follows a refused nudge too, since a
+refused write can land: Gemini refuses every size and takes it. Either way
+the window becomes a suspect.
 
 Suspects live in `FrameSuspects`, keyed by owner pid and window id. The key is
 not the `HyprWindow` wrapper, because a fresh window walk builds new wrappers
@@ -1895,7 +1908,11 @@ edge and squeezed B to 417 pt. A corner drag moves at most one split per
 axis. An edge the drag left within 3 points of where it was
 (`TiledDragSnapshot.heldEdgeTolerance`) moves nothing, even if the window
 was not exactly on its slot: a terminal 12 pt short of its slot, dragged by
-its right edge, used to move the split under its bottom edge too. Where no two ancestors share an axis, as in a three-window dwindle,
+its right edge, used to move the split under its bottom edge too. A split
+line that would move less than a point stays
+(`TilingConfig.manualResizeMinimumMove`), and one never moves against the
+drag: that terminal dragged 8 pt wider still ends 4 pt inside the line, which
+stays where it is. Where no two ancestors share an axis, as in a three-window dwindle,
 the ratios are the same as before.
 
 The candidate's layout gets the known-minimum ratio adjustment. If a known

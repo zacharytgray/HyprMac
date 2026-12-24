@@ -559,7 +559,8 @@ final class BSPTreeTests: XCTestCase {
     }
 
     /// the walk applyResizeDelta did before each edge got one split: every
-    /// ancestor took its ratio from the leaf's edge
+    /// ancestor took its ratio from the leaf's edge. it skips the same small
+    /// moves, so the comparison is about which splits move
     private func legacyApplyResizeDelta(_ tree: BSPTree, window: HyprWindow, newFrame: CGRect,
                                         in rect: CGRect) {
         let gap = defaultGap
@@ -569,17 +570,19 @@ final class BSPTreeTests: XCTestCase {
             guard let parentRect = tree.rectForNode(parent, in: rect, gap: gap,
                                                     padding: defaultPadding) else { continue }
             let isLeft = parent.left === node
-            let newRatio: CGFloat
+            let newRatio: CGFloat, length: CGFloat
             switch parent.direction(for: parentRect) {
             case .horizontal:
                 let splitX = isLeft ? newFrame.maxX + gap / 2 : newFrame.origin.x - gap / 2
                 newRatio = (splitX - parentRect.origin.x) / parentRect.width
+                length = parentRect.width
             case .vertical:
                 let splitY = isLeft ? newFrame.maxY + gap / 2 : newFrame.origin.y - gap / 2
                 newRatio = (splitY - parentRect.origin.y) / parentRect.height
+                length = parentRect.height
             }
             let clamped = min(max(newRatio, TilingConfig.minRatio), TilingConfig.maxRatio)
-            if abs(clamped - parent.splitRatio) > TilingConfig.manualResizeRatioTolerance {
+            if abs(clamped - parent.splitRatio) * length >= TilingConfig.manualResizeMinimumMove {
                 parent.splitRatio = clamped
                 parent.userSetRatio = true
             }
@@ -600,6 +603,51 @@ final class BSPTreeTests: XCTestCase {
         XCTAssertEqual(slot(3, in: tree, rect: ultrawide).minX, original.minX + 130, accuracy: 0.5)
         XCTAssertEqual(slot(2, in: tree, rect: ultrawide).width, 766, accuracy: 1,
                        "2 grows into the space 3 gave up")
+    }
+
+    func testAShortDragMovesTheBorderOnAnyScreen() {
+        // under one percent of the split, which used to count as no change
+        for (rect, delta) in [(ultrawide, CGFloat(30)), (CGRect(x: 0, y: 34, width: 1512, height: 948), 6)] {
+            let tree = resizeTree(2, axes: [.horizontal], ratios: [0.5])
+            let original = slot(1, in: tree, rect: rect)
+            let frame = dragged(original, [.maxX], by: delta)
+            tree.applyResizeDelta(for: window(1, in: tree), newFrame: frame, in: rect,
+                                  gap: defaultGap, padding: defaultPadding, before: original)
+            XCTAssertEqual(slot(1, in: tree, rect: rect).maxX, original.maxX + delta, accuracy: 0.5)
+            XCTAssertTrue(tree.root.userSetRatio)
+        }
+    }
+
+    func testABorderThatEndsWhereItWasIsNotMarkedAsSetByHand() {
+        let tree = resizeTree(2, axes: [.horizontal], ratios: [0.5])
+        let original = slot(1, in: tree, rect: ultrawide)
+        tree.applyResizeDelta(for: window(1, in: tree), newFrame: dragged(original, [.maxX], by: 0.4),
+                              in: ultrawide, gap: defaultGap, padding: defaultPadding)
+        XCTAssertEqual(tree.root.splitRatio, 0.5)
+        XCTAssertFalse(tree.root.userSetRatio)
+    }
+
+    /// a terminal 12 pt short of its slot, dragged one 8 pt cell wider: its
+    /// edge is still 4 pt inside the split line, which must not come in
+    func testAShortDragOutwardNeverPullsTheSplitIn() {
+        let rect = CGRect(x: 0, y: 34, width: 1512, height: 948)
+        for (id, edge, short, drag) in [(CGWindowID(1), DraggedEdge.maxX, CGFloat(-12), CGFloat(8)),
+                                        (2, .minX, 12, -8)] {
+            let tree = resizeTree(2, axes: [.horizontal], ratios: [0.5])
+            let before = dragged(slot(id, in: tree, rect: rect), [edge], by: short)
+            tree.applyResizeDelta(for: window(id, in: tree), newFrame: dragged(before, [edge], by: drag),
+                                  in: rect, gap: defaultGap, padding: defaultPadding, before: before)
+            XCTAssertEqual(tree.root.splitRatio, 0.5, "\(id)")
+            XCTAssertFalse(tree.root.userSetRatio, "\(id)")
+
+            // past the line it moves, to where the edge was let go
+            let past = dragged(before, [edge], by: drag * 3)
+            tree.applyResizeDelta(for: window(id, in: tree), newFrame: past,
+                                  in: rect, gap: defaultGap, padding: defaultPadding, before: before)
+            let moved = slot(id, in: tree, rect: rect)
+            XCTAssertEqual(edge == .maxX ? moved.maxX : moved.minX,
+                           edge == .maxX ? past.maxX : past.minX, accuracy: 0.5, "\(id)")
+        }
     }
 
     func testDraggingTheInnerLeftLeafsRightEdgeLeavesTheRootSplit() {
