@@ -432,6 +432,34 @@ final class CrossMonitorArrivalEngineTests: XCTestCase {
         XCTAssertEqual(rig.trace.frames[74]?.width, 803)
     }
 
+    // the Outlook trace at 13:30:30: the other axis is on target, but the
+    // refused width is the one it had before the write. the retry takes less,
+    // so the floor drops and a later drag can go narrower still
+    func testAFloorAtThePreWriteWidthDropsWhenTheWindowTakesLess() throws {
+        rig.trace.hopShortfall = [:]
+        let width = moverTarget.width + 32
+        rig.trace.frames[74]?.size.width = width
+        rig.trace.hopWidthFloor[74] = width
+        let first = arrive()
+
+        XCTAssertEqual(rig.engine.knownMinimumSizes[74], .init(size: CGSize(width: width, height: 0),
+                                                               provenance: .observed))
+        guard case .rejectedRestored(reason: .preflight(.noRoom), _) = try dragMover(toWidth: 803) else {
+            return XCTFail("a provisional floor refuses a drag like any floor")
+        }
+
+        rig.engine.existingTree(forWorkspace: 1, screen: rig.dell)?.root.splitRatio = 0.5
+        let retry = rig.engine.retryAdmission([incumbent, mover], onWorkspace: 1, screen: rig.dell,
+                                              bypassingMinimaBefore: [74: first.generation + 1])
+        XCTAssertTrue(retry.published)
+        XCTAssertNil(rig.engine.knownMinimumSizes[74], "dropped, not lowered to \(moverTarget.width)")
+
+        guard case .committed = try dragMover(toWidth: 803) else {
+            return XCTFail("nothing holds the mover wide any more")
+        }
+        XCTAssertEqual(rig.trace.frames[74]?.width, 803)
+    }
+
     func testAPositionFirstReadbackThatTookTheOtherAxisTeachesASettledFloor() {
         rig.trace.hopShortfall = [:]
         let width = moverTarget.width + 32

@@ -1466,9 +1466,10 @@ bound gets invented.
 
 A position-first window that is over its target on one axis and more than
 the undershoot tolerance (20 px) short on the other may not have settled
-(`Observation.unsettled`). Its floor is recorded exactly as any other, so
-every fit check, the adjusted pass, the recovery and a tiled drag honour it,
-but the memory marks that axis provisional and logs `min-size provisional:`.
+(`Observation.unsettled`). Neither may one whose refused axis reads back,
+within a point, the length it had before the write. Its floor is recorded
+exactly as any other, so every fit check, the adjusted pass, the recovery and
+a tiled drag honour it, but the memory marks that axis provisional and logs `min-size provisional:`.
 The mark only changes how the floor comes down: when the window later takes
 a size more than 10 pt below it on that axis, the floor goes back to the
 window's own bound from before the provisional raise (none, usually)
@@ -1478,8 +1479,10 @@ confirmed:`), and from then on it only lowers. Orca, parked and then written
 1064x1874 onto the portrait display, read back 1096x1429. Before this, the
 retry 250 ms later lowered its 1096 floor to the 1064 it took, and every
 layout and drag kept it at 1064 or wider while it declares 600. Now the
-retry's accept drops the floor. A window that really cannot be smaller
-never takes a size below its floor, so it keeps it; one that is short on
+retry's accept drops the floor. Outlook, parked at 2544 wide and written 1268
+on a reveal, read back 2544 and took 2158 on the retry. The floor stayed at
+2158, and every drag that made it narrower was refused. A window that really
+cannot be smaller never takes a size below its floor, so it keeps it; one that is short on
 its other axis on every write (a terminal rounding to rows, an
 aspect-locked window) is learned as before.
 
