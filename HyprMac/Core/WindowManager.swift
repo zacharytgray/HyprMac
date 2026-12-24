@@ -1462,6 +1462,7 @@ class WindowManager {
         isRunning = false
         hyprHeld = false
         focusBrackets.hide()
+        cancelDisplaySettle()
         admissionRecovery.cancelAll(reason: "stop")
         minimaRevalidation.cancelAll(reason: "stop")
         // the observers go below, so no end notification would reach a span
@@ -1737,9 +1738,8 @@ class WindowManager {
             if let id = self?.preDragFocusedID, id != 0 {
                 self?.preDragFocusedID = 0
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
-                    guard let self = self, let w = self.stateCache.cachedWindows[id] else { return }
-                    self.updateFocusBorder(for: w)
-                    self.refreshFloatingBorders()
+                    self?.redrawFocusBorder(ifStillFocused: id)
+                    self?.refreshFloatingBorders()
                 }
             }
             // belt-and-suspenders: re-resolve FFM after the click sequence settles.
@@ -2126,11 +2126,9 @@ class WindowManager {
                 isRunning: isRunning,
                 enabled: config.enabled,
                 showFocusBorder: config.showFocusBorder) else { return }
-            if let window = stateCache.cachedWindows[tid] {
-                window.isFloating = true
-                updateFocusBorder(for: window)
-                refreshFloatingBorders()
-            }
+            stateCache.cachedWindows[tid]?.isFloating = true
+            redrawFocusBorder(ifStillFocused: tid)
+            refreshFloatingBorders()
         }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -2139,6 +2137,15 @@ class WindowManager {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             reassert()
         }
+    }
+
+    /// The border pass of something that ran a moment ago, for the window it
+    /// was about. Focus may have gone on since, and whatever took it drew
+    /// its own border: drawn here for the old window it stayed there, and
+    /// the next Hypr action went to the bordered window, not the focused one.
+    private func redrawFocusBorder(ifStillFocused id: CGWindowID) {
+        guard focusController.lastFocusedID == id, let window = stateCache.cachedWindows[id] else { return }
+        updateFocusBorder(for: window)
     }
 
     static func permitsHyprReleaseReassert(
@@ -4834,6 +4841,17 @@ class WindowManager {
             // a rule change that waited out the transition
             self.floatingRulesChanged()
         }
+    }
+
+    /// Drop a display settle under way. Its timer runs a reconcile, which
+    /// parks the hidden workspaces that `stop()` has just put on screen. The
+    /// next start judges the displays as they are then, and nothing may wait
+    /// for the end of a transition that no timer will declare over.
+    private func cancelDisplaySettle() {
+        guard displayTransitionPending else { return }
+        hyprLog(.notice, .lifecycle, "display settle cancelled: stopped before it ended")
+        displayChangeGeneration += 1
+        displayTransitionPending = false
     }
 
     /// Stable string identity for the current monitor layout. Used to
