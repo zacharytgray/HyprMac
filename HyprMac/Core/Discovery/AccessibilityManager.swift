@@ -203,6 +203,15 @@ class AccessibilityManager {
         return (value as? NSNumber)?.boolValue
     }
 
+    // an element's children, each with discovery's short timeout
+    private func children(of element: AXUIElement) -> [AXUIElement] {
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success,
+              let children = value as? [AXUIElement] else { return [] }
+        children.forEach { AXUIElementSetMessagingTimeout($0, Self.discoveryMessagingTimeout) }
+        return children
+    }
+
     private static func text(_ frame: CGRect?) -> String {
         guard let f = frame else { return "none" }
         return "(\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height)))"
@@ -663,6 +672,12 @@ class AccessibilityManager {
                         return HyprWindow.isResizable(sizeSettable: sizeSettable, declared: {
                             popUpID.flatMap(DeclaredSizeLimits.read)
                         })
+                    },
+                    isSiriAffordance: {
+                        WindowAdmissionFilter.isSiriAffordance(
+                            axWin, children: self.children(of:),
+                            role: { self.stringAttribute($0, kAXRoleAttribute) },
+                            identifier: { self.stringAttribute($0, kAXIdentifierAttribute) })
                     }
                 )
 

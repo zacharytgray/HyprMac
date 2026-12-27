@@ -1283,6 +1283,11 @@ values in:
   floated: not admitted, not outlined, not focused on hover. That covers
   helpers (Chrome and Word keep a 52x20 one on screen) and tiny call
   widgets (Granola's 42x70 "Nub"). Standard windows have no such floor.
+  The Siri button macOS 27 shows beside selected text is also kept out.
+  Its window is a plain 280x168 `AXDialog`, clear except for a 25x23
+  button, so neither size nor subrole tells. `isSiriAffordance` reads the
+  content of a non-modal dialog that would otherwise get in: one button
+  with the identifier `siri` and nothing else.
 
 Layers (`popUpLayers`): a regular app's pop-up may sit on layer 0, the
 floating layer 3 (a palette while its app is active) or the modal panel

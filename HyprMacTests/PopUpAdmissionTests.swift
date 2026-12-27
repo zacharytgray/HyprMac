@@ -147,6 +147,59 @@ final class PopUpAdmissionTests: XCTestCase {
         XCTAssertEqual(classify(subrole: "AXDialog", cg: cg(0, width: 0, height: 0)), .dropped(.tooSmall))
     }
 
+    // MARK: - the Siri button beside selected text
+
+    private struct Node {
+        var role: String?
+        var identifier: String?
+        var children: [Node] = []
+    }
+
+    private func isSiri(_ content: [Node]) -> Bool {
+        Filter.isSiriAffordance(Node(role: "AXWindow", children: content), children: { $0.children },
+                                role: { $0.role }, identifier: { $0.identifier })
+    }
+
+    private let siriButton = Node(role: "AXButton", identifier: "siri")
+
+    // Messages on macOS 27.2.1: 280x168 window > hosting group > 25x23 button
+    func testTheSiriButtonBesideSelectedTextStaysOut() {
+        let content = [Node(role: "AXGroup", children: [siriButton])]
+        func verdict(modal: Bool = false, content: [Node]) -> Filter.Verdict {
+            Filter.classify(role: "AXWindow", subrole: "AXDialog", isModal: modal, isFullScreen: { false },
+                            cgWindow: { self.cg(0, width: 280, height: 168) },
+                            isSiriAffordance: { self.isSiri(content) })
+        }
+        XCTAssertEqual(verdict(content: content), .dropped(.siriAffordance))
+        XCTAssertEqual(verdict(modal: true, content: content), .popUp, "a modal dialog is never it")
+        XCTAssertEqual(verdict(content: [Node(role: "AXGroup", children: [Node(role: "AXButton", identifier: "ok")])]),
+                       .popUp, "a real dialog of the same size still floats")
+    }
+
+    func testOnlyALoneSiriButtonIsTheSiriAffordance() {
+        XCTAssertTrue(isSiri([siriButton]))
+        XCTAssertTrue(isSiri([Node(role: "AXGroup", children: [siriButton])]))
+        XCTAssertFalse(isSiri([]), "no content, or an app that did not answer")
+        XCTAssertFalse(isSiri([Node(role: "AXGroup")]))
+        XCTAssertFalse(isSiri([Node(role: "AXButton")]), "no identifier")
+        XCTAssertFalse(isSiri([Node(role: "AXImage", identifier: "siri")]))
+        XCTAssertFalse(isSiri([siriButton, Node(role: "AXStaticText")]), "a dialog that offers Siri among other things")
+        XCTAssertFalse(isSiri([Node(role: "AXGroup", children: [siriButton, Node(role: "AXTextField")])]))
+    }
+
+    func testOnlyANonModalDialogThatWouldGetInIsAskedForItsContent() {
+        func ask(_ subrole: String?, modal: Bool = false, size: CGFloat = 280) {
+            _ = Filter.classify(role: "AXWindow", subrole: subrole, isModal: modal, isFullScreen: { false },
+                                cgWindow: { self.cg(0, width: size, height: size) },
+                                isSiriAffordance: { XCTFail("no content read: \(subrole ?? "nil")"); return false })
+        }
+        ask("AXStandardWindow")
+        ask(nil)
+        ask("AXFloatingWindow")
+        ask("AXDialog", modal: true)
+        ask("AXDialog", size: 53)
+    }
+
     // MARK: - too small for the focus marks
 
     func testTheCutoffIsTheSmallestSideTheDefaultMarksFitOn() {

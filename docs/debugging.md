@@ -2364,6 +2364,8 @@ AX filter dropped: wid=19142 pid=29181 bundle=com.google.Chrome reason=tooSmall 
   `Window`, Granola's 42x70 call widget;
 - `layer`: a pop-up above the layers it may use: 0, 3 or 8 for a regular
   app, 0 for any other;
+- `siriAffordance`: the Siri button beside selected text, a 280x168
+  `AXDialog` whose only content is a button with the identifier `siri`;
 - `modal` or `fullScreen`: a Quick Look panel only.
 
 `cg` is the window's own CG entry with its size, or `none` when it has none

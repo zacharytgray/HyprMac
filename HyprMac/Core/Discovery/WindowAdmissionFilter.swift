@@ -34,7 +34,9 @@ import ApplicationServices
 ///   the floating layer (a palette while its app is active) and the modal
 ///   panel layer (a modal dialog while its app is active) only for a
 ///   regular app. Notification banners, Spotlight, launchers and capture
-///   overlays sit higher and stay out.
+///   overlays sit higher and stay out;
+/// - not the Siri button macOS 27 shows beside selected text
+///   (`isSiriAffordance`), whose window is far bigger than what it draws.
 ///
 /// Sheets (role `AXSheet`), menus, popovers, tooltips and anything else
 /// that is not role `AXWindow` stay out.
@@ -92,6 +94,36 @@ enum WindowAdmissionFilter {
     /// tiny call widgets like Granola's 42x70 "Nub".
     static let minimumPopUpSide: CGFloat = CornerMarkGeometry.smallestMarkedSide
 
+    /// Identifier of the button in the Siri selection window. Read on macOS
+    /// 27.2.1 in Messages.
+    static let siriButtonIdentifier = "siri"
+
+    /// Whether a dialog is the Siri button macOS shows beside selected text.
+    ///
+    /// The app that owns the text owns the window: a non-modal, untitled
+    /// `AXDialog`, 280x168 and clear except for a 25x23 button. Its size
+    /// passes `minimumPopUpSide` and its subrole is a plain dialog's, so only
+    /// the content tells: one button named `siri`, alone inside a hosting
+    /// group. A dialog with anything else in it is a real one.
+    static func isSiriAffordance<Element>(_ window: Element,
+                                          children: (Element) -> [Element],
+                                          role: (Element) -> String?,
+                                          identifier: (Element) -> String?) -> Bool {
+        var element = window
+        // window > group > button, with room for one more group
+        for _ in 0..<3 {
+            let content = children(element)
+            guard content.count == 1 else { return false }
+            element = content[0]
+            switch role(element) {
+            case kAXGroupRole as String: continue
+            case kAXButtonRole as String: return identifier(element) == siriButtonIdentifier
+            default: return false
+            }
+        }
+        return false
+    }
+
     /// Layers a pop-up can be admitted from. Only a regular app's dialogs
     /// and palettes sit above the normal layer while their app is active.
     static func popUpLayers(isRegularApp: Bool) -> Set<Int> {
@@ -113,6 +145,8 @@ enum WindowAdmissionFilter {
         case tooSmall
         /// a pop-up above the layers it may use (`popUpLayers`)
         case layer
+        /// the Siri button beside selected text (`isSiriAffordance`)
+        case siriAffordance
     }
 
     enum Verdict: Equatable {
@@ -146,14 +180,16 @@ enum WindowAdmissionFilter {
     /// `isRegularApp` is false for an accessory or background app. Its
     /// standard windows tile only when on the normal layer and
     /// `isResizable` does not say no (nil is an app that did not answer);
-    /// `isResizable` is asked for nothing else.
+    /// `isResizable` is asked for nothing else. `isSiriAffordance` is asked
+    /// only of a non-modal dialog that would otherwise get in.
     static func classify(role: String?,
                          subrole: String?,
                          isModal: Bool,
                          isRegularApp: Bool = true,
                          isFullScreen: () -> Bool,
                          cgWindow: () -> CGWindowFacts?,
-                         isResizable: () -> Bool? = { false }) -> Verdict {
+                         isResizable: () -> Bool? = { false },
+                         isSiriAffordance: () -> Bool = { false }) -> Verdict {
         guard role == kAXWindowRole as String else { return .dropped(.role) }
         if isQuickLookSubrole(subrole) {
             if isModal { return .dropped(.modal) }
@@ -176,6 +212,9 @@ enum WindowAdmissionFilter {
         if !isRegularApp, !isModal, standardSubrole, cg.layer == Int(CGWindowLevelForKey(.normalWindow)),
            isResizable() != false {
             return .standard
+        }
+        if !isModal, subrole == kAXDialogSubrole as String, isSiriAffordance() {
+            return .dropped(.siriAffordance)
         }
         return .popUp
     }
