@@ -18,6 +18,7 @@ struct RuntimeConfigState: Equatable {
     let focusBorderFlash: Bool
     let focusBorderColorHex: String?
     let floatingBorderColorHex: String?
+    let floaterMarks: FloaterMarkStyle
     let focusBracketStyle: FocusBracketStyle
     let focusBracketColorHex: String?
     let focusBracketRadius: CGFloat
@@ -47,6 +48,7 @@ struct RuntimeConfigState: Equatable {
         showFocusBorder: Bool,
         focusBorderFlash: Bool = UserConfigDefaults.focusBorderFlash,
         focusBorderColorHex: String?, floatingBorderColorHex: String?,
+        floaterMarks: FloaterMarkStyle = .outline,
         focusBracketStyle: FocusBracketStyle, focusBracketColorHex: String?,
         focusBracketRadius: CGFloat,
         focusBracketThickness: CGFloat,
@@ -73,6 +75,7 @@ struct RuntimeConfigState: Equatable {
         self.focusBorderFlash = focusBorderFlash
         self.focusBorderColorHex = focusBorderColorHex
         self.floatingBorderColorHex = floatingBorderColorHex
+        self.floaterMarks = floaterMarks
         self.focusBracketStyle = focusBracketStyle
         self.focusBracketColorHex = focusBracketColorHex
         self.focusBracketRadius = focusBracketRadius
@@ -103,6 +106,7 @@ struct RuntimeConfigState: Equatable {
             focusBorderFlash: config.focusBorderFlash,
             focusBorderColorHex: config.focusBorderColorHex,
             floatingBorderColorHex: config.floatingBorderColorHex,
+            floaterMarks: config.floaterMarks,
             focusBracketStyle: config.focusBracketStyle,
             focusBracketColorHex: config.focusBracketColorHex,
             focusBracketRadius: config.resolvedFocusBracketRadius,
@@ -142,6 +146,7 @@ struct ChromeConfigChanges: OptionSet, Equatable {
     static let bracketAppearance = Self(rawValue: 1 << 5)
     static let overlayAppearance = Self(rawValue: 1 << 6)
     static let focusFlash = Self(rawValue: 1 << 7)
+    static let floaterMarks = Self(rawValue: 1 << 8)
 }
 
 enum FocusBracketAppearanceUpdate {
@@ -219,6 +224,7 @@ final class ConfigUpdateCoordinator {
         var chrome: ChromeConfigChanges = []
         if next.showFocusBorder != previous.showFocusBorder { chrome.insert(.visibility) }
         if next.focusBorderFlash != previous.focusBorderFlash { chrome.insert(.focusFlash) }
+        if next.floaterMarks != previous.floaterMarks { chrome.insert(.floaterMarks) }
         if next.focusBorderColorHex != previous.focusBorderColorHex
             || next.floatingBorderColorHex != previous.floatingBorderColorHex {
             chrome.insert(.colors)

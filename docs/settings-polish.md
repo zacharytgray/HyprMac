@@ -43,7 +43,7 @@ When window borders are on and focus lands on a window, the border first tints t
 
 ### Floater marks
 
-Every visible floating window carries a solid outline in the **Floating window color** (brand magenta by default, light and dark aware), so a floater sitting flush in a tile slot does not pass for tiled. The outline is the same in every mode: 1.5 points, with the same panels, occlusion masking, scratchpad filter, fullscreen hiding and fade out.
+With **Floating window borders** on, every visible floating window carries a solid outline in the **Floating window color** (brand magenta by default, light and dark aware), so a floater sitting flush in a tile slot does not pass for tiled. The outline is the same in every mode: 1.5 points, with the same panels, occlusion masking, scratchpad filter, fullscreen hiding and fade out.
 
 The outline stays on while the floater is dragged. It follows the same live rect as the dim's bright carve (`FloatingDimDragTracker`), so it moves with the window and does not wait for a poll. A content drag inside the window moves nothing. The dragged floater is in front of everything, so its occlusion mask is dropped for the drag. A refresh during the drag keeps the live rect, and the refresh after the drop puts the outline on the settled frame and masks it again.
 
@@ -51,14 +51,16 @@ A new outline has no fade in. A window that just floated (Hypr+T, an auto-float,
 
 The outline has a faint glow in the same color: a layer shadow with no offset, a 3-point radius and 0.45 opacity (`Tuning.floatingGlowRadius` and `Tuning.floatingGlowOpacity` in `FocusBorder.swift`). The shadow uses an explicit path, the stroke's own ring, so it never reads layer contents. The floater panel reaches 9 points (three times the radius) past the outline so the blur is not clipped. The outline itself stays centered on the window edge. `FloaterOutlineGeometry` holds that math. The glow takes the Floating color live, follows a drag, fades out with the outline and goes with it. A window in front that only touches the glow still masks it. At a screen edge the glow is simply cut off; nothing moves.
 
-| Focus indicator | Floater mark | Focus marks on a floating window |
-| --- | --- | --- |
-| Corners | Outline | Floating color |
-| Window borders | Outline | n/a |
-| Corners and borders | Outline | Floating color |
-| None | Nothing | n/a |
+**Floating window borders** is in Appearance → Windows. The user's own choice (`showFloatingBorders`, `true` or `false`) always wins, in every focus indicator mode and with **Keep floating windows in front** on or off. Without one the key is absent and `FloaterMarkStyle.resolve` picks the default:
 
-In Corners mode the outline draws even though the focused-window border stays off. The window-border toggle only controls the focused-window border. Focus marks on a floater keep their configured length, thickness and contrast stroke; only the color changes. Its color is the **Floating windows** row in Appearance → Colors, shown in every mode but None. There is no separate toggle. Changing the indicator or color repaints the outlines without retiling, moving windows or changing focus.
+| Focus indicator | Keep floating windows in front off | Keep floating windows in front on |
+| --- | --- | --- |
+| Corners, Window borders, or both | Outline | Nothing |
+| None | Nothing | Nothing |
+
+The default goes off with that switch because a floater then can't slip behind a tile, so it needs no mark. The switch alone decides, not whether Screen Recording is granted. The toggle shows what draws now, and the row's Default button drops the choice. Resetting Appearance drops it too; resetting Tiling keeps it. A missing or unreadable value reads as no choice, so no migration is needed. An older build that rewrites a shared `config.json` drops the key.
+
+The outline and the focused-window border are independent. In Corners mode the outline can draw while the focused-window border stays off. With window borders on and floating borders off, a focused floater still gets the focus border in the Floating color, and a floater in front still cuts the border of the window under it. Focus marks on a floater take the Floating color with or without the outline. Focus marks on a floater keep their configured length, thickness and contrast stroke; only the color changes. Its color is the **Floating windows** row in Appearance → Colors, shown while there is a focus indicator or the outlines draw. Changing the indicator, the borders or the color repaints the outlines without retiling, moving windows or changing focus.
 
 ### Corner compatibility
 

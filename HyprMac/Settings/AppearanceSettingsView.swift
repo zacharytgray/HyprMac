@@ -29,17 +29,18 @@ struct AppearanceSettingsView: View {
     }
 
     private var showsCorners: Bool { config.focusBracketStyle != .off }
+    private var showsFloatingBorders: Bool { config.floaterMarks == .outline }
 
     var body: some View {
         VStack(spacing: HyprSpacing.lg) {
             indicatorCard
             if showsCorners { marksCard }
             dimmingCard
-            if indicator != .none { colorsCard }
+            if indicator != .none || showsFloatingBorders { colorsCard }
             windowsCard
             overlaysCard
             SectionResetFooter(title: "Reset Appearance to defaults",
-                               message: "Puts back corner marks, dimming, the brand colors, the suggested window corners, the default fade, the system overlay look and the switch HUD. Nothing outside Appearance changes.") {
+                               message: "Puts back corner marks, dimming, the brand colors, the default floating borders, the suggested window corners, the default fade, the system overlay look and the switch HUD. Nothing outside Appearance changes.") {
                 config.resetAppearanceToDefaults()
             }
         }
@@ -189,8 +190,29 @@ struct AppearanceSettingsView: View {
 
     // MARK: windows
 
+    // without a choice of its own the switch shows what the default gives now
+    private var floatingBordersSubtitle: String {
+        let what = "Outlines every floating window."
+        guard config.floatingBordersOverride == nil else { return what }
+        if config.keepFloatingWindowsInFront { return what + " Off by default while floating windows stay in front." }
+        if indicator == .none { return what + " Off by default while Show focus with is None." }
+        return what
+    }
+
     private var windowsCard: some View {
         SettingsCard("Windows") {
+            SettingsRow("Floating window borders", icon: "macwindow.on.rectangle", tint: .hyprMagenta,
+                        subtitle: floatingBordersSubtitle) {
+                HStack(spacing: HyprSpacing.sm) {
+                    Toggle("", isOn: Binding(get: { showsFloatingBorders },
+                                             set: { config.floatingBordersOverride = $0 }))
+                        .toggleStyle(HyprToggleStyle())
+                        .labelsHidden()
+                    Button("Default") { config.floatingBordersOverride = nil }
+                        .buttonStyle(.settings)
+                        .disabled(config.floatingBordersOverride == nil)
+                }
+            }
             SettingsRow("Window corner rounding", icon: "rectangle.roundedtop",
                         subtitle: "Match your apps, for dimming and borders.") {
                 HStack(spacing: HyprSpacing.sm) {

@@ -499,7 +499,13 @@ struct MiniDesktopPreview: View {
         .animation(HyprMotion.snap, value: isFocused)
     }
 
-    // a small window with the floating outline
+    // the outline as it will be with the choices made on this page
+    private var floaterMarks: FloaterMarkStyle {
+        .resolve(override: config.floatingBordersOverride, keepsFloatersInFront: floaterInFront,
+                 showFocusBorder: indicator.hasBorder, bracketStyle: indicator.hasCorners ? .rounded : .off)
+    }
+
+    // a small window, with the floating outline when that is on
     private func floater(_ frame: CGRect) -> some View {
         let shape = RoundedRectangle(cornerRadius: windowRadius, style: .continuous)
         return ZStack {
@@ -519,7 +525,9 @@ struct MiniDesktopPreview: View {
                     .foregroundStyle(Color.black.opacity(0.5))
                 Spacer()
             }
-            shape.strokeBorder(Color(nsColor: config.resolvedFloatingBorderColor), lineWidth: 1)
+            if floaterMarks == .outline {
+                shape.strokeBorder(Color(nsColor: config.resolvedFloatingBorderColor), lineWidth: 1)
+            }
         }
         .frame(width: frame.width, height: frame.height)
         .shadow(color: .black.opacity(0.35), radius: 6, y: 3)

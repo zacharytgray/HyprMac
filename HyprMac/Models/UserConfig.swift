@@ -125,6 +125,16 @@ class UserConfig: ObservableObject {
     @Published var floatingBorderColorHex: String? {
         didSet { persistRuntimeChange() }
     }
+    // borders on floating windows. nil follows the default, which depends on
+    // keepFloatingWindowsInFront; a value is the user's own choice and stays
+    // through a change of that switch
+    @Published var floatingBordersOverride: Bool? {
+        didSet { persistRuntimeChange() }
+    }
+    var floaterMarks: FloaterMarkStyle {
+        .resolve(override: floatingBordersOverride, keepsFloatersInFront: keepFloatingWindowsInFront,
+                 showFocusBorder: showFocusBorder, bracketStyle: focusBracketStyle)
+    }
     @Published var focusBracketStyle: FocusBracketStyle {
         didSet { persistRuntimeChange() }
     }
@@ -390,6 +400,7 @@ class UserConfig: ObservableObject {
             self.showWorkspaceSwitchHUD = saved.showWorkspaceSwitchHUD ?? UserConfigDefaults.showWorkspaceSwitchHUD
             self.focusBorderColorHex = saved.focusBorderColorHex
             self.floatingBorderColorHex = saved.floatingBorderColorHex
+            self.floatingBordersOverride = saved.showFloatingBorders
             self.focusBracketStyle = saved.focusBracketStyle ?? UserConfigDefaults.focusBracketStyle
             // Before bracket color had its own field it followed the focus
             // border. Preserve an explicit legacy color during migration.
@@ -436,6 +447,7 @@ class UserConfig: ObservableObject {
             self.showWorkspaceSwitchHUD = UserConfigDefaults.showWorkspaceSwitchHUD
             self.focusBorderColorHex = nil
             self.floatingBorderColorHex = nil
+            self.floatingBordersOverride = nil
             self.focusBracketStyle = UserConfigDefaults.focusBracketStyle
             self.focusBracketColorHex = nil
             self.focusBracketRadiusOverride = nil
@@ -648,7 +660,8 @@ class UserConfig: ObservableObject {
             // and the newer one should offer them again
             offeredDefaultKeys: Keybind.defaultKeyNames.sorted(),
             swipeBetweenWorkspaces: swipeBetweenWorkspaces,
-            swipeDirection: swipeDirection)
+            swipeDirection: swipeDirection,
+            showFloatingBorders: floatingBordersOverride)
     }
 
     // one update: one save and one runtime signal, like resetAppearanceToDefaults.
@@ -684,6 +697,7 @@ class UserConfig: ObservableObject {
         showWorkspaceSwitchHUD = UserConfigDefaults.showWorkspaceSwitchHUD
         focusBorderColorHex = nil
         floatingBorderColorHex = nil
+        floatingBordersOverride = nil
         overlayAccentHex = nil
         focusBracketStyle = UserConfigDefaults.focusBracketStyle
         focusBracketColorHex = nil
@@ -755,6 +769,7 @@ class UserConfig: ObservableObject {
         showWorkspaceSwitchHUD = UserConfigDefaults.showWorkspaceSwitchHUD
         focusBorderColorHex = nil
         floatingBorderColorHex = nil
+        floatingBordersOverride = nil
         overlayAccentHex = nil
         chromeFadeDurationSec = UserConfigDefaults.chromeFadeDurationSec
         isReloading = false
@@ -890,6 +905,7 @@ class UserConfig: ObservableObject {
         showWorkspaceSwitchHUD = saved.showWorkspaceSwitchHUD ?? UserConfigDefaults.showWorkspaceSwitchHUD
         focusBorderColorHex = saved.focusBorderColorHex
         floatingBorderColorHex = saved.floatingBorderColorHex
+        floatingBordersOverride = saved.showFloatingBorders
         focusBracketStyle = saved.focusBracketStyle ?? UserConfigDefaults.focusBracketStyle
         focusBracketColorHex = ConfigMigration.resolveFocusBracketColor(saved: saved)
         focusBracketRadiusOverride = saved.focusBracketRadius

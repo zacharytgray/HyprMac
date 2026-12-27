@@ -168,7 +168,8 @@ final class ConfigMigrationTests: XCTestCase {
         offeredDefaultKeys: ["toggleMaximize"],
         // both differ from the defaults
         swipeBetweenWorkspaces: false,
-        swipeDirection: .natural)
+        swipeDirection: .natural,
+        showFloatingBorders: false)
 
     private let tolerantFields = [
         "focusFollowsMouse", "hyprKey", "excludedBundleIDs", "showMenuBarIndicator",
@@ -180,7 +181,7 @@ final class ConfigMigrationTests: XCTestCase {
         "restoreLayoutOnLaunch", "windowRules", "workspaceNames", "focusBorderFlash",
         "showWorkspaceSwitchHUD",
         "doubleTapHyprTogglesCapsLock", "keepFloatingWindowsInFront", "offeredDefaultKeys",
-        "swipeBetweenWorkspaces", "swipeDirection",
+        "swipeBetweenWorkspaces", "swipeDirection", "showFloatingBorders",
     ]
 
     private func jsonObject(_ saved: SavedConfig) throws -> [String: Any] {

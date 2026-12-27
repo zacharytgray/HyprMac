@@ -1150,10 +1150,8 @@ class WindowManager {
         if changes.contains(.visibility) {
             focusBorder.isEnabled = state.showFocusBorder
         }
-        if changes.contains(.visibility) || changes.contains(.bracketAppearance) {
-            focusBorder.setFloaterMarks(
-                FloaterMarkStyle.resolve(showFocusBorder: state.showFocusBorder,
-                                         bracketStyle: state.focusBracketStyle))
+        if changes.contains(.floaterMarks) {
+            focusBorder.setFloaterMarks(state.floaterMarks)
         }
         if changes.contains(.visibility) {
             if state.showFocusBorder, isRunning {
@@ -1164,11 +1162,10 @@ class WindowManager {
                     refreshFloatingBorders(windows: Array(stateCache.cachedWindows.values))
                 }
             } else if isRunning {
-                // corners mode outlines the floaters without a focus border
+                // floaters can be outlined without a focus border
                 refreshFloatingBorders(windows: Array(stateCache.cachedWindows.values))
             }
-        } else if changes.contains(.bracketAppearance), isRunning {
-            // style on or off decides whether the floaters are outlined
+        } else if changes.contains(.floaterMarks), isRunning {
             refreshFloatingBorders(windows: Array(stateCache.cachedWindows.values))
         }
         if changes.contains(.dimming) || changes.contains(.windowCornerRadius) {
@@ -1266,7 +1263,7 @@ class WindowManager {
         scratchpad.tileNewMembers = config.scratchpadTileByDefault
         focusBorder.isEnabled = config.showFocusBorder
         focusBorder.flashesOnFocus = config.focusBorderFlash
-        focusBorder.setFloaterMarks(floaterMarks)
+        focusBorder.setFloaterMarks(config.floaterMarks)
         focusBorder.primaryScreenHeight = displayManager.primaryScreenHeight
         focusBorder.fadeDurationSec = config.chromeFadeDurationSec
         focusBrackets.primaryScreenHeight = displayManager.primaryScreenHeight
@@ -1846,7 +1843,7 @@ class WindowManager {
     /// own), one with it off, plus an AX frame read per tile.
     private func scheduleRestackRefresh(after delay: TimeInterval) {
         guard isRunning, !restackRefreshPending,
-              config.dimInactiveWindows || floaterMarks != .none || floaterStandIn.isEnabled,
+              config.dimInactiveWindows || drawsBorders || floaterStandIn.isEnabled,
               stateCache.floatingWindowIDs.contains(where: workspaceManager.isWindowVisible) else { return }
         restackRefreshPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -2084,7 +2081,7 @@ class WindowManager {
             refreshFloatingBorders()
         } else {
             focusBorder.hidePersistentBorder()
-            // corners mode still marks the floaters; none hides them
+            // the floaters' own outlines don't need a focus border
             refreshFloatingBorders()
         }
         // the check at the top covered this window and the front app
@@ -2120,9 +2117,9 @@ class WindowManager {
         // cache-based: this fires on every Hypr release and previously ran
         // up to three full-desktop enumerations (one here + two delayed
         // reasserts). the border geometry comes from live frame reads of
-        // cached windows either way. corners mode re-masks its floater outlines
-        // here too; the focused-border reassert below needs borders.
-        guard isRunning, config.enabled, floaterMarks != .none else { return }
+        // cached windows either way. floater outlines are re-masked here
+        // too; the focused-border reassert below needs borders.
+        guard isRunning, config.enabled, drawsBorders else { return }
         refreshFloatingBorders()
         guard Self.permitsHyprReleaseReassert(
             isRunning: isRunning,
@@ -3331,7 +3328,7 @@ class WindowManager {
     private func armFloaterDrag() {
         dimDrag.disarm()
         floaterDragFollow = .resolve(dimInactive: config.dimInactiveWindows,
-                                     scratchpadVisible: scratchpad.isVisible, marks: floaterMarks)
+                                     scratchpadVisible: scratchpad.isVisible, marks: config.floaterMarks)
         guard floaterDragFollow.arms, mouseDownFloatingWindowID != 0,
               let frame = mouseDownFloatingFrame, let cursor = mouseDownFloatingCursorCG else { return }
         let id = mouseDownFloatingWindowID
@@ -3522,9 +3519,10 @@ class WindowManager {
         refreshDimming()
     }
 
-    /// What marks the visible floaters: outlines or nothing.
-    private var floaterMarks: FloaterMarkStyle {
-        .resolve(showFocusBorder: config.showFocusBorder, bracketStyle: config.focusBracketStyle)
+    /// Some border that a window in front must cut: the floater outlines,
+    /// or the focused window's border with the outlines off.
+    private var drawsBorders: Bool {
+        config.floaterMarks != .none || config.showFocusBorder
     }
 
     /// The focus marks take the Floating color on a floating window.
@@ -3535,15 +3533,16 @@ class WindowManager {
             floatingColor: config.resolvedFloatingBorderColor.cgColor)
     }
 
-    /// Recompute floater frames and push them into the focus border. Each
-    /// floater gets a persistent outline at the floating border color so
-    /// the user can spot a floater that ended up behind a tile. It draws in
-    /// Corners mode too, with no focus border.
+    /// Recompute floater frames and push them into the focus border. With
+    /// floating borders on, each floater gets a persistent outline at the
+    /// floating border color so the user can spot a floater that ended up
+    /// behind a tile. With them off, the frames still cut the focused
+    /// window's border under a floater.
     private func refreshFloatingBorders(windows: [HyprWindow]? = nil,
                                         listed: [CGWindowID: CGRect]? = nil) {
         // first: the outline and the dim read which floaters stand in
         refreshStandIns(windows: windows)
-        if floaterMarks != .none {
+        if drawsBorders {
             let source = windows ?? Array(stateCache.cachedWindows.values)
             var frames = floatingFrames(from: source, listed: listed ?? listedFrames())
             // prime the radius cache for each visible floater so the
@@ -3555,14 +3554,15 @@ class WindowManager {
             if scratchpad.isVisible {
                 frames = frames.filter { scratchpad.isSummoned($0.key) }
             }
+            // draws nothing with floating borders off
             focusBorder.updateFloatingBorders(
                 frames,
                 color: config.resolvedFloatingBorderColor.cgColor
             )
-            refreshFloaterChrome(outlineFrames: frames)
+            refreshFloaterChrome(floaterFrames: frames)
         } else {
             focusBorder.hideFloatingBorders()
-            refreshFloaterChrome(outlineFrames: [:])
+            refreshFloaterChrome(floaterFrames: [:])
         }
     }
 
@@ -3591,7 +3591,7 @@ class WindowManager {
     /// border does not draw over windows that are visually on top of it.
     private func refreshBorderOcclusion(stack: [StackedWindow], floaterFrames: [CGWindowID: CGRect],
                                         floaterCuts: [CGWindowID: [ChromeCut]]) {
-        guard floaterMarks != .none else { return }
+        guard drawsBorders else { return }
         var zIndex: [CGWindowID: Int] = [:]
         for (i, window) in stack.enumerated() where zIndex[window.windowID] == nil { zIndex[window.windowID] = i }
         // a floater with a stand-in shows in front of every tile
@@ -3630,17 +3630,17 @@ class WindowManager {
     /// window, below every HyprMac panel. Cuts alone can't either: the
     /// glow of a front outline reaches past its window, over the picture
     /// of the one behind. So both.
-    private func refreshFloaterChrome(outlineFrames: [CGWindowID: CGRect]) {
+    private func refreshFloaterChrome(floaterFrames: [CGWindowID: CGRect]) {
         guard isRunning, let stack = WindowStacking.onScreen() else { return }
         let listed = Self.listedFrames(stack)
-        var floaters = outlineFrames
+        var floaters = floaterFrames
         for (id, frame) in standInCandidates(windows: nil, stack: stack) where floaters[id] == nil {
             floaters[id] = frame
         }
         let cuts = FloaterStandInPlan.chromeCuts(
             floaters: floaters, tiles: currentTiledRects(), standIns: floaterStandIn.shownIDs,
             unsettled: Set(floaterOrderUnsettled.keys), reach: FocusBorder.floaterPanelExpansion, in: stack)
-        refreshBorderOcclusion(stack: stack, floaterFrames: outlineFrames, floaterCuts: cuts)
+        refreshBorderOcclusion(stack: stack, floaterFrames: floaterFrames, floaterCuts: cuts)
         floaterStandIn.applyCuts(cuts)
         // back to front: each floater's outline, its stand-in right below it
         for id in FloaterStandInPlan.floaterOrder(Set(floaters.keys), in: stack).reversed() {
@@ -3654,9 +3654,9 @@ class WindowManager {
     private func refreshFloaterChromeNow() {
         guard isRunning else { return }
         let listed = WindowStacking.onScreen().map(Self.listedFrames) ?? [:]
-        var frames = floaterMarks != .none ? floatingFrames(from: Array(stateCache.cachedWindows.values), listed: listed) : [:]
+        var frames = drawsBorders ? floatingFrames(from: Array(stateCache.cachedWindows.values), listed: listed) : [:]
         if scratchpad.isVisible { frames = frames.filter { scratchpad.isSummoned($0.key) } }
-        refreshFloaterChrome(outlineFrames: frames)
+        refreshFloaterChrome(floaterFrames: frames)
     }
 
     /// `id` is about to change place among the floaters (a press on it, a

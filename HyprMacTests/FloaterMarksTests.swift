@@ -6,20 +6,35 @@ import Cocoa
 // color on a floater, and the shared corner geometry.
 
 final class FloaterMarkStyleTests: XCTestCase {
-    func testCornersAloneOutlinesFloaters() {
-        XCTAssertEqual(FloaterMarkStyle.resolve(showFocusBorder: false, bracketStyle: .rounded), .outline)
+    private func marks(_ override: Bool? = nil, inFront: Bool = false, border: Bool = false,
+                       brackets: FocusBracketStyle = .rounded) -> FloaterMarkStyle {
+        .resolve(override: override, keepsFloatersInFront: inFront, showFocusBorder: border, bracketStyle: brackets)
     }
 
-    func testWindowBordersOutlineFloaters() {
-        XCTAssertEqual(FloaterMarkStyle.resolve(showFocusBorder: true, bracketStyle: .off), .outline)
+    func testEveryFocusIndicatorOutlinesFloatersByDefault() {
+        XCTAssertEqual(marks(border: false, brackets: .rounded), .outline)
+        XCTAssertEqual(marks(border: true, brackets: .off), .outline)
+        XCTAssertEqual(marks(border: true, brackets: .rounded), .outline)
     }
 
-    func testBothOutlineFloaters() {
-        XCTAssertEqual(FloaterMarkStyle.resolve(showFocusBorder: true, bracketStyle: .rounded), .outline)
+    func testNoFocusIndicatorDrawsNothingByDefault() {
+        XCTAssertEqual(marks(border: false, brackets: .off), .none)
     }
 
-    func testNoneDrawsNothing() {
-        XCTAssertEqual(FloaterMarkStyle.resolve(showFocusBorder: false, bracketStyle: .off), .none)
+    func testKeepingFloatersInFrontTurnsTheDefaultOff() {
+        XCTAssertEqual(marks(inFront: true), .none)
+        XCTAssertEqual(marks(inFront: true, border: true), .none)
+    }
+
+    func testTheUsersChoiceWinsInEveryMode() {
+        for inFront in [false, true] {
+            for border in [false, true] {
+                for brackets in [FocusBracketStyle.rounded, .off] {
+                    XCTAssertEqual(marks(true, inFront: inFront, border: border, brackets: brackets), .outline)
+                    XCTAssertEqual(marks(false, inFront: inFront, border: border, brackets: brackets), .none)
+                }
+            }
+        }
     }
 }
 

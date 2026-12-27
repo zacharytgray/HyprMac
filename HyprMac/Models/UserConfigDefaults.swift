@@ -92,6 +92,8 @@ enum UserConfigDefaults {
     // usable area.
     static let scratchpadRegionInset: CGFloat = 0.06
     static let restoreLayoutOnLaunch: Bool = false
+    // the floating border choice is nil by default: FloaterMarkStyle.resolve
+    // then decides from the stand-in switch and the focus indicator.
     // focusBorderColorHex / floatingBorderColorHex are nil by default —
     // resolvedFocusBorderColor / resolvedFloatingBorderColor use brand cyan
     // and magenta when nil.

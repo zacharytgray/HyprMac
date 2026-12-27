@@ -631,6 +631,61 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         XCTAssertEqual(observed, [47])
     }
 
+    func testFloatingBordersFollowTheSwitchUntilTheUserPicks() throws {
+        try requireIsolatedHome()
+        let configBefore = try? Data(contentsOf: ConfigStore.configPath)
+        let monitorBefore = try? Data(contentsOf: ConfigStore.monitorConfigPath)
+        defer {
+            restore(configBefore, to: ConfigStore.configPath)
+            restore(monitorBefore, to: ConfigStore.monitorConfigPath)
+        }
+        func savedChoice() throws -> Any? {
+            let data = try Data(contentsOf: ConfigStore.configPath)
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])["showFloatingBorders"]
+        }
+        let config = UserConfig()
+        config.resetToDefaults()
+        let coordinator = ConfigUpdateCoordinator(initial: RuntimeConfigState(config))
+        var pushed: [FloaterMarkStyle] = []
+        coordinator.onChrome = { if $1.contains(.floaterMarks) { pushed.append($0.floaterMarks) } }
+        coordinator.observe(config)
+
+        // no choice yet: the switch decides, live and after a relaunch
+        XCTAssertEqual(config.floaterMarks, .outline)
+        config.keepFloatingWindowsInFront = true
+        XCTAssertEqual(config.floaterMarks, .none)
+        XCTAssertNil(try savedChoice(), "following the default writes no choice")
+        XCTAssertEqual(UserConfig().floaterMarks, .none)
+        config.keepFloatingWindowsInFront = false
+        XCTAssertEqual(UserConfig().floaterMarks, .outline)
+        XCTAssertEqual(pushed, [.none, .outline])
+
+        // on by choice holds in both modes and after a relaunch
+        config.floatingBordersOverride = true
+        config.keepFloatingWindowsInFront = true
+        XCTAssertEqual(config.floaterMarks, .outline)
+        XCTAssertEqual(UserConfig().floaterMarks, .outline)
+        XCTAssertEqual(pushed, [.none, .outline], "nothing changed on screen")
+
+        // so does off by choice
+        config.floatingBordersOverride = false
+        config.keepFloatingWindowsInFront = false
+        XCTAssertEqual(config.floaterMarks, .none)
+        let relaunched = UserConfig()
+        XCTAssertEqual(relaunched.floatingBordersOverride, false)
+        XCTAssertEqual(relaunched.floaterMarks, .none)
+        config.reloadFromDisk()
+        XCTAssertEqual(config.floatingBordersOverride, false)
+        config.resetToDefaults(.tiling)
+        XCTAssertEqual(config.floatingBordersOverride, false, "the row is in Appearance")
+        XCTAssertEqual(pushed, [.none, .outline, .none])
+
+        // back to the default
+        config.floatingBordersOverride = nil
+        XCTAssertEqual(pushed, [.none, .outline, .none, .outline])
+        XCTAssertNil(try savedChoice())
+    }
+
     func testAppearanceResetIsAtomicAndLeavesLayoutPreferencesAlone() throws {
         try requireIsolatedHome()
         let configBefore = try? Data(contentsOf: ConfigStore.configPath)
@@ -649,6 +704,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         config.showWorkspaceSwitchHUD = false
         config.dimInactiveWindows = false
         config.animateFocusIndicator = false
+        config.floatingBordersOverride = false
         config.overlayAppearance = .dark
 
         var notifications = 0
@@ -668,6 +724,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         XCTAssertTrue(config.showWorkspaceSwitchHUD, "the switch HUD row is in Overlays")
         XCTAssertTrue(config.dimInactiveWindows)
         XCTAssertTrue(config.animateFocusIndicator, "Animate focus moves is in the same panel")
+        XCTAssertNil(config.floatingBordersOverride)
         XCTAssertEqual(config.overlayAppearance, UserConfigDefaults.overlayAppearance,
                        "overlay appearance is in Settings → Appearance")
     }
@@ -769,6 +826,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         config.showWorkspaceSwitchHUD = false
         config.focusBorderColorHex = "111111"
         config.floatingBorderColorHex = "222222"
+        config.floatingBordersOverride = false
         config.focusBracketStyle = .off
         config.focusBracketColorHex = "333333"
         config.focusBracketRadiusOverride = 1
@@ -811,6 +869,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         XCTAssertEqual(config.showWorkspaceSwitchHUD, UserConfigDefaults.showWorkspaceSwitchHUD)
         XCTAssertNil(config.focusBorderColorHex)
         XCTAssertNil(config.floatingBorderColorHex)
+        XCTAssertNil(config.floatingBordersOverride)
         XCTAssertEqual(config.focusBracketStyle, UserConfigDefaults.focusBracketStyle)
         XCTAssertNil(config.focusBracketColorHex)
         XCTAssertNil(config.focusBracketRadiusOverride)

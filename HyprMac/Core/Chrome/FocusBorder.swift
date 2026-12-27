@@ -6,13 +6,17 @@
 
 import Cocoa
 
-/// What marks each visible floating window. Any focus indicator outlines
-/// it, in Corners mode too; None draws nothing.
+/// What marks each visible floating window: an outline or nothing.
 enum FloaterMarkStyle: Equatable {
     case outline, none
 
-    static func resolve(showFocusBorder: Bool, bracketStyle: FocusBracketStyle) -> Self {
-        showFocusBorder || bracketStyle != .off ? .outline : .none
+    /// The user's own choice (`override`) wins. Without one, floaters are
+    /// outlined, except while Keep floating windows in front is on, where a
+    /// floater can't slip behind a tile, or with no focus indicator at all.
+    static func resolve(override: Bool?, keepsFloatersInFront: Bool,
+                        showFocusBorder: Bool, bracketStyle: FocusBracketStyle) -> Self {
+        let byDefault = !keepsFloatersInFront && (showFocusBorder || bracketStyle != .off)
+        return override ?? byDefault ? .outline : .none
     }
 }
 
@@ -205,9 +209,8 @@ class FocusBorder {
     }
 
     /// Whether the floater panels draw. Pushed from config by `WindowManager`
-    /// next to `isEnabled`. Floaters draw even with `isEnabled` off, since
-    /// that flag is the focused-window border toggle and Corners mode
-    /// turns it off.
+    /// next to `isEnabled`. The two are independent: `isEnabled` is the
+    /// focused-window border toggle, off in Corners mode.
     private(set) var floaterMarks: FloaterMarkStyle = .outline
 
     /// Tunables. Empirical timings (settle delay, shake step) and

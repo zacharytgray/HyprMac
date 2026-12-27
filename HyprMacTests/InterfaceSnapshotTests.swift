@@ -94,6 +94,21 @@ final class InterfaceSnapshotTests: XCTestCase {
         }
         UserConfig.shared.setFocusIndicators(showCorners: cornersWere, showBorders: bordersWere)
 
+        // the floating borders row: the default with floaters kept in front,
+        // then a choice of its own
+        let inFrontWas = UserConfig.shared.keepFloatingWindowsInFront
+        let floatingBordersWere = UserConfig.shared.floatingBordersOverride
+        UserConfig.shared.keepFloatingWindowsInFront = true
+        for (name, choice) in [("default", nil), ("on", true)] as [(String, Bool?)] {
+            UserConfig.shared.floatingBordersOverride = choice
+            for dark in [true, false] {
+                try render("floating-borders-in-front-\(name)-\(dark ? "dark" : "light")",
+                           tab(AppearanceSettingsView()), dark: dark)
+            }
+        }
+        UserConfig.shared.keepFloatingWindowsInFront = inFrontWas
+        UserConfig.shared.floatingBordersOverride = floatingBordersWere
+
         // the export's command field shows only while the export is on
         let exportWas = UserConfig.shared.statusExportEnabled
         let hookWas = UserConfig.shared.statusHookCommand

@@ -1135,6 +1135,7 @@ Synced over iCloud when sync is on.
 | `focusBracketLength` | number (pt) | 4–40; a file value is clamped to it | 15 | Appearance → Corner marks → Length |
 | `focusBorderColorHex` | hex color | — | none (cyan) | Appearance → Colors → Border on tiled windows |
 | `floatingBorderColorHex` | hex color | — | none (magenta) | Appearance → Colors → Floating windows |
+| `showFloatingBorders` | boolean | — | none: on, but off while `keepFloatingWindowsInFront` is `true` or there is no focus indicator | Appearance → Windows → Floating window borders; its Default button removes the key |
 | `focusBorderFlash` | boolean | — | `true` | Appearance → Focus indicator → Flash on focus change |
 | `animateFocusIndicator` | boolean | — | `true` | Appearance → Focus indicator → Animate focus moves |
 | `dimInactiveWindows` | boolean | — | `true` | Appearance → Dimming |
