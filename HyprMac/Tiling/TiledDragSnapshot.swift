@@ -11,6 +11,9 @@ struct TiledDragSnapshot {
     let generation: UInt64
     /// where the press landed, global CG. nil for a capture by id, which only tests do
     var pressPoint: CGPoint? = nil
+    /// The drag moved a divider, not `draggedID`'s own edge: that window was
+    /// never resized by its app, so its minimum counts like any other.
+    var movesDivider = false
 
     /// How far inside a frame's left, right or bottom edge a press grabs its
     /// resize border.

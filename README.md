@@ -120,7 +120,7 @@ shown there while you run a beta, goes back right away.
 
 Changes to how HyprMac already behaves can get a switch in Settings → Advanced → Experimental while
 they're tried. They're on in betas and off in the first stable release that has them. The card only
-shows while there is a switch; 0.30.0 has none.
+shows while there is a switch; 0.31 has two, for resizing tiles with the mouse.
 
 From the first beta on, Homebrew has `brew install --cask zacharytgray/hyprmac/hyprmac@beta`
 (uninstall `hyprmac` first), and Nix has `packages.<system>.hyprmac-beta`.

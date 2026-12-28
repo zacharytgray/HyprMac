@@ -176,6 +176,33 @@ final class TilingEngineTiledDragTests: XCTestCase {
         XCTAssertNil(fixture.engine.knownMinimumSizes[2], "a drag records no minimum")
     }
 
+    /// The near side is the tile the drop is written as. Its own minimum
+    /// must stop the line too, and be reported so the next drag stops there.
+    func testADividerDropStopsAtTheMinimumOfEitherSide() throws {
+        for (squeezed, delta) in [(1, -300), (2, 300)] as [(CGWindowID, CGFloat)] {
+            let fixture = try makeFixture(screen: DragTestScreen())
+            fixture.trace.advancesClock = true
+            fixture.trace.sizeFloors[squeezed] = CGSize(width: 450, height: 0)
+            let line = try XCTUnwrap(fixture.engine.dividers(workspace: 1, screen: fixture.screen, refused: [:]).first)
+            XCTAssertEqual(line.leafID, 1)
+            guard case let .captured(snapshot) = fixture.engine.captureTiledDrag(
+                draggedID: line.leafID, workspace: 1, screen: fixture.screen, floatingIDs: []) else {
+                return XCTFail("capture failed")
+            }
+            var refused: [CGWindowID: CGSize] = [:]
+            let outcome = fixture.engine.dropTiledDrag(
+                snapshot, mode: nil, currentLocation: { (1, fixture.screen, []) },
+                dividerFrame: line.resized(try XCTUnwrap(snapshot.originalFrames[1]), to: line.position + delta),
+                onRefused: { refused[$0] = $1 })
+            guard case let .committed(_, frames, _) = outcome else { return XCTFail("got \(outcome)") }
+            XCTAssertEqual(try XCTUnwrap(frames[squeezed]).width, 450, accuracy: 0.01)
+            XCTAssertEqual(refused[squeezed], CGSize(width: 450, height: 0))
+            let next = try XCTUnwrap(fixture.engine.dividers(workspace: 1, screen: fixture.screen,
+                                                             refused: refused).first)
+            XCTAssertEqual(next.clamped(line.position + delta), next.position, accuracy: 0.01)
+        }
+    }
+
     func testOffMonitorReleaseRestoresWithoutReplacingSourceTree() throws {
         let fixture = try makeFixture()
         let snapshot = try capture(fixture)

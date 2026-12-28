@@ -1013,6 +1013,33 @@ class TilingEngine {
         }
     }
 
+    /// The lines between the tiles of `workspace` on `screen`, none under a
+    /// maximized window. `refused` adds sizes a divider drag saw refused.
+    func dividers(workspace: Int, screen: NSScreen, refused: [CGWindowID: CGSize]) -> [TiledDivider] {
+        let key = TilingKey(workspace: workspace, screen: screen)
+        guard maximized[key] == nil, let tree = trees[key] else { return [] }
+        return tree.dividers(workspace: workspace, in: layoutRect(for: key, screen: screen),
+                             gap: gapSize, padding: outerPadding) { window in
+            let known = dragMinimumSize(for: window), seen = refused[window.windowID] ?? .zero
+            return CGSize(width: max(known.width, seen.width), height: max(known.height, seen.height))
+        }
+    }
+
+    /// The slots of the same tiles.
+    func dividedSlots(workspace: Int, screen: NSScreen) -> [(HyprWindow, CGRect)] {
+        let key = TilingKey(workspace: workspace, screen: screen)
+        guard maximized[key] == nil, let tree = trees[key] else { return [] }
+        return tree.layout(in: layoutRect(for: key, screen: screen), gap: gapSize, padding: outerPadding)
+    }
+
+    /// Where a Hypr + right drag would put the tiles it changes.
+    func resizedFrames(_ resize: TileResize, by delta: CGSize, screen: NSScreen) -> [CGWindowID: CGRect] {
+        let key = TilingKey(workspace: resize.workspace, screen: screen)
+        guard maximized[key] == nil, let tree = trees[key] else { return [:] }
+        return tree.resizedFrames(resize, by: delta, in: layoutRect(for: key, screen: screen),
+                                  gap: gapSize, padding: outerPadding)
+    }
+
     func captureTiledDrag(draggedID: CGWindowID, workspace: Int, screen: NSScreen,
                           floatingIDs: Set<CGWindowID>) -> TiledDragCaptureResult {
         let key = TilingKey(workspace: workspace, screen: screen)
@@ -1145,7 +1172,9 @@ class TilingEngine {
                                           floatingIDs: Set<CGWindowID>)?,
         releaseLocation: @escaping () -> (workspace: Int, screen: NSScreen,
                                           floatingIDs: Set<CGWindowID>)? = { nil },
-        floatingRelease: ((CGRect) -> TiledDragDropOutcome)? = nil
+        floatingRelease: ((CGRect) -> TiledDragDropOutcome)? = nil,
+        dividerFrame: CGRect? = nil,
+        onRefused: @escaping (CGWindowID, CGSize) -> Void = { _, _ in }
     ) -> TiledDragDropOutcome {
         func currentState() -> (location: (workspace: Int, screen: NSScreen,
                                             floatingIDs: Set<CGWindowID>),
@@ -1163,11 +1192,18 @@ class TilingEngine {
         }
 
         guard currentContext() == snapshot.context else { return .superseded }
-        let transaction = TiledDragTransaction(ioFactory: frameSizingIOFactory,
+        var transaction = TiledDragTransaction(ioFactory: frameSizingIOFactory,
                                                minimumSize: dragMinimumSize(for:))
+        transaction.onRefused = onRefused
         let outcome: TiledDragDropOutcome
         var crossTarget: CrossMonitorTarget?
-        if case .crossMonitor = mode, let floatingRelease {
+        if let dividerFrame {
+            // no app moved anything, so there is no release to read or classify
+            var snapshot = snapshot
+            snapshot.movesDivider = true
+            outcome = transaction.drop(snapshot, mode: .resize(frame: dividerFrame),
+                                       currentContext: currentContext)
+        } else if case .crossMonitor = mode, let floatingRelease {
             outcome = transaction.dropRelease(snapshot, mode: nil, currentContext: currentContext,
                                               moved: floatingRelease)
         } else if case let .crossMonitor(pointer, swapRequested) = mode {

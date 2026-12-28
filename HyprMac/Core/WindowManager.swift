@@ -37,6 +37,7 @@ class WindowManager {
     let focusGlide = FocusGlide()
     let floaterStandIn = FloaterStandIn()
     private let standInPressTap = StandInPressTap()
+    private let dividerHandle = DividerController()
     private let trackpadSwipeTap = TrackpadSwipeTap()
     private let screenshotPicker = ScreenshotPickerWatcher()
     let mouseTracker = MouseTrackingManager()
@@ -54,6 +55,7 @@ class WindowManager {
     }()
     private var statusConfigObservation: AnyCancellable?
     private var standInSwitchObservation: AnyCancellable?
+    private var experimentObservation: AnyCancellable?
     private var swipeSwitchObservation: AnyCancellable?
     // the float and tile rules: watched so a change, from the menu, an
     // action or Settings, reaches the open windows at once
@@ -208,7 +210,9 @@ class WindowManager {
     // true while the Hypr key is physically held. drives focusBrackets — when held,
     // every focus change re-targets the brackets so they track Hypr+arrow even
     // across workspace switches (which transiently hide the focus border).
-    private var hyprHeld = false
+    private var hyprHeld = false {
+        didSet { dividerHandle.noteHypr(held: hyprHeld) }
+    }
 
     // bumped each time the dock activates; the watchdog closure compares against this
     // before clearing dockIsActive so re-activations cancel earlier pending clears.
@@ -765,6 +769,18 @@ class WindowManager {
             focusBorder: focusBorder,
             focusBrackets: focusBrackets,
             feedback: tiledDragFeedback)
+        dividerHandle.switches = {
+            let experiments = ExperimentalSettings.shared
+            return .init(handle: experiments.isOn(.tileDivider), rightDrag: experiments.isOn(.hyprRightDrag))
+        }
+        dividerHandle.dividers = { [weak self] in self?.tiledDrag.dividers() ?? [] }
+        dividerHandle.slots = { [weak self] in self?.tiledDrag.dividedSlots() ?? [:] }
+        dividerHandle.tileFrames = { [weak self] tile, delta in self?.tiledDrag.resizedFrames(tile, by: delta) ?? [:] }
+        dividerHandle.commitTile = { [weak self] tile, delta in self?.tiledDrag.resizeTile(tile, by: delta) }
+        dividerHandle.commit = { [weak self] divider, position in self?.tiledDrag.moveDivider(divider, to: position) }
+        dividerHandle.accentColor = { [weak self] in self?.config.resolvedDropPreviewColor ?? .hyprCyan }
+        dividerHandle.primaryHeight = { [weak self] in self?.displayManager.primaryScreenHeight ?? 0 }
+        dividerHandle.cornerRadius = { [weak self] in self?.config.windowCornerRadius ?? 10 }
         tiledDrag.isManagerRunning = { [weak self] in self?.isRunning ?? false }
         tiledDrag.pressPoint = { [weak self] in self?.mouseDownPointCG }
         tiledDrag.releaseRequestsSwap = { [weak self] in
@@ -993,6 +1009,9 @@ class WindowManager {
         statusConfigObservation = config.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
             self?.statusExporter.noteChange()
         }
+        // the resize switches: same wait for the write
+        experimentObservation = ExperimentalSettings.shared.objectWillChange.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.dividerHandle.applySwitches() }
         // the stand-in switch, from Settings or a reload: on asks for Screen
         // Recording, either way the panels follow at once
         standInSwitchObservation = config.$keepFloatingWindowsInFront.removeDuplicates().dropFirst()
@@ -1590,7 +1609,9 @@ class WindowManager {
             self?.noteUniversalControlPointer()
             self?.mouseTracker.handleMouseMove()
             self?.noteCursorScreen()
+            self?.dividerHandle.noteMouseMove()
         }
+        dividerHandle.start()
         mouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             guard let self else { return }
             // a real click here is what takes the keyboard back from Universal Control
@@ -1790,6 +1811,7 @@ class WindowManager {
     /// clear the drag scratchpad. Idempotent.
     private func stopMouseTracking() {
         mouseDragLifecycle.resetForStop()
+        dividerHandle.stop()
         if let m = mouseMoveMonitor { NSEvent.removeMonitor(m) }
         if let m = mouseDownMonitor { NSEvent.removeMonitor(m) }
         if let m = mouseDragMonitor { NSEvent.removeMonitor(m) }

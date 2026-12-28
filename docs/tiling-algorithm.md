@@ -1940,6 +1940,37 @@ The dragged window's own minimum never moves the divider back. A window with
 no room to give leaves the layout as it was. Nothing is recorded as a
 minimum. Inserts, swaps and drops across monitors do not give way like this.
 
+### Resizing by the divider
+
+Two Experimental switches move a split without the app's own resize, so the
+user sees where it stops before letting go. Nothing is written until then:
+the drag moves outlines, and the release is one resize drop
+(`TilingEngine.dropTiledDrag` with a `dividerFrame`) with the same retry,
+rollback and shake as a window's own edge drag.
+
+- **Resize handle between tiles.** A press in the gap, or up to 4 pt over the
+  tiles beside it, is held until it moves 3 pt. Across the line it is a
+  divider drag. A click, or a drag along the line, goes to the app with the
+  held press first. The second press of a double-click never does: macOS
+  stretches a window whose edge is double-clicked over its neighbor.
+  Letting it go puts the line in the middle of its split.
+- **Resize with Hypr and right-drag.** A press anywhere in a tile moves its
+  nearest edge on each axis that is a divider, so near a corner it moves two.
+  Every tile the drop would change gets an outline. A right click that never
+  moves goes to the app.
+
+`BSPTree.dividers` gives each line the range the known minimums leave it, on
+both sides and through nested splits, whose own ratios are kept. A size
+nobody knew is found only on release, by the retry above. `movesDivider` on
+the snapshot lets the retry count the drop's own window too: its app never
+resized it. `TiledDragController` remembers a refused size for the next drag,
+apart from the min-size memory, until the window takes less or is gone.
+
+The tap asks the window server which window a press would reach
+(`NSWindow.windowNumber(at:belowWindowWithWindowNumber:)`). The window list
+alone is not enough: HazeOver keeps a click-through window on layer 0 over
+every inactive tile.
+
 The candidate's layout gets the known-minimum ratio adjustment. If a known
 minimum still overflows its slot by more than 20 points
 (`TilingConfig.frameToleranceXPx`), the drop is refused (`noRoom`) before

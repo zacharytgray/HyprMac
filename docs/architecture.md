@@ -197,6 +197,9 @@ live for the entire app lifetime. The process-wide singletons are
 | `TiledDropPlanner` | Picks a tiled drop's target tile and edge. The drop and its live preview both call it, so they cannot disagree. |
 | `TiledDragPreviewSession` | Throttles the live drop preview: at most 60 updates a second, the last move held, a redraw only when the landing rect changes. |
 | `TiledDropPreviewPanel` | The click-through, floating-tier panel that draws the drop preview in the user's focus color. |
+| `TiledDivider`, `TileResize` | The line between two sides of a split, where it may stand on the minimums known now, and which lines a press inside a tile moves. Pure; `BSPTree.dividers` lists them. See "Resizing by the divider" in `docs/tiling-algorithm.md`. |
+| `DividerController` | The Experimental switches "Resize handle between tiles" and "Resize with Hypr and right-drag": the handle, the outlines and the pointer. Reads the lines again every 0.25 s while either switch is on. The drop is `TiledDragController`'s. |
+| `DividerTap`, `DividerPress` | An active session tap on its own thread (`HyprMac.DividerTap`) that takes a press on a divider, or a right press with Hypr held, before the app does. It asks only for the button whose switch is on, and is not installed while both are off. `DividerPress` is the pure state of one left press. |
 | `FrameSizingAttempt` | Bounded AX writes and complete frame readback through an injected clock and IO surface. |
 | `FrameSizingTransaction` | A candidate attempt, then a rollback to the original frames when it fails, with one retry after an AX timeout when the caller asks. `TiledDragTransaction` uses it. |
 | `AXFrameWriteBatch` | Brackets a window's frame writes: sets the app's AX messaging timeout and turns `AXEnhancedUserInterface` off for the writes, then restores it. |

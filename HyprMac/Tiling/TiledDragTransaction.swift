@@ -135,6 +135,8 @@ struct TiledDragTransaction {
     let minimumSize: (HyprWindow?) -> CGSize
     /// shared by every attempt of the drop this transaction runs
     let budget: TiledDragBudget
+    /// a size a window stopped at in a resize, zero on an axis it took
+    var onRefused: (CGWindowID, CGSize) -> Void = { _, _ in }
 
     init(ioFactory: @escaping IOFactory,
          minimumSize: @escaping (HyprWindow?) -> CGSize = { _ in .zero },
@@ -836,7 +838,7 @@ struct TiledDragTransaction {
         let context = snapshot.context
         let crowded = candidate.layout(in: context.usableFrame, gap: context.gap, padding: context.padding)
             .compactMap { window, slot -> (window: HyprWindow, needed: CGSize)? in
-                guard window.windowID != snapshot.draggedID else { return nil }
+                guard snapshot.movesDivider || window.windowID != snapshot.draggedID else { return nil }
                 let minimum = minimumSize(window)
                 guard minimum.width > slot.width + TilingConfig.minSizeConflictSlackPx
                         || minimum.height > slot.height + TilingConfig.minSizeConflictSlackPx else {
@@ -858,7 +860,7 @@ struct TiledDragTransaction {
                          attempt: FrameSizingAttempt) -> [FrameSizingAttempt.Target]? {
         let context = snapshot.context
         let conflicts = layouts.compactMap { window, slot -> (window: HyprWindow, needed: CGSize)? in
-            guard window.windowID != snapshot.draggedID,
+            guard snapshot.movesDivider || window.windowID != snapshot.draggedID,
                   let actual = refused.actualFrames[window.windowID],
                   FrameReadbackPoller.learningRefusal(
                       windowID: window.windowID, target: slot, actual: actual,
@@ -869,6 +871,12 @@ struct TiledDragTransaction {
             return (window, actual.size)
         }
         guard !conflicts.isEmpty else { return nil }
+        let slack = attempt.configuration.sizeOvershootTolerance
+        for (window, slot) in layouts {
+            guard let needed = conflicts.first(where: { $0.window == window })?.needed else { continue }
+            onRefused(window.windowID, CGSize(width: needed.width > slot.width + slack ? needed.width : 0,
+                                              height: needed.height > slot.height + slack ? needed.height : 0))
+        }
         candidate.yieldResize(to: conflicts, before: snapshot.originalTree,
                               in: context.usableFrame, gap: context.gap, padding: context.padding)
         let retry = candidate.layout(in: context.usableFrame, gap: context.gap, padding: context.padding)

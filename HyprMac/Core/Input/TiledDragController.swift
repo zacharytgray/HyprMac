@@ -49,6 +49,11 @@ final class TiledDragController {
 
     private var isRunning: Bool { isManagerRunning() }
 
+    // sizes windows refused in a divider drag, so the next one stops there.
+    // kept until the window takes less or is gone. not the engine's minimum
+    // memory: a drag records none (docs/tiling-algorithm.md)
+    private var refusedSizes: [CGWindowID: CGSize] = [:]
+
     init(config: UserConfig,
          displayManager: DisplayManager,
          tilingEngine: TilingEngine,
@@ -81,6 +86,83 @@ final class TiledDragController {
     func handleMouseDown(at point: CGPoint) { tiledDragHandler.handleMouseDown(at: point) }
     func handleMouseUp(_ release: TiledDragRelease) { tiledDragHandler.handleMouseUp(release) }
     func cancel() { tiledDragHandler.cancel() }
+
+    private func tilingScreens() -> [(Int, NSScreen)] {
+        guard isRunning, config.enabled else { return [] }
+        return displayManager.screens.compactMap { screen in
+            guard !workspaceManager.isMonitorDisabled(screen),
+                  let workspace = tiledDragWorkspace(on: screen) else { return nil }
+            return (workspace, screen)
+        }
+    }
+
+    /// The lines a divider drag can grab, on every screen that tiles.
+    func dividers() -> [TiledDivider] {
+        tilingScreens().flatMap { tilingEngine.dividers(workspace: $0, screen: $1, refused: refusedSizes) }
+    }
+
+    /// The tiles a Hypr + right drag can grab.
+    func dividedSlots() -> [CGWindowID: CGRect] {
+        Dictionary(tilingScreens().flatMap { tilingEngine.dividedSlots(workspace: $0, screen: $1) }
+            .map { ($0.0.windowID, $0.1) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Where `resize` would put the tiles it changes, let go at `delta`.
+    func resizedFrames(_ resize: TileResize, by delta: CGSize) -> [CGWindowID: CGRect] {
+        guard let screen = tilingScreens().first(where: { $0.0 == resize.workspace })?.1 else { return [:] }
+        return tilingEngine.resizedFrames(resize, by: delta, screen: screen)
+    }
+
+    /// A window can stop at a width in one drag and at a height in the next.
+    /// Zero says nothing about its axis, so what was known there stays.
+    static func remembering(_ known: CGSize?, refused: CGSize) -> CGSize {
+        CGSize(width: refused.width > 0 ? refused.width : known?.width ?? 0,
+               height: refused.height > 0 ? refused.height : known?.height ?? 0)
+    }
+
+    /// `divider` let go at `position`: one resize of both sides, with the
+    /// same retry, rollback and bookkeeping as a window's own edge drag.
+    func moveDivider(_ divider: TiledDivider, to position: CGFloat) {
+        resizeTile(divider.leafID, workspace: divider.workspace) { divider.resized($0, to: position) }
+    }
+
+    func resizeTile(_ resize: TileResize, by delta: CGSize) {
+        resizeTile(resize.windowID, workspace: resize.workspace) { resize.resized($0, by: delta).frame }
+    }
+
+    private func resizeTile(_ id: CGWindowID, workspace: Int, to target: (CGRect) -> CGRect) {
+        guard isRunning, let screen = displayManager.screens.first(where: {
+            tiledDragWorkspace(on: $0) == workspace
+        }) else { return }
+        let captured = tilingEngine.captureTiledDrag(draggedID: id, workspace: workspace,
+                                                     screen: screen, floatingIDs: stateCache.floatingWindowIDs)
+        guard case let .captured(snapshot) = captured, let frame = snapshot.originalFrames[id] else {
+            hyprLog(.notice, .tiling, "divider drop: capture failed \(captured)")
+            return
+        }
+        let outcome = tilingEngine.dropTiledDrag(
+            snapshot, mode: nil,
+            currentLocation: { [weak self] in self?.tiledDragLocation(for: snapshot) },
+            dividerFrame: target(frame),
+            onRefused: { [weak self] id, size in
+                guard let self else { return }
+                self.refusedSizes[id] = Self.remembering(self.refusedSizes[id], refused: size)
+            })
+        refusedSizes = refusedSizes.filter { stateCache.knownWindowIDs.contains($0.key) }
+        if case let .committed(_, frames, _) = outcome {
+            for (id, size) in refusedSizes {
+                guard let took = frames[id]?.size else { continue }
+                refusedSizes[id] = CGSize(width: took.width < size.width - 1 ? 0 : size.width,
+                                          height: took.height < size.height - 1 ? 0 : size.height)
+            }
+        }
+        hyprLog(.notice, .tiling, "divider drop: outcome=\(Self.outcomeName(outcome)) "
+                + "minimums=\(refusedSizes.sorted { $0.key < $1.key }.map { "\($0.key):\(Int($0.value.width))x\(Int($0.value.height))" })")
+        stateCache.tiledPositions = TiledDragCacheUpdate.applying(
+            outcome, draggedID: id, affectedIDs: snapshot.context.memberIDs,
+            to: stateCache.tiledPositions)
+        completeTiledDrag(TiledDragCompletion(snapshot: snapshot, outcome: outcome))
+    }
 
     /// A drop changes with the workspace under it and the Hypr key, even
     /// with the pointer standing still.
