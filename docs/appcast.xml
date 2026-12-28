@@ -3,6 +3,15 @@
     <channel>
         <title>HyprMac</title>
         <item>
+            <title>0.31.0-beta.3</title>
+            <pubDate>Mon, 28 Dec 2026 00:11:26 -0600</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>310003</sparkle:version>
+            <sparkle:shortVersionString>0.31.0-beta.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/zacharytgray/HyprMac/releases/download/v0.31.0-beta.3/HyprMac.dmg" length="12838863" type="application/octet-stream" sparkle:edSignature="DriQUVoXfUs4ry8GKBNc3G3O7/Ve7+cELvldgSN2sPNhunaTADK7JtetqrYYCEnIaJkfctsSoRWkoCcatuZXDA=="/>
+        </item>
+        <item>
             <title>0.31.0-beta.2</title>
             <pubDate>Sat, 26 Dec 2026 21:29:44 -0600</pubDate>
             <sparkle:channel>beta</sparkle:channel>
@@ -37,15 +46,6 @@
             <sparkle:shortVersionString>0.30.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
             <enclosure url="https://github.com/zacharytgray/HyprMac/releases/download/v0.30.0/HyprMac.dmg" length="12638253" type="application/octet-stream" sparkle:edSignature="N3kIVxlYhgShdylFBmYGur5V6eUGujQNZRW4+RpzmzM0ZOA/fFt70bhadmJDg68e4K0tjoXh84FEzKIbTUX6Dg=="/>
-        </item>
-        <item>
-            <title>0.30.0-beta.5</title>
-            <pubDate>Mon, 07 Dec 2026 15:30:43 -0600</pubDate>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:version>300005</sparkle:version>
-            <sparkle:shortVersionString>0.30.0-beta.5</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/zacharytgray/HyprMac/releases/download/v0.30.0-beta.5/HyprMac.dmg" length="12649186" type="application/octet-stream" sparkle:edSignature="oHyZc8mNbKOd9Du7vPfY0quVa+UMHyOUgOwHenhoZLu7jQyp2AqLzoEQwCGzMUHBQl6wukErLexEN7egRYArCA=="/>
         </item>
         <item>
             <title>0.29.1</title>
