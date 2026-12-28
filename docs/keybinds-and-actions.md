@@ -187,8 +187,13 @@ be distinguished from that default.
 switches there with that window focused. It defaults to Hypr+Ctrl+Shift+1–9,
 and Hypr+Ctrl+Shift+0 for workspace 10. No offered Hypr key is Control or
 Shift, so the chord works under all of them.
-Hypr+Shift+N (`moveToWorkspace`) stays silent: it follows only when the
-destination is already showing on another monitor.
+
+Hypr+Shift+N (`moveToWorkspace`) does the same while
+`followWindowToWorkspace` is on, the default (Settings → Workspaces →
+Sending windows). `ActionDispatcher` reads it at each move, so a
+`hyprmac://action/moveToWorkspace` link obeys it too. Off, the move is
+silent: it follows only when the destination is already showing on another
+monitor. Hypr+Ctrl+Shift+N follows either way.
 
 It encodes under its own key, `{"moveToWorkspaceAndFollow":{"_0":N}}`,
 with the same payload as `moveToDesktop`. The key is frozen like the others.
@@ -921,7 +926,8 @@ asks nothing. **Reset keybinds to defaults** replaces the whole list,
 launchers and commands included, after keeping a copy of the file.
 
 The workspace number keys carry three families: Hypr+N switches,
-Hypr+Shift+N moves the window, and Hypr+Ctrl+Shift+N moves it and
+Hypr+Shift+N moves the window, following it unless
+`followWindowToWorkspace` is off, and Hypr+Ctrl+Shift+N moves it and always
 follows. `testEveryDefaultUsesUniqueChord` keeps every default on its own
 chord. The Hypr+K overlay and Settings → Keys fold each complete family
 into one row (`KeybindOverlayGrouping.workspaceRun`); a family with a
@@ -1122,6 +1128,7 @@ Synced over iCloud when sync is on.
 | `floatingRules` | array of rules | see "Float and tile rules" | none | Tiling → Float and tile rules, Hypr+I |
 | `windowRules` | array of rules | see "Window rules" | none | Workspaces → Pin apps |
 | `scratchpads` | array of `{id, name}` | see "Custom scratchpads (config)" | none | Workspaces → Scratchpads |
+| `followWindowToWorkspace` | boolean | — | `true` | Workspaces → Sending windows |
 | `workspaceNames` | object, `"1"`…`"10"` → name | non-empty names | none | Workspaces → Names |
 | `restoreLayoutOnLaunch` | boolean | — | `false` | General → Startup |
 | `overlayAppearance` | string | `system`, `light`, `dark` | `system` | Appearance → Overlays → Overlay look |

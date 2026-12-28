@@ -47,6 +47,12 @@ class UserConfig: ObservableObject {
     @Published var keepCursorOnWorkspaceSwitch: Bool {
         didSet { persistRuntimeChange() }
     }
+    /// Sending a window to a workspace also switches there, with the window
+    /// focused. On by default. Read at each move, so nothing live needs
+    /// re-applying.
+    @Published var followWindowToWorkspace: Bool {
+        didSet { guard !isReloading else { return }; save() }
+    }
     /// A three-finger horizontal swipe switches workspaces: a flick to the
     /// neighbor, a slower swipe picks in the overview (`TrackpadSwipeTap`).
     /// On by default; a clashing macOS gesture gets a one-time notice.
@@ -385,6 +391,7 @@ class UserConfig: ObservableObject {
             self.enabled = saved.enabled
             self.focusFollowsMouse = saved.focusFollowsMouse ?? UserConfigDefaults.focusFollowsMouse
             self.keepCursorOnWorkspaceSwitch = saved.keepCursorOnWorkspaceSwitch ?? UserConfigDefaults.keepCursorOnWorkspaceSwitch
+            self.followWindowToWorkspace = saved.followWindowToWorkspace ?? UserConfigDefaults.followWindowToWorkspace
             self.swipeBetweenWorkspaces = saved.swipeBetweenWorkspaces ?? UserConfigDefaults.swipeBetweenWorkspaces
             self.swipeDirection = saved.swipeDirection ?? UserConfigDefaults.swipeDirection
             self.keepFloatingWindowsInFront = saved.keepFloatingWindowsInFront ?? UserConfigDefaults.keepFloatingWindowsInFront
@@ -428,6 +435,7 @@ class UserConfig: ObservableObject {
             self.enabled = UserConfigDefaults.enabled
             self.focusFollowsMouse = UserConfigDefaults.focusFollowsMouse
             self.keepCursorOnWorkspaceSwitch = UserConfigDefaults.keepCursorOnWorkspaceSwitch
+            self.followWindowToWorkspace = UserConfigDefaults.followWindowToWorkspace
             self.swipeBetweenWorkspaces = UserConfigDefaults.swipeBetweenWorkspaces
             self.swipeDirection = UserConfigDefaults.swipeDirection
             self.keepFloatingWindowsInFront = UserConfigDefaults.keepFloatingWindowsInFront
@@ -661,7 +669,8 @@ class UserConfig: ObservableObject {
             offeredDefaultKeys: Keybind.defaultKeyNames.sorted(),
             swipeBetweenWorkspaces: swipeBetweenWorkspaces,
             swipeDirection: swipeDirection,
-            showFloatingBorders: floatingBordersOverride)
+            showFloatingBorders: floatingBordersOverride,
+            followWindowToWorkspace: followWindowToWorkspace)
     }
 
     // one update: one save and one runtime signal, like resetAppearanceToDefaults.
@@ -676,6 +685,7 @@ class UserConfig: ObservableObject {
         enabled = UserConfigDefaults.enabled
         focusFollowsMouse = UserConfigDefaults.focusFollowsMouse
         keepCursorOnWorkspaceSwitch = UserConfigDefaults.keepCursorOnWorkspaceSwitch
+        followWindowToWorkspace = UserConfigDefaults.followWindowToWorkspace
         swipeBetweenWorkspaces = UserConfigDefaults.swipeBetweenWorkspaces
         swipeDirection = UserConfigDefaults.swipeDirection
         keepFloatingWindowsInFront = UserConfigDefaults.keepFloatingWindowsInFront
@@ -802,6 +812,7 @@ class UserConfig: ObservableObject {
             keepFloatingWindowsInFront = UserConfigDefaults.keepFloatingWindowsInFront
         case .workspaces:
             workspaceNames = [:]
+            followWindowToWorkspace = UserConfigDefaults.followWindowToWorkspace
             windowRules = []
             // custom scratchpads live here, so they go too, keys and all
             scratchpads = []
@@ -890,6 +901,7 @@ class UserConfig: ObservableObject {
         enabled = saved.enabled
         focusFollowsMouse = saved.focusFollowsMouse ?? UserConfigDefaults.focusFollowsMouse
         keepCursorOnWorkspaceSwitch = saved.keepCursorOnWorkspaceSwitch ?? UserConfigDefaults.keepCursorOnWorkspaceSwitch
+        followWindowToWorkspace = saved.followWindowToWorkspace ?? UserConfigDefaults.followWindowToWorkspace
         swipeBetweenWorkspaces = saved.swipeBetweenWorkspaces ?? UserConfigDefaults.swipeBetweenWorkspaces
         swipeDirection = saved.swipeDirection ?? UserConfigDefaults.swipeDirection
         keepFloatingWindowsInFront = saved.keepFloatingWindowsInFront ?? UserConfigDefaults.keepFloatingWindowsInFront

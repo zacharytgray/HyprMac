@@ -745,6 +745,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
             config.outerPadding = 30
             config.excludedBundleIDs = ["com.example.app"]
             config.workspaceNames = ["1": "one"]
+            config.followWindowToWorkspace = false
             config.windowRules = [WindowRule(bundleID: "com.example.app", workspace: 2)]
             config.scratchpadRegionInset = 0.1
             config.maxSplitsPerMonitor = ["Screen": 2]
@@ -770,10 +771,12 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         XCTAssertEqual(config.outerPadding, UserConfigDefaults.outerPadding)
         XCTAssertEqual(config.excludedBundleIDs, Set(UserConfig.defaultExcludedBundleIDs))
         XCTAssertEqual(config.workspaceNames, ["1": "one"])
+        XCTAssertFalse(config.followWindowToWorkspace)
 
         dirty()
         config.resetToDefaults(.workspaces)
         XCTAssertEqual(config.workspaceNames, [:])
+        XCTAssertTrue(config.followWindowToWorkspace)
         XCTAssertEqual(config.windowRules, [])
         XCTAssertEqual(config.scratchpadRegionInset, UserConfigDefaults.scratchpadRegionInset)
         XCTAssertEqual(config.disabledMonitors, ["Screen"])
@@ -841,6 +844,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         config.restoreLayoutOnLaunch = true
         config.windowRules = [WindowRule(bundleID: "com.example.app", workspace: 2)]
         config.workspaceNames = ["1": "one"]
+        config.followWindowToWorkspace = false
         config.statusExportEnabled = true
         config.statusHookCommand = "true"
         config.externalControlEnabled = true
@@ -856,6 +860,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         XCTAssertEqual(config.hyprKey, UserConfigDefaults.hyprKey)
         XCTAssertTrue(config.doubleTapHyprTogglesCapsLock, "a reset matches a new install")
         XCTAssertFalse(config.keepFloatingWindowsInFront)
+        XCTAssertTrue(config.followWindowToWorkspace)
         XCTAssertEqual(config.excludedBundleIDs, Set(UserConfig.defaultExcludedBundleIDs))
         XCTAssertEqual(config.showMenuBarIndicator, UserConfigDefaults.showMenuBarIndicator)
         XCTAssertEqual(config.overlayAppearance, UserConfigDefaults.overlayAppearance)

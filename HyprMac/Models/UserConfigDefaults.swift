@@ -38,6 +38,8 @@ enum UserConfigDefaults {
     static let enabled: Bool = true
     static let focusFollowsMouse: Bool = true
     static let keepCursorOnWorkspaceSwitch: Bool = false
+    // on for everyone, configs from before it included
+    static let followWindowToWorkspace: Bool = true
     // on for everyone, configs from before it included. a macOS gesture
     // on three fingers gets a one-time notice (SwipeConflictNotice)
     static let swipeBetweenWorkspaces: Bool = true

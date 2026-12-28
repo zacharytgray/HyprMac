@@ -37,8 +37,8 @@ While a display transition is pending, a workspace action, `restoreLayout` and
 | `moveWindowToMonitor?dir=left` | move the window to the monitor on the left |
 | `focusMonitor?dir=left` | focus the monitor on the left, tiling on or off (`left`, `right`, `up`, `down`) |
 | `switchWorkspace?n=3` | go to workspace 3 (1–10) |
-| `moveToWorkspace?n=3` | send the window to workspace 3 |
-| `moveToWorkspaceAndFollow?n=3` | send the window to workspace 3 and go there |
+| `moveToWorkspace?n=3` | send the window to workspace 3, and go there while Settings → Workspaces → Follow a window to its new workspace is on (the default) |
+| `moveToWorkspaceAndFollow?n=3` | send the window to workspace 3 and go there, whatever that setting says |
 | `cycleWorkspace?delta=1` | next occupied workspace on this monitor (`-1` for previous) |
 | `cycleWindowFocus?delta=1` | focus the next tile clockwise on this workspace, wrapping (`-1` for counterclockwise) |
 | `toggleFloating` | float or tile the focused window |

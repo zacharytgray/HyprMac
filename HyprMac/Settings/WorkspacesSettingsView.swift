@@ -1,5 +1,5 @@
-// "Workspaces" section of Settings: names for workspaces 1–10, app pins,
-// and the scratchpads: main, each custom one, and the layout they share.
+// "Workspaces" section of Settings: names for workspaces 1–10, whether a
+// sent window takes you along, app pins, and the scratchpads: main, each custom one, and the layout they share.
 
 import SwiftUI
 
@@ -14,10 +14,11 @@ struct WorkspacesSettingsView: View {
     var body: some View {
         VStack(spacing: HyprSpacing.lg) {
             namesCard
+            sendingCard
             pinsCard
             scratchpadsGroup
             SectionResetFooter(title: "Reset Workspaces to defaults",
-                               message: "Clears workspace names and app pins, deletes custom scratchpads and their keys, and puts scratchpads back to tiling with a 6% margin. A copy of your settings is kept beside config.json.") {
+                               message: "Clears workspace names and app pins, turns following a sent window back on, deletes custom scratchpads and their keys, and puts scratchpads back to tiling with a 6% margin. A copy of your settings is kept beside config.json.") {
                 config.resetToDefaults(.workspaces)
             }
         }
@@ -82,6 +83,20 @@ struct WorkspacesSettingsView: View {
     private func nameBinding(_ workspace: Int) -> Binding<String> {
         Binding(get: { config.workspaceNames[String(workspace)] ?? "" },
                 set: { config.workspaceNames[String(workspace)] = $0.isEmpty ? nil : $0 })
+    }
+
+    // MARK: sending windows
+
+    private var sendingCard: some View {
+        SettingsCard("Sending windows") {
+            SettingsRow("Follow a window to its new workspace", icon: "arrow.right.square",
+                        subtitle: "Sending a window to a workspace also takes you there, with the window focused. Turn it off to stay where you are.",
+                        divider: false) {
+                Toggle("", isOn: $config.followWindowToWorkspace)
+                    .toggleStyle(HyprToggleStyle())
+                    .labelsHidden()
+            }
+        }
     }
 
     // MARK: pins

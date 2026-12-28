@@ -665,7 +665,7 @@ final class ActionDispatcher {
         case .switchWorkspace(let num):
             workspaceOrchestrator.switchWorkspace(num)
         case .moveToWorkspace(let num):
-            workspaceOrchestrator.moveToWorkspace(num)
+            workspaceOrchestrator.moveToWorkspace(num, follow: config.followWindowToWorkspace)
         case .moveToWorkspaceAndFollow(let num):
             workspaceOrchestrator.moveToWorkspace(num, follow: true)
         case .moveWindowToMonitor(let dir):

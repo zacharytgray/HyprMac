@@ -10,7 +10,8 @@ import XCTest
 //
 // also pins move-and-follow (Hypr+Ctrl+Shift+N): the move goes through the
 // same checks as Hypr+Shift+N, then switches to the destination with the
-// moved window focused. a refused move never switches.
+// moved window focused. a refused move never switches. Hypr+Shift+N follows
+// too unless the setting is off.
 
 private final class FollowScreen: SyntheticScreen {
     let bounds: NSRect
@@ -110,6 +111,27 @@ private final class FollowRig {
         orchestrator.onDidSwitch = { [unowned self] workspace, screen in
             self.announced.append("did:\(workspace)@\(screen.localizedName)")
         }
+    }
+
+    /// the dispatcher a key press goes through, on this rig's orchestrator
+    func dispatcher(config: UserConfig) -> ActionDispatcher {
+        let border = FocusBorder()
+        let accessibility = AccessibilityManager()
+        let cursorManager = CursorManager()
+        let floating = FloatingWindowController(
+            stateCache: cache, suppressions: SuppressionRegistry(),
+            workspaceManager: workspaceManager, tilingEngine: engine,
+            displayManager: displayManager, accessibility: accessibility,
+            cursorManager: cursorManager, focusController: focusController,
+            focusBorder: border, dimmingOverlay: DimmingOverlay())
+        return ActionDispatcher(
+            stateCache: cache, accessibility: accessibility,
+            displayManager: displayManager, cursorManager: cursorManager,
+            workspaceManager: workspaceManager, tilingEngine: engine,
+            focusController: focusController, focusBorder: border,
+            keybindOverlay: KeybindOverlayController(), appLauncher: AppLauncherManager(),
+            workspaceOrchestrator: orchestrator, floatingController: floating,
+            config: config)
     }
 
     private func frameIO(_ generation: @escaping () -> UInt64) -> FrameSizingIO {
@@ -483,6 +505,89 @@ final class WorkspaceFollowTests: XCTestCase {
         XCTAssertEqual(rig.warps.count, 1)
         XCTAssertEqual(rig.warps.first?.x ?? 0, 3400, accuracy: 0.01)
         XCTAssertEqual(rig.warps.first?.y ?? 0, 550, accuracy: 0.01)
+    }
+
+    // MARK: - the setting
+
+    /// a config in the test home, put back after `body`
+    private func withConfig(_ body: (UserConfig) throws -> Void) throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["HYPRMAC_HEADLESS_TESTS"] == "1",
+              let home = environment["CFFIXED_USER_HOME"],
+              ConfigStore.configPath.standardizedFileURL.path
+                .hasPrefix(URL(fileURLWithPath: home).standardizedFileURL.path + "/") else {
+            throw XCTSkip("UserConfig mutation tests require the isolated test home")
+        }
+        let paths = [ConfigStore.configPath, ConfigStore.monitorConfigPath]
+        let before = paths.map { try? Data(contentsOf: $0) }
+        paths.forEach { try? FileManager.default.removeItem(at: $0) }
+        defer {
+            for (path, data) in zip(paths, before) {
+                try? FileManager.default.removeItem(at: path)
+                try? data?.write(to: path)
+            }
+        }
+        try body(UserConfig())
+    }
+
+    func testByDefaultASentWindowTakesTheUserAlong() throws {
+        try withConfig { config in
+            let (mover, sibling, source) = seedSource()
+            let destination = rig.hidden(on: 0)
+
+            rig.dispatcher(config: config).dispatch(.moveToWorkspace(destination))
+
+            XCTAssertEqual(rig.workspaceManager.workspaceFor(mover.windowID), destination)
+            XCTAssertEqual(rig.workspaceManager.workspaceFor(sibling.windowID), source)
+            XCTAssertEqual(rig.visible(on: 0), destination)
+            XCTAssertEqual(rig.focusController.lastFocusedID, mover.windowID)
+            XCTAssertEqual(rig.bordered, [mover.windowID])
+        }
+    }
+
+    func testWithTheSettingOffASentWindowLeavesTheUserInPlace() throws {
+        try withConfig { config in
+            config.followWindowToWorkspace = false
+            let (mover, sibling, source) = seedSource()
+            let destination = rig.hidden(on: 0)
+            let dispatcher = rig.dispatcher(config: config)
+
+            dispatcher.dispatch(.moveToWorkspace(destination))
+
+            XCTAssertEqual(rig.workspaceManager.workspaceFor(mover.windowID), destination)
+            XCTAssertEqual(rig.visible(on: 0), source)
+            XCTAssertTrue(rig.announced.isEmpty)
+            XCTAssertEqual(rig.focusController.lastFocusedID, sibling.windowID)
+            XCTAssertEqual(rig.bordered, [sibling.windowID])
+            XCTAssertTrue(rig.warps.isEmpty)
+
+            // the follow key still follows
+            rig.focused = sibling
+            dispatcher.dispatch(.moveToWorkspaceAndFollow(destination))
+            XCTAssertEqual(rig.visible(on: 0), destination)
+            XCTAssertEqual(rig.focusController.lastFocusedID, sibling.windowID)
+        }
+    }
+
+    // on for a config from before the setting; a choice survives a relaunch
+    // and a reload
+    func testTheSettingIsOnUntilTurnedOffAndIsKept() throws {
+        try withConfig { config in
+            XCTAssertTrue(config.followWindowToWorkspace)
+            config.gapSize = 12
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(
+                with: Data(contentsOf: ConfigStore.configPath)) as? [String: Any])
+            object.removeValue(forKey: "followWindowToWorkspace")
+            try JSONSerialization.data(withJSONObject: object).write(to: ConfigStore.configPath)
+            XCTAssertTrue(UserConfig().followWindowToWorkspace)
+
+            config.followWindowToWorkspace = false
+            let relaunched = UserConfig()
+            XCTAssertFalse(relaunched.followWindowToWorkspace)
+            relaunched.followWindowToWorkspace = true
+            config.reloadFromDisk()
+            XCTAssertTrue(config.followWindowToWorkspace)
+        }
     }
 
     func testMoveAndFollowIsHandledLikeAMove() {

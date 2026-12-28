@@ -933,6 +933,8 @@ struct SavedConfig: Codable {
     var swipeDirection: SwipeDirection? = nil
     // nil until the user picks: FloaterMarkStyle.resolve then decides
     var showFloatingBorders: Bool? = nil
+    // nil before the setting: on
+    var followWindowToWorkspace: Bool? = nil
 }
 
 // MARK: - per-keybind decode tolerance
@@ -975,6 +977,7 @@ extension SavedConfig {
         case swipeBetweenWorkspaces
         case swipeDirection
         case showFloatingBorders
+        case followWindowToWorkspace
     }
 
     init(from decoder: Decoder) throws {
@@ -1057,6 +1060,7 @@ extension SavedConfig {
         self.swipeBetweenWorkspaces = Self.tolerant(c, .swipeBetweenWorkspaces)
         self.swipeDirection = Self.tolerant(c, .swipeDirection)
         self.showFloatingBorders = Self.tolerant(c, .showFloatingBorders)
+        self.followWindowToWorkspace = Self.tolerant(c, .followWindowToWorkspace)
     }
 
     // per element too. dropped: an id that is no custom scratchpad, and a

@@ -996,10 +996,11 @@ move between monitors, so workspace identity never drifts. The
 *window* to the visible workspace of the nearest monitor in that
 direction instead.
 
-`Hypr+Shift+N` moves the focused window to workspace N and stays put,
+`Hypr+Shift+N` moves the focused window to workspace N and switches there
+with the window focused. With `followWindowToWorkspace` off it stays put,
 unless N is showing on another monitor, where focus follows the window.
-`Hypr+Ctrl+Shift+N` (`moveToWorkspaceAndFollow`) also switches to N with
-the window focused. Both go through `WorkspaceOrchestrator.moveToWorkspace`,
+`Hypr+Ctrl+Shift+N` (`moveToWorkspaceAndFollow`) follows whatever the
+setting says. Both go through `WorkspaceOrchestrator.moveToWorkspace`,
 and a follow warps the cursor to where the window is going rather than to
 its live frame. See "Move and follow" in `docs/keybinds-and-actions.md`.
 

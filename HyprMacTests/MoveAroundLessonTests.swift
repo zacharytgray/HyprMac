@@ -323,6 +323,22 @@ final class MoveAroundLessonTests: XCTestCase {
         session.end()
     }
 
+    // lesson 3's send can end on the other workspace. the next lesson works
+    // on the practice windows, so it opens back on theirs
+    func testALessonAfterAFollowedSendGoesBackToThePracticeWorkspace() {
+        let host = FakeHost()
+        let session = PracticeSession(host: host)
+        session.showPracticeWorkspace()
+        XCTAssertEqual(host.switches, [], "no practice yet")
+        session.begin()
+        session.showPracticeWorkspace()
+        XCTAssertEqual(host.switches, [3], "already there")
+        host.current = 4
+        session.showPracticeWorkspace()
+        XCTAssertEqual(host.current, 3)
+        session.end()
+    }
+
     // lesson 4 starts from three tiles: window 3 left on lesson 3's other
     // workspace, or a floater, comes back tiled; a fresh run is left alone
     func testLessonFourBringsWindowThreeBackAndKeepsThreeTiles() {

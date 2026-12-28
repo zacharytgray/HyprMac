@@ -308,6 +308,13 @@ final class PracticeSession: ObservableObject {
         ((height + 12) / 4).rounded(.up) * 4
     }
 
+    /// Back to the practice windows, for a lesson that works on them: lesson
+    /// 3 can end on the workspace its window was sent to.
+    func showPracticeWorkspace() {
+        guard isActive, let home = practiceWorkspace, host?.currentWorkspace() != home else { return }
+        host?.switchToWorkspace(home)
+    }
+
     /// Lesson 3's send target: an empty workspace other than practice's,
     /// checked when the lesson opens, since windows may have moved since
     /// begin(). nil without one, and the lesson says so.
