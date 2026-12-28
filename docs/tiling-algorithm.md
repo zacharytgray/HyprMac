@@ -1923,6 +1923,23 @@ drag: that terminal dragged 8 pt wider still ends 4 pt inside the line, which
 stays where it is. Where no two ancestors share an axis, as in a three-window dwindle,
 the ratios are the same as before.
 
+A manual resize that squeezes another window below what it takes stops
+there, as a keyboard resize does, with no shake. The known-minimum
+adjustment below cannot do it alone: the divider the drag moved is flagged
+hand-set, and the adjustment looks past those. So `BSPTree.yieldResize`
+moves that divider back just far enough, never past where the drag found it:
+
+- For a known minimum, before the first write.
+- For a size nobody knew, after the refusal. The windows are not rolled back
+  first. The refused readback, held to the same guards as a learned minimum
+  (`FrameReadbackPoller.learningRefusal`), gives the size, and the new layout
+  gets one try (phase `adjusted`), if the drop's 2.5-second budget is not
+  spent. A second refusal restores the originals and shakes.
+
+The dragged window's own minimum never moves the divider back. A window with
+no room to give leaves the layout as it was. Nothing is recorded as a
+minimum. Inserts, swaps and drops across monitors do not give way like this.
+
 The candidate's layout gets the known-minimum ratio adjustment. If a known
 minimum still overflows its slot by more than 20 points
 (`TilingConfig.frameToleranceXPx`), the drop is refused (`noRoom`) before

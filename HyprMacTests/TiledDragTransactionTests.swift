@@ -16,6 +16,8 @@ final class TiledDragTransactionTests: XCTestCase {
         var onWrite: (() -> Void)?
         var forcedSizes: [CGSize] = []
         var sizeUndershoot: CGFloat = 0
+        /// the least a window takes, whatever it is asked for
+        var floors: [CGWindowID: CGSize] = [:]
         var readDrift: CGFloat = 0
         var readNumber: CGFloat = 0
         /// seconds a window takes to answer a position write, a position
@@ -47,6 +49,9 @@ final class TiledDragTransactionTests: XCTestCase {
                         let error = writeErrors.removeFirst()
                         if error != .success { return error }
                     }
+                    let floor = floors[id] ?? .zero
+                    let size = CGSize(width: max(size.width, floor.width),
+                                      height: max(size.height, floor.height))
                     pendingSizes[id] = size
                     frames[id]?.size = forcedSizes.isEmpty
                         ? CGSize(width: size.width - sizeUndershoot, height: size.height)
@@ -966,6 +971,120 @@ final class TiledDragTransactionTests: XCTestCase {
         }
         XCTAssertEqual(fake.frames, originals)
         XCTAssertEqual(tree.structuralFingerprint(), context.fingerprint)
+    }
+
+    // MARK: - a resize another window refuses
+
+    /// Two windows side by side in 1200 pt, 588 each. 1's right edge is
+    /// dragged `by` over 2.
+    private func dragOverNeighbour(by delta: CGFloat, fake: FakeAX, tree: BSPTree,
+                                   context: TiledDragContext,
+                                   minimumSize: @escaping (HyprWindow?) -> CGSize = { _ in .zero })
+        -> TiledDragDropOutcome {
+        let transaction = TiledDragTransaction(ioFactory: fake.factory, minimumSize: minimumSize)
+        guard case let .captured(snapshot) = transaction.capture(
+            draggedID: 1, tree: tree, context: context, generation: 1,
+            currentContext: { context }) else {
+            XCTFail("capture failed")
+            return .superseded
+        }
+        fake.frames[1]!.size.width += delta
+        fake.writes.removeAll()
+        return transaction.dropRelease(snapshot, mode: nil, currentContext: { context })
+    }
+
+    private func sideBySide() -> (BSPTree, TiledDragContext, FakeAX) {
+        let tree = BSPTree()
+        [makeWindow(id: 1), makeWindow(id: 2)].forEach { _ = tree.insert($0, maxDepth: 3) }
+        let context = TiledDragContext(
+            workspace: 1, physicalDisplayID: 77,
+            usableFrame: CGRect(x: 0, y: 0, width: 1200, height: 800),
+            gap: 8, padding: 8, maxDepth: 3, memberIDs: [1, 2], floatingIDs: [],
+            fingerprint: tree.structuralFingerprint())
+        return (tree, context, FakeAX(frames: layoutFrames(tree, context)))
+    }
+
+    func testAResizeStopsAtTheSizeTheNeighbourRefusedToGoBelow() {
+        let (tree, context, fake) = sideBySide()
+        fake.floors[2] = CGSize(width: 450, height: 0)
+
+        let outcome = dragOverNeighbour(by: 300, fake: fake, tree: tree, context: context)
+
+        guard case let .committed(candidate, frames, progress) = outcome else {
+            return XCTFail("the divider must stop at the neighbour's minimum, got \(outcome)")
+        }
+        XCTAssertEqual(frames[2]!.width, 450, accuracy: 0.01)
+        XCTAssertEqual(frames[1]!.maxX + context.gap, frames[2]!.minX, accuracy: 0.01)
+        XCTAssertEqual(layoutFrames(candidate, context)[2]!.width, 450, accuracy: 0.01,
+                       "the published tree describes the layout that was written")
+        XCTAssertEqual(progress.candidate.phase, .adjusted)
+        XCTAssertTrue(progress.candidateVerified)
+        XCTAssertEqual(fake.writes.count, 2 * 2 * 3, "the drag, one retry, and no rollback between")
+        XCTAssertEqual(tree.structuralFingerprint(), context.fingerprint)
+    }
+
+    func testAResizeGetsOneRetryThenRestores() {
+        let (tree, context, fake) = sideBySide()
+        let originals = fake.frames
+        fake.floors[2] = CGSize(width: 450, height: 0)
+        // the neighbour wants more on the retry than it stopped at before
+        fake.onWrite = { if fake.writes.count == 6 { fake.floors[2] = CGSize(width: 560, height: 0) } }
+
+        let outcome = dragOverNeighbour(by: 300, fake: fake, tree: tree, context: context)
+
+        guard case .rejectedRestored(reason: .sizing, _) = outcome else {
+            return XCTFail("a second refusal must restore, got \(outcome)")
+        }
+        XCTAssertEqual(fake.frames, originals)
+        XCTAssertEqual(fake.writes.count, 3 * 2 * 3, "the drag, one retry, the rollback")
+    }
+
+    func testAResizeOverANeighbourAlreadyAtItsMinimumLeavesTheLayoutAsItWas() {
+        let (tree, context, fake) = sideBySide()
+        let originals = fake.frames
+        fake.floors[2] = CGSize(width: 588, height: 0)
+
+        let outcome = dragOverNeighbour(by: 300, fake: fake, tree: tree, context: context)
+
+        guard case let .committed(candidate, _, _) = outcome else {
+            return XCTFail("no room to give is not an error, got \(outcome)")
+        }
+        XCTAssertEqual(fake.frames, originals)
+        XCTAssertEqual(candidate.structuralFingerprint(), context.fingerprint)
+    }
+
+    func testAResizeStopsAtAKnownMinimumWithoutARefusedWrite() {
+        let (tree, context, fake) = sideBySide()
+        fake.floors[2] = CGSize(width: 450, height: 0)
+
+        let outcome = dragOverNeighbour(by: 300, fake: fake, tree: tree, context: context,
+                                        minimumSize: { $0?.windowID == 2 ? CGSize(width: 450, height: 0) : .zero })
+
+        guard case let .committed(_, frames, progress) = outcome else {
+            return XCTFail("a known minimum stops the divider too, got \(outcome)")
+        }
+        XCTAssertEqual(frames[2]!.width, 450, accuracy: 0.01)
+        XCTAssertEqual(progress.candidate.phase, .candidate, "fitted before the first write")
+        XCTAssertEqual(fake.writes.count, 2 * 3)
+    }
+
+    func testAnInsertAnotherWindowRefusesStillRestoresWithoutARetry() {
+        let (tree, context, fake) = sideBySide()
+        let originals = fake.frames
+        fake.floors[2] = CGSize(width: 0, height: 500)
+        let transaction = TiledDragTransaction(ioFactory: fake.factory)
+        guard case let .captured(snapshot) = transaction.capture(
+            draggedID: 1, tree: tree, context: context, generation: 1,
+            currentContext: { context }) else { return XCTFail("capture failed") }
+        fake.frames[1]!.origin.x += 40
+        fake.writes.removeAll()
+
+        guard case .rejectedRestored(reason: .sizing, _) = transaction.dropRelease(
+            snapshot, mode: .insert(targetID: 2, edge: .bottom), currentContext: { context }) else {
+            return XCTFail("only a resize gives way")
+        }
+        XCTAssertEqual(fake.frames, originals)
+        XCTAssertEqual(fake.writes.count, 2 * 2 * 3, "the drop and the rollback")
     }
 
     func testClassificationFailureSupersededDuringRollbackReturnsSuperseded() {

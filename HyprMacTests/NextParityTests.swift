@@ -688,14 +688,15 @@ final class NextParityTests: XCTestCase {
     }
 
     /// 1's right edge dragged to 700 wide leaves 2 at 476, under its 500
-    /// floor: next refuses with noRoom and puts 1 back
+    /// floor: the divider stops at 500. next refused with noRoom and put 1
+    /// back until a resize learned to give way
     func testDragResizeAcrossAnObservedFloor() {
         let rig = ParityRig(screens: [ParityScreen(x: 0, width: 1200, height: 800)], listed: true)
         let a = rig.window(541), b = rig.window(542)
         rig.engine.tileWindows([a, b], onWorkspace: 1, screen: rig.screen)
         rig.refuse(b, CGSize(width: 500, height: 0))
         let outcome = rig.drag(541, resizeTo: CGSize(width: 700, height: 784), mode: nil)
-        XCTAssertEqual(outcome + " " + rig.fingerprint(), "rejectedRestored(preflight(HyprMac.TiledDragRejection.noRoom)) setters=6 batches=[541:588x784,542:588x784] frames=[541:8,8,588x784 542:604,8,588x784] tree=(0.5000 Ha 541 542) last=1200x800 floors=[542:500x0/observed]")
+        XCTAssertEqual(outcome + " " + rig.fingerprint(), "committed setters=6 batches=[541:676x784,542:500x784] frames=[541:8,8,676x784 542:692,8,500x784] tree=(0.5743 Ha u 541 542) last=1200x800 floors=[542:500x0/observed]")
     }
 
     // MARK: - floors, recovery floats, restores and snapshots, as next
