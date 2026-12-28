@@ -6,19 +6,23 @@ import Carbon
 final class WelcomeContentTests: XCTestCase {
     func testWhatsNewDescribesOnlyThe0310Changes() {
         let features = WhatsNewFeatures.current
-        XCTAssertEqual(features.map(\.title), ["Focus Across Monitors", "Float a Whole Workspace",
-                                               "Hide the Switch HUD"])
+        XCTAssertEqual(features.map(\.title), ["Go With the Window You Send", "Focus Across Monitors",
+                                               "Float a Whole Workspace", "Hide the Switch HUD",
+                                               "Floating Window Borders"])
         XCTAssertTrue(features.allSatisfy { $0.credit == nil })
         XCTAssertTrue(features.allSatisfy { $0.action == nil }, "all on by default, no buttons")
         for feature in features {
             XCTAssertNotNil(NSImage(systemSymbolName: feature.icon, accessibilityDescription: nil), feature.icon)
         }
-        XCTAssertTrue(features[0].description.contains("Hypr+Shift+["))
-        XCTAssertTrue(features[0].description.contains("tiling off"))
-        XCTAssertEqual(features[1].tint, .magenta)
-        XCTAssertTrue(features[1].description.contains("Hypr+L"))
-        XCTAssertEqual(features[2].tint, .cyan)
-        XCTAssertTrue(features[2].description.contains("Settings → Appearance → Overlays"))
+        XCTAssertTrue(features[0].description.contains("Settings → Workspaces → Sending windows"))
+        XCTAssertTrue(features[1].description.contains("Hypr+Shift+["))
+        XCTAssertTrue(features[1].description.contains("tiling off"))
+        XCTAssertEqual(features[2].tint, .magenta)
+        XCTAssertTrue(features[2].description.contains("Hypr+L"))
+        XCTAssertEqual(features[3].tint, .cyan)
+        XCTAssertTrue(features[3].description.contains("Settings → Appearance → Overlays"))
+        XCTAssertEqual(features[4].tint, .magenta)
+        XCTAssertTrue(features[4].description.contains("Settings → Appearance → Windows"))
         XCTAssertEqual(WelcomeContent.productURL.absoluteString, "https://hyprmac.app/")
     }
 

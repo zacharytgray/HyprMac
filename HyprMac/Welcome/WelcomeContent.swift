@@ -38,6 +38,11 @@ enum WhatsNewFeatures {
     // update this before each release — see docs/release.md
     static let current: [WhatsNewFeature] = [
         WhatsNewFeature(
+            icon: "arrow.right.square",
+            title: "Go With the Window You Send",
+            description: "Hypr+Shift+a number now takes you to that workspace with the window. To stay where you are, as before, turn it off in Settings → Workspaces → Sending windows."
+        ),
+        WhatsNewFeature(
             icon: "display.2",
             title: "Focus Across Monitors",
             description: "Hypr+Shift+[ and Hypr+Shift+] move focus to the monitor on the left or right, to the window you used last there. Hypr+arrow now reaches monitors with tiling off."
@@ -52,6 +57,12 @@ enum WhatsNewFeatures {
             icon: "number.square",
             title: "Hide the Switch HUD",
             description: "Settings → Appearance → Overlays can turn off the workspace number shown when you switch."
+        ),
+        WhatsNewFeature(
+            icon: "macwindow.on.rectangle",
+            title: "Floating Window Borders",
+            description: "Settings → Appearance → Windows can show or hide the outline on floating windows.",
+            tint: .magenta
         ),
     ]
 }
