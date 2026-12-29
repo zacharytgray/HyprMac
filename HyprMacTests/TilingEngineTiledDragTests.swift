@@ -155,6 +155,27 @@ final class TilingEngineTiledDragTests: XCTestCase {
         XCTAssertEqual(entry.size.width, took, accuracy: 1)
     }
 
+    /// Seen live with two windows sharing a screen: one dragged larger than
+    /// the other could give used to beep and put both back.
+    func testAResizeOverAWindowsMinimumStopsThereAndTeachesNoFloor() throws {
+        let fixture = try makeFixture(screen: DragTestScreen())
+        fixture.trace.advancesClock = true
+        fixture.trace.sizeFloors[2] = CGSize(width: 450, height: 0)
+        let snapshot = try capture(fixture)
+        fixture.trace.frames[1]?.size.width += 300
+
+        let outcome = fixture.engine.dropTiledDrag(
+            snapshot, mode: nil, currentLocation: { (1, fixture.screen, []) })
+
+        guard case let .committed(candidate, frames, _) = outcome else {
+            return XCTFail("the resize must stop at the minimum, got \(outcome)")
+        }
+        XCTAssertEqual(try XCTUnwrap(frames[2]).width, 450, accuracy: 0.01)
+        XCTAssertTrue(fixture.engine.existingTree(forWorkspace: 1, screen: fixture.screen) === candidate)
+        XCTAssertTrue(fixture.engine.unverifiedLayouts.isEmpty)
+        XCTAssertNil(fixture.engine.knownMinimumSizes[2], "a drag records no minimum")
+    }
+
     func testOffMonitorReleaseRestoresWithoutReplacingSourceTree() throws {
         let fixture = try makeFixture()
         let snapshot = try capture(fixture)

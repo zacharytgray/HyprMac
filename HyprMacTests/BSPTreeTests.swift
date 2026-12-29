@@ -558,6 +558,76 @@ final class BSPTreeTests: XCTestCase {
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
+    // MARK: - a resize giving way to a refused size (yieldResize)
+
+    private func yield(_ tree: BSPTree, _ id: CGWindowID, _ needed: CGSize, before: BSPTree) {
+        tree.yieldResize(to: [(window: window(id, in: tree), needed: needed)], before: before,
+                         in: ultrawide, gap: defaultGap, padding: defaultPadding)
+    }
+
+    func testAResizeGivesWayJustFarEnoughForEitherNeighbour() {
+        // 1's right edge dragged over 2, then 2's left edge over 1
+        for (id, edge, by, squeezed) in [(1, DraggedEdge.maxX, 900, 2), (2, .minX, -900, 1)]
+            as [(CGWindowID, DraggedEdge, CGFloat, CGWindowID)] {
+            let before = resizeTree(2)
+            let tree = before.deepClone()
+            tree.applyResizeDelta(for: window(id, in: tree),
+                                  newFrame: dragged(slot(id, in: tree, rect: ultrawide), [edge], by: by),
+                                  in: ultrawide, gap: defaultGap, padding: defaultPadding)
+            XCTAssertLessThan(slot(squeezed, in: tree, rect: ultrawide).width, 1200)
+
+            yield(tree, squeezed, CGSize(width: 1200, height: 0), before: before)
+
+            XCTAssertEqual(slot(squeezed, in: tree, rect: ultrawide).width, 1200, accuracy: 0.01)
+            XCTAssertTrue(tree.root.userSetRatio, "the divider is still where the user put it, less the refusal")
+        }
+    }
+
+    func testAResizeNeverGivesWayPastWhereItStarted() {
+        let before = resizeTree(2)
+        let tree = before.deepClone()
+        tree.applyResizeDelta(for: window(1, in: tree),
+                              newFrame: dragged(slot(1, in: tree, rect: ultrawide), [.maxX], by: 900),
+                              in: ultrawide, gap: defaultGap, padding: defaultPadding)
+
+        yield(tree, 2, CGSize(width: 3000, height: 0), before: before)
+
+        XCTAssertEqual(tree.structuralFingerprint(), before.structuralFingerprint(),
+                       "back as it was, with no hand-set flag left behind")
+    }
+
+    func testAResizeGivesWayForAWindowNestedInTheSqueezedSide() {
+        // [1 | [2 | 3]], 1 dragged over the pair: 3 gets its width only when
+        // the whole pair does, and the split between 2 and 3 keeps its ratio
+        let before = resizeTree(3, axes: [.horizontal, .horizontal], ratios: [0.4, 0.5])
+        let tree = before.deepClone()
+        tree.applyResizeDelta(for: window(1, in: tree),
+                              newFrame: dragged(slot(1, in: tree, rect: ultrawide), [.maxX], by: 1200),
+                              in: ultrawide, gap: defaultGap, padding: defaultPadding)
+        XCTAssertLessThan(slot(3, in: tree, rect: ultrawide).width, 700)
+
+        yield(tree, 3, CGSize(width: 700, height: 0), before: before)
+
+        XCTAssertEqual(slot(3, in: tree, rect: ultrawide).width, 700, accuracy: 0.01)
+        XCTAssertEqual(splits(of: tree)[1].splitRatio, 0.5)
+    }
+
+    func testAResizeGivesNothingToAWindowItDidNotSqueeze() {
+        let before = resizeTree(3, axes: [.horizontal, .horizontal])
+        let tree = before.deepClone()
+        // the inner divider moves right: 3 is squeezed, 1 and 2 are not
+        tree.applyResizeDelta(for: window(2, in: tree),
+                              newFrame: dragged(slot(2, in: tree, rect: ultrawide), [.maxX], by: 300),
+                              in: ultrawide, gap: defaultGap, padding: defaultPadding)
+        let resized = tree.structuralFingerprint()
+
+        yield(tree, 1, CGSize(width: 3000, height: 0), before: before)
+        yield(tree, 2, CGSize(width: 3000, height: 0), before: before)
+        yield(tree, 3, CGSize(width: 0, height: 5000), before: before)
+
+        XCTAssertEqual(tree.structuralFingerprint(), resized)
+    }
+
     /// the walk applyResizeDelta did before each edge got one split: every
     /// ancestor took its ratio from the leaf's edge. it skips the same small
     /// moves, so the comparison is about which splits move

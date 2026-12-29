@@ -1691,6 +1691,9 @@ Release build. Everything else is `.notice`.
   the point is on the source tiles it adds `tiles=[…]`, one entry per source
   tile.
 - `tiled drag mode: dragged=<id> swap=<bool> mode=<insert(<id> <edge>)|swap(<id>)|resize|crossMonitor|none …>`.
+- `tiled drag resize gave way: dragged=<id> refused=<id>:<w>x<h>,…` when another
+  window refused its slot in a manual resize and the divider went back to fit
+  that size. The result line that follows says whether the retry was accepted.
 - For `crossMonitor`, `TiledDragController` may log `tiled drag across monitors
   refused on <name>: <reason>` (a disabled monitor, the scratchpad). The
   engine then logs either `tiled drag across monitors declined: …
