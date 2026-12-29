@@ -27,6 +27,8 @@ enum PollTrigger: String {
     case park
     case reveal
     case drag
+    /// a display went to another Space: other windows are on screen now
+    case space
 
     /// polls that look for a window an app just announced. their deferrals
     /// log at notice, so a slow tile shows where the time went

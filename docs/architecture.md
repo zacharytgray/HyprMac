@@ -469,9 +469,13 @@ ends the hold is asked for when it runs out. An app's AX window list holds
 only the current Space's windows, so a missing window AX calls absent is
 also asked of the window server (`WindowSpaces.answers`, SkyLight): one on
 a Space its display does not show is not a close. Behind a native
-full-screen Space it is held for as long as that Space is in front; on
-another desktop Space it gets the five-second hold and is then hidden with
-its slot reserved. A window in native full screen on its own Space, with
+full-screen Space it is held for as long as that Space is in front. On
+another desktop Space it is held the same way (`heldOnOtherDesktopIDs`),
+unless a tile on the desktop shown now belongs to its workspace: then it is
+hidden at once with its slot reserved (`makingRoom`), and floaters never are.
+A switch that runs before any poll has judged the missing windows asks the
+window server itself, once per walk (`WalkSpaceMisses`), so its tile pass
+keeps their leaves. A window in native full screen on its own Space, with
 the desktop shown, gets no hold: it is hidden with its slot reserved in the
 poll that shows the desktop, so its leaf is gone before the desktop tiles are
 written again (`OffSpaceStanding.onHiddenFullScreen`, from the Space type

@@ -74,6 +74,9 @@ class AccessibilityManager {
     /// hold discovery took in an earlier poll: a window in it is readable
     /// and on screen, whatever that poll said.
     private(set) var readWindowIDs: Set<CGWindowID> = []
+    /// How many walks have finished, so an answer about one can be kept
+    /// until the next.
+    private(set) var walkCount = 0
     /// Windows the last `getAllWindows` walk read and the filter kept out:
     /// a tooltip, a dropdown, a browser's hover card. AX listed them and
     /// the filter answered, so they are not windows discovery has yet to
@@ -840,6 +843,7 @@ class AccessibilityManager {
         filteredWindowIDs = filtered
         lookedAtWindowIDs = lookedAt
         readWindowIDs = Set(windows.map(\.windowID))
+        walkCount += 1
         unboundWindowIDs = unbound
         lastWalkDuration = now().timeIntervalSince(walkStarted)
         hyprLog(.debug, .discovery, "AX walk: apps=\(apps.count) windows=\(windows.count) unreadable=\(unreadable.count) \(Int((lastWalkDuration * 1000).rounded()))ms"

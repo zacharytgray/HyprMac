@@ -240,6 +240,26 @@ enum WindowSpaces {
     }
 }
 
+/// Windows a walk missed because they are on a Space their display does not
+/// show, asked of the window server once per walk. A window in native full
+/// screen on its own Space is left out: the desktop holds no slot for it.
+struct WalkSpaceMisses {
+    private var walk = 0
+    private var asked: Set<CGWindowID> = []
+    private var offSpace: Set<CGWindowID> = []
+
+    mutating func ids(among missed: Set<CGWindowID>, walk: Int,
+                      ask: (Set<CGWindowID>) -> SpaceAnswers) -> Set<CGWindowID> {
+        guard walk > 0, !missed.isEmpty else { return [] }
+        if walk != self.walk || !asked.isSuperset(of: missed) {
+            self.walk = walk
+            asked = missed
+            offSpace = Set(ask(missed).offSpace.filter { $0.value != .onHiddenFullScreen }.keys)
+        }
+        return offSpace.intersection(missed)
+    }
+}
+
 private struct SkyLightSpaceCalls {
     typealias MainConnectionID = @convention(c) () -> Int32
     // both return a +1 reference

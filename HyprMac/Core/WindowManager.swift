@@ -2926,6 +2926,9 @@ class WindowManager {
         putDeskBack(touched: touched, attempts: 0)
     }
 
+    /// Which windows the last walk missed on another Space (`missedOnAnotherSpace`).
+    private var walkSpaceMisses = WalkSpaceMisses()
+
     /// A desk restore waiting for an app that could not say whether its
     /// window is in full screen. The next poll runs it again.
     private var pendingDeskRestore: (touched: Set<CGWindowID>, attempts: Int)?
@@ -4407,8 +4410,16 @@ class WindowManager {
                 }
 
                 let appWorkspaces = Array(appWindowWorkspaces.values)
+                // back from another desktop, macOS activates the app before
+                // the poll takes its windows out of hiding (#146)
+                let keyIsShown = keyID.map { key in
+                    stateCache.hiddenWindowIDs.contains(key)
+                        && workspaceManager.workspaceFor(key).map(workspaceManager.isWorkspaceVisible) ?? false
+                        && WindowStacking.onScreen()?.contains { $0.windowID == key && $0.isVisible } ?? false
+                } ?? false
                 switch DockAffordance.decide(appWorkspaces: appWorkspaces,
                                              keyWorkspace: keyID.flatMap { appWindowWorkspaces[$0] },
+                                             keyIsShown: keyIsShown,
                                              visibleWorkspaces: visibleWorkspaces,
                                              visibleScratchpad: scratchpad.activeID) {
                 case .none:
@@ -4630,10 +4641,12 @@ class WindowManager {
         }
     }
 
-    /// Active Space changed — most commonly because the user entered or
-    /// left a fullscreen app's Space. Re-evaluate chrome visibility from
-    /// the new focus target.
+    /// Active Space changed: the user entered or left a fullscreen app's
+    /// Space, or went to another desktop. Re-evaluate chrome visibility from
+    /// the new focus target, and poll: the windows here are other ones, and
+    /// with no app activated nothing else asks before the reconcile.
     @objc private func activeSpaceDidChange(_ notification: Notification) {
+        if isRunning { pollingScheduler.schedule(after: 0.05, trigger: .space) }
         if isFullscreenSuppressed(focused: focusResolver.currentFocusedWindow()) {
             focusBorder.hide()
             focusBorder.hideFloatingBorders()
@@ -4957,10 +4970,22 @@ private extension WindowManager {
 private extension WindowManager {
     /// What the last walk could not read, and what the last poll held. A
     /// walk since that poll (a switch's, a reveal retry's) that read a
-    /// window ends its hold: discovery's set only changes in a poll.
+    /// window ends its hold: discovery's set only changes in a poll. One that
+    /// missed windows because their desktop is not shown starts one.
     var heldWindowIDs: Set<CGWindowID> {
-        accessibility.unreadableWindowIDs
+        let held = accessibility.unreadableWindowIDs
             .union(discovery.heldWindowIDs.subtracting(accessibility.readWindowIDs))
+        return held.union(missedOnAnotherSpace(besides: held))
+    }
+
+    /// Known windows the last walk missed because they are on a Space their
+    /// display does not show, before a poll has said so. A switch while
+    /// another desktop was shown took such tiles out of their tree, and no
+    /// poll put them back: they stayed in the hide corner (#146). Asked once
+    /// per walk, and only when the walk missed something.
+    private func missedOnAnotherSpace(besides held: Set<CGWindowID>) -> Set<CGWindowID> {
+        let missed = stateCache.knownWindowIDs.subtracting(accessibility.readWindowIDs).subtracting(held)
+        return walkSpaceMisses.ids(among: missed, walk: accessibility.walkCount, ask: WindowSpaces.answers)
     }
 
     /// Give `admissionRecovery` its probes and its two actions.

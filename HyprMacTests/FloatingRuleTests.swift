@@ -650,8 +650,9 @@ final class ReopenedWindowRuleTests: XCTestCase {
         // a window its app still lists is held first; past the span it is hidden
         clock += WindowDiscoveryService.listedHoldSpan + 1
         _ = poll([], after)
-        // behind a full-screen Space it is held, not hidden
-        XCTAssertEqual(cache.hiddenWindowIDs.contains(5), offSpace != .behindFullScreen)
+        // behind a full-screen Space, or on another desktop with no tile
+        // here that needs its slot, it is held, not hidden
+        XCTAssertEqual(cache.hiddenWindowIDs.contains(5), offSpace == nil || offSpace == .onHiddenFullScreen)
         service.windowSpaces = { ids in SpaceAnswers(answered: ids) }
         let changes = poll([w], after)
         // the dispatcher forgets the choice of a reopen in the same pass

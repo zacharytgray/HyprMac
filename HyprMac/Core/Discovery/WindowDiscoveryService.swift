@@ -251,6 +251,9 @@ final class WindowDiscoveryService {
     /// Known windows the last cycle held because a native full-screen Space
     /// is in front of their display. Held for as long as it is.
     private var heldBehindFullScreenIDs: Set<CGWindowID> = []
+    /// Known windows the last cycle held because their display shows another
+    /// desktop and no tile there needs their slots.
+    private var heldOnOtherDesktopIDs: Set<CGWindowID> = []
     /// Known windows the last cycle read on a native full-screen Space a
     /// display shows, kept while they are missing. Leaving full screen, the
     /// app lists none of its windows for a moment (#104), and this is how
@@ -556,7 +559,19 @@ final class WindowDiscoveryService {
     }
 
     private func noteHeld(unreadable: Set<CGWindowID>, listed: Set<CGWindowID>,
-                          behindFullScreen: Set<CGWindowID>) {
+                          behindFullScreen: Set<CGWindowID>, onOtherDesktop: Set<CGWindowID>) {
+        if onOtherDesktop != heldOnOtherDesktopIDs {
+            let began = onOtherDesktop.subtracting(heldOnOtherDesktopIDs)
+            let ended = heldOnOtherDesktopIDs.subtracting(onOtherDesktop)
+            heldOnOtherDesktopIDs = onOtherDesktop
+            if !began.isEmpty {
+                hyprLog(.notice, .discovery, "holding \(began.count) window(s) on another desktop in place:"
+                        + " \(began.sorted()) — nothing here needs their slots")
+            }
+            if !ended.isEmpty {
+                hyprLog(.notice, .discovery, "other-desktop hold ended: \(ended.sorted())")
+            }
+        }
         if behindFullScreen != heldBehindFullScreenIDs {
             let began = behindFullScreen.subtracting(heldBehindFullScreenIDs)
             let ended = heldBehindFullScreenIDs.subtracting(behindFullScreen)
@@ -634,6 +649,25 @@ final class WindowDiscoveryService {
             }
         }
         return held
+    }
+
+    /// The windows on another desktop whose slot a tile here needs: a tile of
+    /// their workspace is in the snapshot, or a new window that will be. The
+    /// rest leave no gap anyone sees, so they are held until their desktop
+    /// is shown again and come back with nothing to write.
+    private func makingRoom(_ ids: Set<CGWindowID>, snapshot: [HyprWindow]) -> Set<CGWindowID> {
+        guard !ids.isEmpty else { return [] }
+        let occupied = Set(snapshot.compactMap { w -> Int? in
+            guard !w.isQuickLookPanel, !w.isPopUpWindow,
+                  !stateCache.floatingWindowIDs.contains(w.windowID) else { return nil }
+            // a new window has no workspace yet. it takes the one its screen shows
+            return workspaceManager.workspaceFor(w.windowID)
+                ?? displayManager.screen(for: w).map(workspaceManager.workspaceForScreen)
+        })
+        return ids.filter { id in
+            !stateCache.floatingWindowIDs.contains(id)
+                && (workspaceManager.workspaceFor(id).map(occupied.contains) ?? false)
+        }
     }
 
     /// Forget how long the timed holds have run. A window still missing at
@@ -809,9 +843,21 @@ final class WindowDiscoveryService {
             hyprLog(.notice, .discovery, "on their own full-screen Space: \(onOwnFullScreenSpace.sorted())"
                     + " — hidden from the desktop now, not held")
         }
+        // the display went to another desktop, or the window did. the window
+        // server is sure, so there is no stale snapshot to wait out. held five
+        // seconds and then hidden, each trip left gaps, then retiled the
+        // whole desktop on the way out and again on the way back (#146)
+        let onOtherDesktop = Set(offSpace.filter { $0.value == .onOtherDesktop }.keys).intersection(missing)
+        let makingRoom = self.makingRoom(onOtherDesktop, snapshot: snapshot)
+        let heldOnOtherDesktop = onOtherDesktop.subtracting(makingRoom)
+        if !makingRoom.isEmpty {
+            hyprLog(.notice, .discovery, "on another desktop: \(makingRoom.sorted())"
+                    + " — hidden now, the tiles here take their slots")
+        }
         let leavingFullScreen = missing.intersection(inFullScreenIDs).subtracting(onOwnFullScreenSpace)
         let listed = listedButOffScreen(missing.subtracting(unreadable).subtracting(switched)
-                                            .subtracting(behindFullScreen).subtracting(onOwnFullScreenSpace),
+                                            .subtracting(behindFullScreen).subtracting(onOwnFullScreenSpace)
+                                            .subtracting(onOtherDesktop),
                                         runningPIDs: runningPIDs, state: hiddenState,
                                         leavingFullScreen: leavingFullScreen)
         let leaving = listed.intersection(leavingFullScreen).subtracting(heldListedIDs)
@@ -823,7 +869,9 @@ final class WindowDiscoveryService {
                             arrivals: arrivals.filter { arrival in !pairs.contains { $0.shown.windowID == arrival.windowID } },
                             currentIDs: currentIDs, state: hiddenState)
         let held = unreadable.union(listed).union(tabs.held).union(behindFullScreen)
-        noteHeld(unreadable: unreadable, listed: listed, behindFullScreen: behindFullScreen)
+            .union(heldOnOtherDesktop)
+        noteHeld(unreadable: unreadable, listed: listed, behindFullScreen: behindFullScreen,
+                 onOtherDesktop: heldOnOtherDesktop)
         // a window the walk saw but could not use gets a few quick looks:
         // one on screen whose app or frame did not answer, a new one its
         // app lists before the window server shows it, and whatever a tab
@@ -836,12 +884,14 @@ final class WindowDiscoveryService {
         // partial AX snapshots (post-wake, unresponsive apps) can report half
         // the desktop gone in one cycle; real user actions never do. skip the
         // whole cycle before mutating any cache state — but only a bounded
-        // number of times, so a genuine mass close still processes.
+        // number of times, so a genuine mass close still processes. a window
+        // the window server has on another desktop is not a partial snapshot
         let apparentlyGone = missing.subtracting(held).subtracting(switched)
-        if apparentlyGone.count >= 3, apparentlyGone.count * 2 > stateCache.knownWindowIDs.count,
+        let unexplained = apparentlyGone.subtracting(makingRoom)
+        if unexplained.count >= 3, unexplained.count * 2 > stateCache.knownWindowIDs.count,
            massGoneSkips < 3 {
             massGoneSkips += 1
-            hyprLog(.notice, .discovery, "mass-gone guard: \(apparentlyGone.count)/\(stateCache.knownWindowIDs.count) known windows missing from one snapshot — skipping cycle (\(massGoneSkips)/3)")
+            hyprLog(.notice, .discovery, "mass-gone guard: \(unexplained.count)/\(stateCache.knownWindowIDs.count) known windows missing from one snapshot — skipping cycle (\(massGoneSkips)/3)")
             return WindowChanges(newWindows: [], newOnDisabledMonitor: [], returned: [],
                                  goneIDs: [], fullyForgottenIDs: [], screenDrift: [],
                                  focusedWindowGone: false, requestsRecheck: true)
@@ -936,7 +986,8 @@ final class WindowDiscoveryService {
                 // un-minimize comes back as "returned" not "new".
                 stateCache.knownWindowIDs.remove(id)
                 stateCache.hiddenWindowIDs.insert(id)
-                hiddenAt[id] = Date()
+                // back within seconds is a trip to another desktop, no flap
+                if !makingRoom.contains(id) { hiddenAt[id] = Date() }
                 // anything but a verified close keeps its tile slot: minimized,
                 // Cmd-H'd, on another Space, or unreadable. nil (AX unreadable)
                 // reserves too — the safe side — but gets re-checked next cycle
@@ -1015,7 +1066,10 @@ final class WindowDiscoveryService {
 
         // macOS hands the keyboard on when a focused dialog closes: no
         // refocus under the cursor overrides it
+        // one left on another desktop is not gone either: macOS picks the
+        // focus on the desktop it shows
         let focusedGone = goneIDs.contains(focusedWindowID) && !focusedPopUpGone
+            && !makingRoom.contains(focusedWindowID)
         if focusedPopUpGone {
             hyprLog(.notice, .focus, "focused pop-up \(focusedWindowID) gone — focus left to macOS")
         }

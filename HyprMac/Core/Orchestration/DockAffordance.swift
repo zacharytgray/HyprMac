@@ -19,12 +19,16 @@ enum DockAffordance: Equatable {
     /// `keyWorkspace` is where the window macOS made key for the app lives,
     /// when HyprMac tracks it. It wins over the lowest hidden workspace: the
     /// user picked the app, and macOS picked that window (issue #123).
+    /// `keyIsShown`: that window is on screen on a visible workspace though
+    /// discovery still has it hidden. The user is looking at it, so nothing
+    /// switches.
     static func decide(appWorkspaces: [Int],
                        keyWorkspace: Int? = nil,
+                       keyIsShown: Bool = false,
                        visibleWorkspaces: Set<Int>,
                        visibleScratchpad: ScratchpadID?) -> DockAffordance {
-        guard !anyVisible(appWorkspaces, visibleWorkspaces: visibleWorkspaces,
-                          visibleScratchpad: visibleScratchpad) else { return .none }
+        guard !keyIsShown, !anyVisible(appWorkspaces, visibleWorkspaces: visibleWorkspaces,
+                                       visibleScratchpad: visibleScratchpad) else { return .none }
         if let key = keyWorkspace, appWorkspaces.contains(key), !visibleWorkspaces.contains(key) {
             if let scratchpad = ScratchpadID(workspace: key) {
                 if scratchpad != visibleScratchpad { return .showScratchpad(scratchpad) }

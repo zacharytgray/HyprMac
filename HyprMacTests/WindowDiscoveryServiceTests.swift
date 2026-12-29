@@ -1523,8 +1523,8 @@ final class WindowDiscoveryServiceTests: XCTestCase {
         }
     }
 
-    // a desktop Space switched away: hidden after the off-screen hold, with
-    // its slot reserved, and back as the same window
+    // a window on another desktop while a tile of its workspace is on this
+    // one: hidden at once with its slot reserved, and back as the same window
     func testAWindowOnAnotherDesktopSpaceIsReservedAndComesBackTheSameWindow() {
         let scene = makeSpaceScene()
         var now = scene.clock
@@ -1534,13 +1534,11 @@ final class WindowDiscoveryServiceTests: XCTestCase {
         }
         let others = [31, 32, 33, 34].map { DiscoveryFramedWindow(id: CGWindowID($0), frame: parkedFrame) }
 
-        let first = compute(scene.svc, snapshot: others, runningPIDs: [8500])
-        XCTAssertTrue(first.goneIDs.isEmpty, "held first, like any window off the screen")
-        now += WindowDiscoveryService.listedHoldSpan + 1
         let gone = compute(scene.svc, snapshot: others, runningPIDs: [8500])
-        XCTAssertEqual(gone.goneIDs, [30])
+        XCTAssertEqual(gone.goneIDs, [30], "33 takes its slot now, not five seconds on")
         XCTAssertTrue(scene.cache.reservedHiddenWindowIDs.contains(30))
 
+        now += 1
         scene.svc.windowSpaces = { ids in SpaceAnswers(answered: ids) }
         let back = compute(scene.svc, snapshot: others + [DiscoveryFramedWindow(id: 30, frame: tileFrame)],
                            runningPIDs: [8500])
@@ -1847,10 +1845,10 @@ final class WindowDiscoveryServiceTests: XCTestCase {
         XCTAssertFalse(scene.cache.reservedHiddenWindowIDs.contains(30))
     }
 
-    // most of the desktop on another Space: the off-screen hold runs out,
-    // the mass-gone guard skips a few polls, then they are hidden with their
-    // slots. the hold must not start over after each skip
-    func testAMajorityOnAnotherDesktopIsHiddenOnceTheHoldAndGuardPass() {
+    // most of the desktop on another Space: 34 shares ws3 with the video and
+    // gives up its slot at once. the others' workspaces have nothing here, so
+    // they are held for as long as it takes. no guard, no timer
+    func testAMajorityOnAnotherDesktopSettlesInOnePass() {
         let scene = makeSpaceScene()
         var now = scene.clock
         scene.svc.now = { now }
@@ -1860,15 +1858,99 @@ final class WindowDiscoveryServiceTests: XCTestCase {
         }
         let video = DiscoveryFramedWindow(id: 31, frame: tileFrame)
 
-        for _ in 0..<12 {
-            _ = compute(scene.svc, snapshot: [video], runningPIDs: [8500])
+        for cycle in 0..<12 {
+            let changes = compute(scene.svc, snapshot: [video], runningPIDs: [8500])
+            XCTAssertEqual(changes.goneIDs, cycle == 0 ? [34] : [], "cycle \(cycle)")
+            XCTAssertFalse(changes.requestsRecheck)
+            XCTAssertEqual(scene.svc.heldWindowIDs, [30, 32, 33])
+            XCTAssertNil(scene.svc.secondsUntilAHoldEnds)
             now += 1
         }
 
-        XCTAssertEqual(scene.cache.hiddenWindowIDs, [30, 32, 33, 34])
-        XCTAssertTrue(scene.cache.reservedHiddenWindowIDs.isSuperset(of: [30, 32, 33, 34]))
+        XCTAssertEqual(scene.cache.hiddenWindowIDs, [34])
+        XCTAssertTrue(scene.cache.reservedHiddenWindowIDs.contains(34))
+    }
+
+    // #146: a trip to an empty desktop and back used to hide every window
+    // after the hold and three guard skips, then retile them all on return
+    func testATripToAnEmptyDesktopChangesNothing() {
+        let scene = makeSpaceScene()
+        var now = scene.clock
+        scene.svc.now = { now }
+        scene.svc.windowSpaces = offDesktop([30, 31, 32, 33, 34])
+        for _ in 0..<12 {
+            let away = compute(scene.svc, snapshot: [], runningPIDs: [8500], focusedID: 31)
+            XCTAssertTrue(away.goneIDs.isEmpty)
+            XCTAssertFalse(away.requestsRecheck)
+            XCTAssertFalse(away.focusedWindowGone)
+            XCTAssertFalse(away.needsRetile)
+            now += 1
+        }
+
+        scene.svc.windowSpaces = { ids in SpaceAnswers(answered: ids) }
+        let back = compute(scene.svc, snapshot: [30, 31, 32, 33, 34].map {
+            DiscoveryFramedWindow(id: CGWindowID($0), frame: [31, 34].contains($0) ? tileFrame : parkedFrame)
+        }, runningPIDs: [8500])
+        XCTAssertTrue(back.returned.isEmpty)
+        XCTAssertFalse(back.needsRetile)
         XCTAssertTrue(scene.svc.heldWindowIDs.isEmpty)
-        XCTAssertNil(scene.svc.secondsUntilAHoldEnds)
+    }
+
+    // four tiles of the workspace on show stay behind and one is here: more
+    // than the mass-gone guard lets by, but the window server is sure
+    func testATileHereTakesEverySlotLeftOnTheOtherDesktopAtOnce() {
+        let scene = makeSpaceScene()
+        for id: CGWindowID in [30, 32, 33] { scene.workspaces.assignWindow(id, toWorkspace: 3) }
+        scene.svc.windowSpaces = offDesktop([30, 32, 33, 34])
+        let here = DiscoveryFramedWindow(id: 31, frame: tileFrame)
+
+        let away = compute(scene.svc, snapshot: [here], runningPIDs: [8500], focusedID: 34)
+        XCTAssertEqual(away.goneIDs, [30, 32, 33, 34])
+        XCTAssertFalse(away.requestsRecheck, "no guard skip")
+        XCTAssertFalse(away.focusedWindowGone, "macOS picks the focus on the desktop it shows")
+        XCTAssertTrue(scene.svc.heldWindowIDs.isEmpty)
+
+        scene.svc.windowSpaces = offDesktop([31])
+        let back = compute(scene.svc, snapshot: [30, 32, 33, 34].map {
+            DiscoveryFramedWindow(id: CGWindowID($0), frame: tileFrame)
+        }, runningPIDs: [8500])
+        XCTAssertEqual(Set(back.returned.map(\.windowID)), [30, 32, 33, 34])
+        XCTAssertTrue(back.reopenedAfterClose.isEmpty)
+        XCTAssertEqual(back.goneIDs, [31], "one pass each way")
+    }
+
+    // a new window there joins the workspace on show, which would otherwise
+    // still keep slots for the windows left behind. a floater needs none
+    func testANewWindowOnTheOtherDesktopGetsTheWorkspaceToItself() {
+        let scene = makeSpaceScene()
+        scene.cache.setFloating(true, window: DiscoveryFramedWindow(id: 34, frame: tileFrame))
+        scene.svc.windowSpaces = offDesktop([30, 31, 32, 33, 34])
+
+        let changes = compute(scene.svc, snapshot: [DiscoveryFramedWindow(id: 40, frame: tileFrame)],
+                              runningPIDs: [8500])
+        XCTAssertEqual(changes.newWindows.map(\.windowID), [40])
+        XCTAssertEqual(changes.goneIDs, [31])
+        XCTAssertEqual(scene.svc.heldWindowIDs, [30, 32, 33, 34])
+    }
+
+    // a switch's walk while another desktop is shown: asked once per walk,
+    // and only about what it missed
+    func testAWalkThatMissesAnotherDesktopAsksOnce() {
+        var misses = WalkSpaceMisses()
+        var asks: [Set<CGWindowID>] = []
+        let answer: (Set<CGWindowID>) -> SpaceAnswers = { ids in
+            asks.append(ids)
+            return SpaceAnswers(offSpace: [1: .onOtherDesktop, 2: .behindFullScreen, 3: .onHiddenFullScreen]
+                .filter { ids.contains($0.key) }, answered: ids)
+        }
+        XCTAssertEqual(misses.ids(among: [1], walk: 0, ask: answer), [], "no walk yet")
+        XCTAssertEqual(misses.ids(among: [], walk: 1, ask: answer), [])
+        XCTAssertTrue(asks.isEmpty)
+        XCTAssertEqual(misses.ids(among: [1, 2, 3, 4], walk: 1, ask: answer), [1, 2])
+        XCTAssertEqual(misses.ids(among: [1, 4], walk: 1, ask: answer), [1])
+        XCTAssertEqual(asks.count, 1)
+        XCTAssertEqual(misses.ids(among: [1], walk: 2, ask: answer), [1])
+        XCTAssertEqual(asks.count, 2)
     }
 
     func testTheWindowServerStandingOfAWindow() {

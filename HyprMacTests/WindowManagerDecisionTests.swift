@@ -279,6 +279,15 @@ final class DockAffordanceTests: XCTestCase {
                        .showScratchpad(ScratchpadID(workspace: 101)!))
     }
 
+    // #146: back from another desktop, the activation runs before the poll
+    // that takes the app's windows out of hiding
+    func testAKeyWindowOnScreenThatIsStillMarkedHiddenSwitchesNothing() {
+        XCTAssertEqual(DockAffordance.decide(appWorkspaces: [5], keyIsShown: true,
+                                             visibleWorkspaces: [4], visibleScratchpad: nil), .none)
+        XCTAssertEqual(DockAffordance.decide(appWorkspaces: [5], keyIsShown: false,
+                                             visibleWorkspaces: [4], visibleScratchpad: nil), .switchWorkspace(5))
+    }
+
     func testAKeyWindowItDoesNotTrackLeavesTheUsualPick() {
         XCTAssertEqual(DockAffordance.decide(appWorkspaces: [3, 5], keyWorkspace: 7,
                                              visibleWorkspaces: [1], visibleScratchpad: nil),

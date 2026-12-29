@@ -2060,6 +2060,8 @@ holding 2 window(s) off the screen in place: [15173, 21915] — their app still 
 off-screen hold ended: [15173, 21915]
 holding 4 window(s) behind a full-screen Space in place: [32918, 34425, 34464, 35441] — on a desktop Space their display does not show; held until it does
 full-screen hold ended: [32918, 34425, 34464, 35441]
+holding 5 window(s) on another desktop in place: [52338, 52341, 52344, 52350, 52351] — nothing here needs their slots
+other-desktop hold ended: [52338, 52341, 52344, 52350, 52351]
 ```
 
 The first is an app that failed the walk's window-list or frame read
@@ -2076,9 +2078,18 @@ An app does not list its windows on a Space the display does not show
 server which Spaces such a window is on (`SLSCopySpacesForWindows`). The
 third line is every desktop window while a native full-screen app is in
 front: held, with no time limit, until the display shows their Space
-again. A window on another desktop Space gets the five-second hold and
-then `window hidden: <id> (<bundle>) — on another Space, reserved`. If it
-is closed while it is there, `hidden window <id> is on no hidden Space and
+again. The fourth is every window on another desktop Space (issue #146):
+held with no time limit too, so a trip to an empty desktop changes nothing.
+A tiled window over there gives up its slot only when a tile on the desktop
+shown now belongs to the same workspace. Then it is hidden in that same poll,
+`window hidden: <id> (<bundle>) — on another Space, reserved`, and the tiles
+here get the room. Such a window does not count toward the mass-gone guard,
+and its return is not a `FLAP`. A desktop change asks for a poll 50 ms
+later. Before this, these windows were held five seconds, the mass-gone guard
+then skipped polls, everything was hidden, and the return logged one `FLAP`
+per window and retiled. A Hypr switch made while the other desktop was shown
+also dropped tiles from their tree and left them in the hide corner. If a
+window is closed while it is there, `hidden window <id> is on no hidden Space and
 its app no longer lists it — verified closed, releasing its workspace
 reservation` follows once the window server has it on no hidden Space. Neither
 comes back as `reopened after a close`. Before this, each full-screen exit
