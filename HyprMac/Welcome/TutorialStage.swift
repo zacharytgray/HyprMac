@@ -585,7 +585,8 @@ private struct StageRoot<Content: View>: View {
 
 // MARK: - window
 
-/// One borderless window over the whole screen under the pointer.
+/// One borderless window over the whole screen under the pointer, or a small
+/// one in its middle.
 /// HyprMac never tiles its own windows.
 final class TutorialWindowController {
     private(set) var window: NSWindow?
@@ -603,13 +604,34 @@ final class TutorialWindowController {
         access ? .normal : Constants.interfaceWindowLevel
     }
 
-    func show<V: View>(_ view: V, level: NSWindow.Level) {
+    /// Room for the Access step alone.
+    static let compactSize = CGSize(width: 720, height: 700)
+
+    /// The small window's frame: centered on the visible part of a screen,
+    /// and never larger than it.
+    static func compactFrame(in visible: CGRect) -> CGRect {
+        let size = CGSize(width: min(compactSize.width, visible.width), height: min(compactSize.height, visible.height))
+        return CGRect(x: (visible.midX - size.width / 2).rounded(), y: (visible.midY - size.height / 2).rounded(),
+                      width: size.width, height: size.height)
+    }
+
+    func show<V: View>(_ view: V, level: NSWindow.Level, compact: Bool = false) {
         dismiss()
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        guard let frame = screen?.frame else { return }
+        guard let screen else { return }
+        let frame = compact ? Self.compactFrame(in: screen.visibleFrame) : screen.frame
         let win = StageWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        if let screen { insets.value = StageInsets.of(screen) }
+        insets.value = compact ? EdgeInsets() : StageInsets.of(screen)
         win.contentViewController = NSHostingController(rootView: StageRoot(insets: insets, content: view))
+        if compact {
+            win.isMovableByWindowBackground = true
+            win.isOpaque = false
+            win.backgroundColor = .clear
+            win.hasShadow = true
+            win.contentView?.wantsLayer = true
+            win.contentView?.layer?.cornerRadius = 14
+            win.contentView?.layer?.masksToBounds = true
+        }
         win.setFrame(frame, display: true)
         win.level = level
         win.appearance = NSAppearance(named: .darkAqua)
@@ -620,6 +642,7 @@ final class TutorialWindowController {
         bringToFront()
         // hover focus must not reach through the stage
         OwnPanelTracker.shared.track(win)
+        guard !compact else { return }
         // the Dock moved, resized, or auto-hide changed
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main

@@ -7,6 +7,23 @@
 import AppKit
 import CoreGraphics
 
+/// Something Screen Recording turns on, for the setup step's list.
+struct ScreenRecordingUse: Equatable {
+    let title: String
+    /// what there is without it
+    let without: String
+
+    /// What the settings use it for now. Empty: no reason to ask.
+    static func uses(_ config: UserConfig) -> [ScreenRecordingUse] {
+        var uses: [ScreenRecordingUse] = []
+        if config.keepFloatingWindowsInFront {
+            uses.append(.init(title: "A live picture of a floating window that a tile covers",
+                              without: "Without it, you see its app icon and title."))
+        }
+        return uses
+    }
+}
+
 /// The Screen Recording state the UI shows.
 final class ScreenRecordingAccess: ObservableObject {
     enum State: Equatable {
@@ -34,6 +51,16 @@ final class ScreenRecordingAccess: ObservableObject {
     /// a fresh process's answer, delivered on the main queue
     var freshCheck: (@escaping (Bool) -> Void) -> Void = ScreenRecordingAccess.runFreshCheck
     var openSettingsPane: () -> Void = { NSWorkspace.shared.open(ScreenRecordingAccess.settingsURL) }
+    var request: () -> Void = { _ = CGRequestScreenCaptureAccess() }
+    /// windows macOS itself has up, its permission prompt among them
+    var systemWindows: () -> Set<CGWindowID> = ScreenRecordingAccess.listSystemWindows
+    var schedule: (TimeInterval, @escaping () -> Void) -> Void = { delay, work in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+    /// the setup step asked already
+    @Published private(set) var hasAsked = false
+    /// how long macOS's prompt gets to show
+    static let promptWait: TimeInterval = 1
     /// set by the app delegate: quit and open again, desk kept
     var reopenApp: () -> Void = {}
 
@@ -112,6 +139,32 @@ final class ScreenRecordingAccess: ObservableObject {
     @objc private func appBecameActive() { refresh() }
 
     func openSettings() { openSettingsPane() }
+
+    /// Ask macOS, which also puts HyprMac in the list. It shows its prompt
+    /// only once, so with none on screen the list opens instead. Never both:
+    /// one would cover the other.
+    func ask() {
+        guard !hasAsked else { return openSettings() }
+        hasAsked = true
+        let before = systemWindows()
+        request()
+        schedule(Self.promptWait) { [weak self] in
+            guard let self, self.systemWindows().isSubset(of: before) else { return }
+            self.openSettings()
+        }
+    }
+
+    private static func listSystemWindows() -> Set<CGWindowID> {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        return Set((list ?? []).compactMap { info in
+            guard let id = info[kCGWindowNumber as String] as? CGWindowID,
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(),
+                  NSRunningApplication(processIdentifier: pid)?.activationPolicy != .regular,
+                  let bounds = (info[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }),
+                  bounds.width > 200, bounds.height > 100 else { return nil }
+            return id
+        })
+    }
 
     func reopen() {
         hyprLog(.notice, .floating, "screen recording: reopening HyprMac to pick up the grant")

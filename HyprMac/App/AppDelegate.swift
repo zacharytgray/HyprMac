@@ -264,7 +264,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // and its saved desk, which is dropped rather than put back
         windowManager?.discardTutorialDesk()
         if config.enabled {
-            windowManager?.start()
+            // the setup window has its own step for it, and would cover
+            // macOS's prompt
+            windowManager?.start(asksForScreenRecording: stage?.isShowing != true)
         }
         checkFirstLaunchOrUpdate()
     }

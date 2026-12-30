@@ -1190,12 +1190,14 @@ class WindowManager {
     /// Side effects: subscribes to `NSWorkspace` activation/launch/terminate
     /// notifications, the `HIToolbox` menu-tracking notifications, screen
     /// parameter changes. Configuration observation is installed once in init.
-    func start() {
+    /// `asksForScreenRecording` is false while the setup window is up, which
+    /// asks in a step of its own.
+    func start(asksForScreenRecording: Bool = true) {
         guard !isRunning else { return }
         isRunning = true
         lastDisplayFingerprint = displayFingerprint()
         // on from the last session, or from a config file: macOS asks once
-        floaterStandIn.askForCaptureIfNeeded()
+        if asksForScreenRecording { floaterStandIn.askForCaptureIfNeeded() }
 
         // route AX notifications into the coalescing scheduler. these are the
         // primary discovery triggers; the scheduler's timer is a safety net.

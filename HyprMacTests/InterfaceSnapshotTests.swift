@@ -228,7 +228,7 @@ final class InterfaceSnapshotTests: XCTestCase {
             try render("access-only-start-\(mode)",
                        AccessStepView(model: AccessStepModel(granted: false), onGrant: {}, onQuit: {}, onNext: {},
                                       nextTitle: "Done", standalone: true),
-                       size: size, dark: dark)
+                       size: TutorialWindowController.compactSize, dark: dark)
         }
         // dex157's drag panel, which shows under System Settings meanwhile
         try render("onboarding-1-access-drag-panel-dark", AccessibilityDragHelperView(onClose: {}),
@@ -439,9 +439,13 @@ final class InterfaceSnapshotTests: XCTestCase {
             }
             for (name, state) in states {
                 try render("\(out)-onboarding-screen-recording-\(name)-\(mode)",
-                           ScreenRecordingStepView(access: access(state), takeTutorial: true,
+                           ScreenRecordingStepView(access: access(state), uses: ScreenRecordingUse.uses(config), takeTutorial: true,
                                                    onBack: {}, onContinue: {}),
                            size: stage, dark: dark)
+                try render("\(out)-setup-screen-recording-\(name)-\(mode)",
+                           ScreenRecordingStepView(access: access(state), uses: ScreenRecordingUse.uses(config), takeTutorial: false,
+                                                   standalone: true, onBack: {}, onContinue: {}),
+                           size: TutorialWindowController.compactSize, dark: dark)
             }
             // settings
             config.keepFloatingWindowsInFront = false

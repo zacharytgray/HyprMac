@@ -47,6 +47,7 @@ struct AccessStepView: View {
     var nextTitle = "Next: \(OnboardingStep.hyprKey.railLabel)"
     /// access alone, for a Mac that's already set up: no rail, no counter
     var standalone = false
+    var standaloneCounter = "Required"
 
     private let poll = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -54,7 +55,7 @@ struct AccessStepView: View {
         TutorialStage(
             step: OnboardingStep.access,
             completed: model.granted ? [.access] : [],
-            counter: standalone ? "" : OnboardingStep.access.counterLabel,
+            counter: standalone ? standaloneCounter : OnboardingStep.access.counterLabel,
             progress: model.granted ? "Access granted" : nil,
             canContinue: model.granted,
             // no esc: quitting by accident would lose the user
