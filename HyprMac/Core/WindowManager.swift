@@ -1190,8 +1190,8 @@ class WindowManager {
     /// Side effects: subscribes to `NSWorkspace` activation/launch/terminate
     /// notifications, the `HIToolbox` menu-tracking notifications, screen
     /// parameter changes. Configuration observation is installed once in init.
-    /// `asksForScreenRecording` is false while the setup window is up, which
-    /// asks in a step of its own.
+    /// `asksForScreenRecording` is false during and after setup, which asks
+    /// in a step of its own.
     func start(asksForScreenRecording: Bool = true) {
         guard !isRunning else { return }
         isRunning = true
@@ -2180,12 +2180,6 @@ class WindowManager {
                        alpha: outA)
     }
 
-    /// The small setup window is up. It sits among ordinary windows, so
-    /// System Settings can come in front, and the dim would cover it.
-    var isSettingUp = false {
-        didSet { if isRunning, isSettingUp != oldValue { refreshDimming() } }
-    }
-
     /// Recompute the dim mask from the live tile positions and the current
     /// floating set, then push the result to `DimmingOverlay`. Called on
     /// focus change and after any tile update so the cutout shape tracks
@@ -2202,10 +2196,6 @@ class WindowManager {
         // the dim stays down while a screenshot picker is up
         if screenshotPicker.isOpen {
             dimmingOverlay.hideImmediately()
-            return
-        }
-        if isSettingUp {
-            dimmingOverlay.hideAll()
             return
         }
         // scratchpad scrim: dim every monitor edge-to-edge at .normal level.

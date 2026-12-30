@@ -67,7 +67,8 @@ struct AccessStepView: View {
                 Text(model.granted ? "HyprMac can manage your windows" : "Let HyprMac move your windows")
                     .font(.system(size: 30, weight: .semibold))
                     .foregroundStyle(TutorialStageColor.text)
-                Text("Tiling moves and resizes other apps’ windows. macOS allows that only for apps in its Accessibility list. HyprMac starts the moment it’s there, with no restart.")
+                Text("Tiling moves and resizes other apps’ windows. macOS allows that only for apps in its Accessibility list. "
+                     + (standalone ? "Your windows stay put until you finish here." : "HyprMac starts the moment it’s there, with no restart."))
                     .font(.system(size: 14))
                     .foregroundStyle(TutorialStageColor.quiet)
                     .multilineTextAlignment(.center)

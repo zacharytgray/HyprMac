@@ -1890,7 +1890,7 @@ config.json that was there when `UserConfig` loaded it
 | --- | --- |
 | Fresh install, no access | The stage: onboarding from Access, then Hypr key, Make it yours, and the tutorial offer |
 | Fresh install, access already there | Onboarding from Hypr key |
-| Set up, no access (revoked, or a new copy) | The Access step alone (`StageSession.accessOnly`) in a small window, then the optional Screen Recording step if a setting uses it (`ScreenRecordingUse`) |
+| Set up, no access (revoked, or a new copy) | The Access step alone (`StageSession.accessOnly`) in a small window, then the optional Screen Recording step if a setting uses it (`ScreenRecordingUse`). `WindowManager` is created when the window closes (`AppDelegate.startAfterSetup`), so nothing tiles over it |
 | Set up, new version | What's New (`Welcome/WhatsNewView.swift`), release app only |
 | Set up, same version | Nothing |
 
