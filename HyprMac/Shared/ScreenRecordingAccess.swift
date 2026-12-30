@@ -57,6 +57,11 @@ final class ScreenRecordingAccess: ObservableObject {
     var schedule: (TimeInterval, @escaping () -> Void) -> Void = { delay, work in
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
+    /// The drag panel under the list, which it opens unless macOS's prompt
+    /// is up and leads there. `window` waits beside it.
+    var showDragPanel: (_ opensList: Bool, _ window: NSWindow?) -> Void = {
+        AccessibilityDragHelper.shared.start(.screenRecording, opensList: $0, beside: $1) { _ in }
+    }
     /// the setup step asked already
     @Published private(set) var hasAsked = false
     /// how long macOS's prompt gets to show
@@ -144,13 +149,15 @@ final class ScreenRecordingAccess: ObservableObject {
     /// only once, so with none on screen the list opens instead. Never both:
     /// one would cover the other.
     func ask() {
-        guard !hasAsked else { return openSettings() }
+        let window = NSApp?.keyWindow
+        guard !hasAsked else { return showDragPanel(true, window) }
         hasAsked = true
         let before = systemWindows()
         request()
         schedule(Self.promptWait) { [weak self] in
-            guard let self, self.systemWindows().isSubset(of: before) else { return }
-            self.openSettings()
+            // the step may be closed by now
+            guard let self, window?.isVisible != false else { return }
+            self.showDragPanel(self.systemWindows().isSubset(of: before), window)
         }
     }
 

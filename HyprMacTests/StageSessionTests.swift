@@ -46,10 +46,10 @@ final class StageSessionTests: XCTestCase {
     func testAskingShowsThePromptOrTheListButNotBoth() {
         for prompts in [true, false] {
             let access = ScreenRecordingAccess()
-            var windows: Set<CGWindowID> = [1], asked = 0, opened = 0, later: [() -> Void] = []
+            var windows: Set<CGWindowID> = [1], asked = 0, opened = 0, later: [() -> Void] = [], panels = 0
             access.systemWindows = { windows }
             access.request = { asked += 1; if prompts { windows.insert(2) } }
-            access.openSettingsPane = { opened += 1 }
+            access.showDragPanel = { opensList, _ in panels += 1; if opensList { opened += 1 } }
             access.schedule = { later.append($1) }
             access.ask()
             later.forEach { $0() }
@@ -58,6 +58,7 @@ final class StageSessionTests: XCTestCase {
             access.ask()
             XCTAssertEqual(asked, 1, "again goes straight to the list")
             XCTAssertEqual(opened, prompts ? 1 : 2)
+            XCTAssertEqual(panels, 2, "the icon to drag comes either way")
         }
     }
 

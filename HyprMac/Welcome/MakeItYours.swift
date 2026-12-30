@@ -293,7 +293,10 @@ struct ScreenRecordingStepView: View {
             .frame(width: 560)
         }
         .onAppear { access.startWatching() }
-        .onDisappear { access.stopWatching() }
+        .onDisappear {
+            access.stopWatching()
+            AccessibilityDragHelper.shared.stop(.screenRecording)
+        }
     }
 
     private var usesCard: some View {
@@ -340,7 +343,7 @@ struct ScreenRecordingStepView: View {
     private var tasks: [TutorialTask] {
         [
             TutorialTask(title: "Turn on HyprMac in Screen Recording",
-                         detail: "If macOS asks, choose Open System Settings. Then turn on HyprMac in the list.",
+                         detail: "If macOS asks, choose Open System Settings. Then drag the HyprMac icon into the list, or turn on its switch if it’s there.",
                          done: state != .notGranted,
                          trailing: state == .notGranted
                             ? AnyView(StageSecondaryButton(access.hasAsked ? "Open Again" : "Open Screen Recording") { access.ask() })

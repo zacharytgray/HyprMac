@@ -1,9 +1,9 @@
-// Accessibility grant flow: Grant opens the Accessibility list in System
-// Settings and floats a small panel under that window. The panel holds the
-// HyprMac icon as a file drag; dropping it on the list adds HyprMac with its
-// switch on, once macOS has asked for the user's password. There is no
-// system Accessibility prompt: it opened on top of System Settings and asked
-// for the same thing.
+// Accessibility grant flow, and the same for Screen Recording: Grant opens
+// the list in System Settings and floats a small panel under that window. The
+// panel holds the HyprMac icon as a file drag; dropping it on the list adds
+// HyprMac with its switch on, once macOS has asked for the user's password.
+// There is no system Accessibility prompt: it opened on top of System
+// Settings and asked for the same thing.
 
 import AppKit
 import QuartzCore
@@ -54,26 +54,54 @@ enum AccessibilityDragHelperPlacement {
 
 // MARK: - panel controller
 
-/// What every Grant button does. Opens the Accessibility list and, while
+/// What every Grant button does. Opens the permission's list and, while
 /// System Settings is in front, shows the drag panel under its window. The
 /// flow ends on the grant, or gives up on the panel's ×, when System Settings
 /// quits, or after `windowTimeout` with no System Settings window on screen.
 final class AccessibilityDragHelper {
     static let shared = AccessibilityDragHelper()
 
+    enum Target {
+        case accessibility, screenRecording
+
+        var settingsURL: URL? {
+            switch self {
+            case .accessibility:
+                return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+            case .screenRecording: return ScreenRecordingAccess.settingsURL
+            }
+        }
+        /// On in the list. This copy may need a reopen to use Screen
+        /// Recording, and only the step on screen asks for that afresh.
+        var isGranted: Bool {
+            switch self {
+            case .accessibility: return AccessibilityManager.isAccessibilityEnabled()
+            case .screenRecording:
+                let state = ScreenRecordingAccess.shared.state
+                return state == .granted || state == .needsReopen
+            }
+        }
+        /// How long the flow waits for a System Settings window, at the start
+        /// and after the last one closed. macOS's own Screen Recording prompt
+        /// can come first, and takes reading.
+        var windowTimeout: TimeInterval { self == .accessibility ? 15 : 60 }
+        /// Turning Screen Recording on makes System Settings offer to reopen
+        /// HyprMac, so it stays.
+        var quitsSettings: Bool { self == .accessibility }
+    }
+
     private static let settingsBundleID = "com.apple.systempreferences"
-    private static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
     /// How often the panel checks the grant and follows the window.
     private static let pollInterval: TimeInterval = 0.2
-    /// How long the flow waits for a System Settings window, at the start
-    /// and after the last one closed.
-    private static let windowTimeout: TimeInterval = 15
     /// How long System Settings stays as it is after the grant, so the new
     /// entry in the list can be seen.
     private static let resultBeat: TimeInterval = 1
     /// How long the panel takes to fly from the Grant click to its place.
     private static let launchDuration: TimeInterval = 0.35
 
+    private var target = Target.accessibility
+    /// false while macOS's prompt is up: its button opens the list
+    private var opensList = true
     private var panel: NSPanel?
     private var timer: Timer?
     private var startedAt = Date()
@@ -95,7 +123,10 @@ final class AccessibilityDragHelper {
 
     /// `onEnd` runs once, when the flow ends: true on the grant, false when it
     /// gives up. Every caller's `onEnd` runs, also on a second Grant.
-    func start(beside window: NSWindow?, onEnd: @escaping (_ granted: Bool) -> Void) {
+    func start(_ target: Target = .accessibility, opensList: Bool = true, beside window: NSWindow?,
+               onEnd: @escaping (_ granted: Bool) -> Void) {
+        self.target = target
+        self.opensList = opensList
         if let window { waitingWindow = window }
         if panel?.isVisible != true { launchPoint = NSEvent.mouseLocation }
         if let running = Self.runningSettings() {
@@ -104,7 +135,7 @@ final class AccessibilityDragHelper {
             launchingSettings = true
             settingsGrantLaunched = nil
         }
-        openAccessibilityList()
+        if opensList { openList() }
         startedAt = Date()
         lastSettingsWindowAt = nil
         self.onEnd.append(onEnd)
@@ -117,8 +148,14 @@ final class AccessibilityDragHelper {
         poll()
     }
 
-    private func openAccessibilityList() {
-        if let url = Self.settingsURL { NSWorkspace.shared.open(url) }
+    /// The step that asked for `target` is gone.
+    func stop(_ target: Target) {
+        guard timer != nil, self.target == target else { return }
+        giveUp()
+    }
+
+    private func openList() {
+        if let url = target.settingsURL { NSWorkspace.shared.open(url) }
     }
 
     private static func runningSettings() -> NSRunningApplication? {
@@ -128,7 +165,7 @@ final class AccessibilityDragHelper {
     /// One tick: finish on the grant, give up when System Settings is gone,
     /// otherwise keep the panel under its window.
     private func poll() {
-        guard !AccessibilityManager.isAccessibilityEnabled() else { finish(); return }
+        guard !target.isGranted else { finish(); return }
         guard let panel else { return }
 
         let settings = Self.runningSettings()
@@ -137,17 +174,18 @@ final class AccessibilityDragHelper {
             launchingSettings = false
         }
         let frame = settingsWindowFrame(of: settings)
-        if frame != nil {
+        // one the user had open says nothing until macOS's prompt leads there
+        if frame != nil, opensList || lastSettingsWindowAt != nil || settings?.isActive == true {
             if lastSettingsWindowAt == nil {
                 // a System Settings that is still launching can drop the link
                 // and land on its first pane, so send it again to the window
-                openAccessibilityList()
+                if opensList { openList() }
                 if let frame { moveWaitingWindow(beside: frame) }
             }
             lastSettingsWindowAt = Date()
         }
         let settingsQuit = lastSettingsWindowAt != nil && settings == nil
-        let noWindow = Date().timeIntervalSince(lastSettingsWindowAt ?? startedAt) > Self.windowTimeout
+        let noWindow = Date().timeIntervalSince(lastSettingsWindowAt ?? startedAt) > target.windowTimeout
         if settingsQuit || noWindow { giveUp(); return }
 
         guard let frame, settings?.isActive == true else { panel.orderOut(nil); return }
@@ -200,12 +238,12 @@ final class AccessibilityDragHelper {
         }
     }
 
-    /// Accessibility landed. The panel goes at once; everything else waits
+    /// The grant landed. The panel goes at once; everything else waits
     /// `resultBeat`, so the user sees HyprMac land in the list. Then the
     /// callers come back, and System Settings quits if Grant launched it, so
     /// a HyprMac window is in front when it goes.
     private func finish() {
-        let launched = settingsGrantLaunched
+        let launched = target.quitsSettings ? settingsGrantLaunched : nil
         settingsGrantLaunched = nil
         launchingSettings = false
         timer?.invalidate()
@@ -238,7 +276,7 @@ final class AccessibilityDragHelper {
     /// The main System Settings window in NS coordinates, nil when it has
     /// none on screen. The largest one wins: the password dialog is a window
     /// of System Settings too, in front of the list while it asks. Window
-    /// bounds need no Screen Recording access. No window manager runs yet,
+    /// bounds need no Screen Recording access. A window manager may not run yet,
     /// so the primary height comes from NSScreen.
     private func settingsWindowFrame(of settings: NSRunningApplication?) -> CGRect? {
         guard let settings,
@@ -291,7 +329,7 @@ struct AccessibilityDragHelperView: View {
             AppIconDragSource()
                 .frame(width: AccessibilityDragHelperPlacement.iconSize,
                        height: AccessibilityDragHelperPlacement.iconSize)
-                .help("Drag to the Accessibility list")
+                .help("Drag to the list above")
 
             HStack(spacing: 4) {
                 Image(systemName: "arrow.up")

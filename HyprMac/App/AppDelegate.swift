@@ -264,6 +264,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // and its saved desk, which is dropped rather than put back
         windowManager?.discardTutorialDesk()
         if config.enabled {
+            windowManager?.isSettingUp = stage?.isShowing == true && stage?.accessOnly == true
             // the setup window has its own step for it, and would cover
             // macOS's prompt
             windowManager?.start(asksForScreenRecording: stage?.isShowing != true)
@@ -396,6 +397,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         session.onClose = { [weak self, weak session] in
             if session?.tutorialStarted == true { self?.windowManager?.restoreDeskAfterTutorial() }
             self?.stage = nil
+            self?.windowManager?.isSettingUp = false
             self?.windowManager?.checkSwipeConflicts()
         }
         session.onQuit = { [weak self] in
