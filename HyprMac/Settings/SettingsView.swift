@@ -330,6 +330,7 @@ enum SettingsSearchIndex {
         .init(title: "Keep the cursor in place on workspace switches", keywords: "cursor pointer warp center", section: .mouse),
         .init(title: "Swipe between workspaces", keywords: "trackpad touchpad three fingers gesture swipe overview direction natural inverted reverse", section: .mouse),
         .init(title: "Swap tiles by dragging", keywords: "hypr drag mouse swap gesture", section: .mouse),
+        .init(title: "Resize with two fingers on a trackpad", keywords: "touchpad drag scroll slide gesture", section: .mouse),
         // appearance
         .init(title: "Dim inactive windows", keywords: "dim darken unfocused", section: .appearance),
         .init(title: "Dim amount", keywords: "dim intensity strength", section: .appearance),

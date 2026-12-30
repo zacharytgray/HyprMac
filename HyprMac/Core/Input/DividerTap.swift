@@ -7,15 +7,13 @@
 // so is the second press of a double-click.
 // Runs on its own thread, like StandInPressTap, and decides from a snapshot
 // the main thread keeps current. It asks only for the button whose switch is
-// on, and is not installed while both are off.
+// on, and is not installed while both are off. For a resize it also asks
+// for scrolling: that is how a trackpad reports two fingers that slide.
 
 import Cocoa
 
 final class DividerTap {
-    struct Zone {
-        let rect: CGRect
-        let divider: TiledDivider
-    }
+    typealias Zone = TileGrips.Zone
 
     /// main thread
     var onBegin: (TiledDivider, CGFloat) -> Void = { _, _ in }
@@ -29,10 +27,15 @@ final class DividerTap {
 
     private let lock = NSLock()
     private var zones: [Zone] = []
-    /// what a Hypr + right drag can move
-    private var dividers: [TiledDivider] = []
-    /// every tile a Hypr + right drag can resize
+    /// what a resize from inside a tile can move
+    private var edges: [CGWindowID: [BSPTargetEdge: EdgeGrip]] = [:]
+    /// every tile a drag from inside can resize
     private var slots: [CGWindowID: CGRect] = [:]
+    /// two fingers resize without a press
+    private var fingersResize = false
+    private var naturalScroll = true
+    /// the modifier the Hypr key itself sets
+    private var hyprFlag: CGEventFlags = []
     private var primaryHeight: CGFloat = 0
     private var hyprHeld = false
     private var tap: CFMachPort?
@@ -42,18 +45,23 @@ final class DividerTap {
     // tap thread only
     private var press = DividerPress()
     private var heldDown: CGEvent?
-    private var tileDrag = TileDrag.idle
-    private var heldRight: CGEvent?
+    private var resizePress = ResizePress()
+    private var heldResize: CGEvent?
 
     var isRunning: Bool {
         lock.lock(); defer { lock.unlock() }
         return tap != nil
     }
 
-    func update(_ zones: [Zone], dividers: [TiledDivider], slots: [CGWindowID: CGRect], primaryHeight: CGFloat) {
+    func update(_ zones: [Zone], edges: [CGWindowID: [BSPTargetEdge: EdgeGrip]], slots: [CGWindowID: CGRect],
+                fingersResize: Bool, naturalScroll: Bool,
+                hyprFlag: CGEventFlags, primaryHeight: CGFloat) {
         lock.lock()
+        self.fingersResize = fingersResize
+        self.naturalScroll = naturalScroll
+        self.hyprFlag = hyprFlag
         self.zones = zones
-        self.dividers = dividers
+        self.edges = edges
         self.slots = slots
         self.primaryHeight = primaryHeight
         lock.unlock()
@@ -65,9 +73,9 @@ final class DividerTap {
         lock.unlock()
     }
 
-    func start(left: Bool, right: Bool) {
+    func start(left: Bool, right: Bool, scrolling: Bool) {
         guard !isRunning, left || right else { return }
-        var types: [CGEventType] = []
+        var types: [CGEventType] = scrolling ? [.scrollWheel] : []
         if left { types += [.leftMouseDown, .leftMouseDragged, .leftMouseUp] }
         if right { types += [.rightMouseDown, .rightMouseDragged, .rightMouseUp] }
         let mask: CGEventMask = types.reduce(0) { $0 | (1 << $1.rawValue) }
@@ -97,7 +105,7 @@ final class DividerTap {
         thread.qualityOfService = .userInteractive
         thread.start()
         ready.wait()
-        hyprLog(.notice, .mouse, "divider tap on: left=\(left) right=\(right)")
+        hyprLog(.notice, .mouse, "divider tap on: left=\(left) right=\(right) scroll=\(scrolling)")
     }
 
     func stop() {
@@ -107,7 +115,7 @@ final class DividerTap {
         self.runLoop = nil
         self.source = nil
         zones = []
-        dividers = []
+        edges = [:]
         slots = [:]
         lock.unlock()
         guard let tap else { return }
@@ -131,10 +139,14 @@ final class DividerTap {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             press.reset()
             heldDown = nil
-            tileDrag = .idle
-            heldRight = nil
+            resizePress.reset()
+            heldResize = nil
             DispatchQueue.main.async { [weak self] in self?.onCancel() }
             return true
+        case .scrollWheel:
+            return handleScroll(event, proxy)
+        case .rightMouseDown, .rightMouseDragged, .rightMouseUp:
+            return handleRight(type, event, proxy)
         case .leftMouseDown:
             step = press.down(at: event.location, on: divider(for: event),
                               clicks: Int(event.getIntegerValueField(.mouseEventClickState)))
@@ -143,8 +155,6 @@ final class DividerTap {
             step = press.drag(to: event.location)
         case .leftMouseUp:
             step = press.up(at: event.location)
-        case .rightMouseDown, .rightMouseDragged, .rightMouseUp:
-            return handleRight(type, event, proxy)
         default:
             return true
         }
@@ -208,58 +218,78 @@ final class DividerTap {
         return number > 0 ? CGWindowID(number) : 0
     }
 
+    /// Hypr is the only modifier down. With another one the drag is the app's.
+    /// `hyprFlag` is what the Hypr key itself sets, empty for Caps Lock.
+    static func isHyprAlone(_ flags: CGEventFlags, hyprFlag: CGEventFlags) -> Bool {
+        flags.intersection([.maskShift, .maskControl, .maskAlternate, .maskCommand])
+            .subtracting(hyprFlag).isEmpty
+    }
+
     // MARK: - Hypr + right drag
 
-    private enum TileDrag {
-        case idle
-        case held(TileResize, CGPoint)
-        case dragging(CGPoint)
+    /// Tap thread. What a drag from this event would resize, nil for the app's.
+    private func resize(for event: CGEvent) -> TileResize? {
+        let point = event.location
+        lock.lock()
+        let held = hyprHeld, flag = hyprFlag, slots = self.slots, edges = self.edges, height = primaryHeight
+        lock.unlock()
+        guard held, !edges.isEmpty, Self.isHyprAlone(event.flags, hyprFlag: flag),
+              event.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()) else { return nil }
+        let target = Self.mouseTarget(at: point, primaryHeight: height)
+        guard let slot = slots[target] else { return nil }
+        return TileResize(windowID: target, slot: slot, press: point, grips: edges[target] ?? [:])
     }
 
     /// Tap thread. True when the event goes on to the app.
     private func handleRight(_ type: CGEventType, _ event: CGEvent, _ proxy: CGEventTapProxy) -> Bool {
-        let point = event.location
-        switch (type, tileDrag) {
-        case (.rightMouseDown, _):
-            tileDrag = .idle
-            heldRight = nil
-            lock.lock()
-            let held = hyprHeld, slots = self.slots, dividers = self.dividers, height = primaryHeight
-            lock.unlock()
-            guard held else { return true }
-            let target = Self.mouseTarget(at: point, primaryHeight: height)
-            guard let slot = slots[target],
-                  let resize = TileResize(windowID: target, slot: slot, press: point, dividers: dividers) else {
-                return true
-            }
-            tileDrag = .held(resize, point)
-            heldRight = event.copy()
-            return false
-        case (.rightMouseDragged, let .held(resize, start)):
-            guard hypot(point.x - start.x, point.y - start.y) >= DividerPress.threshold else { return false }
-            tileDrag = .dragging(start)
-            heldRight = nil
-            let delta = CGSize(width: point.x - start.x, height: point.y - start.y)
-            DispatchQueue.main.async { [weak self] in self?.onTileBegin(resize, delta) }
-            return false
-        case (.rightMouseDragged, let .dragging(start)):
-            let delta = CGSize(width: point.x - start.x, height: point.y - start.y)
-            DispatchQueue.main.async { [weak self] in self?.onTileMove(delta) }
-            return false
-        case (.rightMouseUp, .held):
-            // a right click that never moved is the app's
-            tileDrag = .idle
-            heldRight?.tapPostEvent(proxy)
-            heldRight = nil
-            return true
-        case (.rightMouseUp, let .dragging(start)):
-            tileDrag = .idle
-            let delta = CGSize(width: point.x - start.x, height: point.y - start.y)
-            DispatchQueue.main.async { [weak self] in self?.onTileEnd(delta) }
-            return false
+        let step: ResizePress.Step
+        switch type {
+        case .rightMouseDown:
+            step = resizePress.down(at: event.location) { resize(for: event) }
+            heldResize = step == .hold ? event.copy() : nil
+        case .rightMouseDragged:
+            step = resizePress.drag(to: event.location)
         default:
-            return true
+            step = resizePress.up(at: event.location)
         }
+        return finishResizeStep(step, proxy)
+    }
+
+    /// Tap thread. True when the scroll goes on to the app.
+    private func handleScroll(_ event: CGEvent, _ proxy: CGEventTapProxy) -> Bool {
+        lock.lock()
+        let fingersResize = self.fingersResize, natural = naturalScroll
+        lock.unlock()
+        guard let scroll = TrackpadScroll(event, natural: natural) else { return true }
+        let step = resizePress.scroll(scroll, at: event.location) {
+            fingersResize ? resize(for: event) : nil
+        }
+        return finishResizeStep(step, proxy)
+    }
+
+    /// Tap thread. True when the event goes on to the app.
+    private func finishResizeStep(_ step: ResizePress.Step, _ proxy: CGEventTapProxy) -> Bool {
+        switch step {
+        case .pass:
+            return true
+        case .hold:
+            return false
+        case .giveBack:
+            // a click that never moved is the app's
+            heldResize?.tapPostEvent(proxy)
+            heldResize = nil
+            return true
+        case let .begin(resize, delta):
+            heldResize = nil
+            DispatchQueue.main.async { [weak self] in self?.onTileBegin(resize, delta) }
+        case let .move(delta):
+            DispatchQueue.main.async { [weak self] in self?.onTileMove(delta) }
+        case let .end(delta):
+            DispatchQueue.main.async { [weak self] in self?.onTileEnd(delta) }
+        case .cancel:
+            DispatchQueue.main.async { [weak self] in self?.onCancel() }
+        }
+        return false
     }
 }
 

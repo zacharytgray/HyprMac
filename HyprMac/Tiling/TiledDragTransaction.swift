@@ -20,6 +20,8 @@ enum TiledDragMode {
     case insert(targetID: CGWindowID, edge: BSPTargetEdge)
     case swap(targetID: CGWindowID)
     case resize(frame: CGRect)
+    /// a drag of a line, or of a tile's edges from inside it
+    case resizeTile(TileResize, by: CGSize)
     /// released over another monitor. only the engine can resolve that
     /// screen's tree, so the pointer travels as it was.
     case crossMonitor(pointer: CGPoint, swapRequested: Bool)
@@ -297,14 +299,32 @@ struct TiledDragTransaction {
         guard let mode else {
             return restore(snapshot, reason: .preflight(.noTarget), attempt: attempt)
         }
+        var snapshot = snapshot
+        var isResize = false
+        if case .resize = mode { isResize = true }
+        let built: Result<BSPTree, TiledDragRejection>
+        if case let .resizeTile(resize, delta) = mode {
+            let context = snapshot.context
+            if let resized = snapshot.originalTree.resized(resize, by: delta, in: context.usableFrame,
+                                                           gap: context.gap, padding: context.padding,
+                                                           maxDepth: context.maxDepth) {
+                // the nodes the resize moved are the regrouped tree's. after
+                // a step there is no older ratio to give way to
+                snapshot.originalTree = resized.base
+                isResize = !resized.stepped
+                built = withinDepth(resized.candidate, snapshot)
+            } else {
+                built = .failure(.invalidTarget)
+            }
+        } else {
+            built = sameTreeCandidate(snapshot, mode: mode)
+        }
         let candidate: BSPTree
-        switch sameTreeCandidate(snapshot, mode: mode) {
+        switch built {
         case let .success(built): candidate = built
         case let .failure(rejection):
             return restore(snapshot, reason: .preflight(rejection), attempt: attempt)
         }
-        var isResize = false
-        if case .resize = mode { isResize = true }
         if isResize { yieldToKnownMinimums(candidate, snapshot: snapshot) }
         let layouts = adjustedLayouts(candidate, context: snapshot.context)
         if case let (window, slot)? = crowded(layouts) {
@@ -594,7 +614,7 @@ struct TiledDragTransaction {
         let targetID: CGWindowID?
         switch mode {
         case let .insert(id, _), let .swap(id): targetID = id
-        case .resize, .crossMonitor: targetID = nil
+        case .resize, .resizeTile, .crossMonitor: targetID = nil
         }
         guard targetID.map({ $0 != snapshot.draggedID
             && snapshot.context.memberIDs.contains($0) }) ?? true else {
@@ -628,17 +648,21 @@ struct TiledDragTransaction {
                                    padding: snapshot.context.padding,
                                    before: snapshot.originalFrames[snapshot.draggedID])
             candidate = clone
+        case .resizeTile:
+            // `drop` builds it, with the tree it starts from
+            return .failure(.invalidTarget)
         case .crossMonitor:
             // another screen's tree is the engine's to resolve
             return .failure(.noTarget)
         }
         guard let candidate else { return .failure(.maxDepthExceeded) }
-        guard candidate.root.allLeavesRightToLeft().allSatisfy({
-            $0.depth <= snapshot.context.maxDepth
-        }) else {
-            return .failure(.maxDepthExceeded)
-        }
-        return .success(candidate)
+        return withinDepth(candidate, snapshot)
+    }
+
+    private func withinDepth(_ candidate: BSPTree,
+                             _ snapshot: TiledDragSnapshot) -> Result<BSPTree, TiledDragRejection> {
+        candidate.root.allLeavesRightToLeft().allSatisfy { $0.depth <= snapshot.context.maxDepth }
+            ? .success(candidate) : .failure(.maxDepthExceeded)
     }
 
     /// Where the dragged window lands for `plan`, from the same candidates

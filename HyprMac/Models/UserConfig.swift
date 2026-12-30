@@ -200,6 +200,11 @@ class UserConfig: ObservableObject {
         didSet { persistRuntimeChange() }
     }
 
+    // two fingers on a trackpad resize without a press
+    @Published var dragTwoFingerResize: Bool {
+        didSet { guard !isReloading else { return }; save() }
+    }
+
     // restore the saved layout for this display setup at launch. saved to
     // config.json; read once at startup, so nothing live needs re-applying
     @Published var restoreLayoutOnLaunch: Bool {
@@ -422,6 +427,7 @@ class UserConfig: ObservableObject {
             self.scratchpadTileByDefault = saved.scratchpadTileByDefault ?? UserConfigDefaults.scratchpadTileByDefault
             self.scratchpadRegionInset = saved.scratchpadRegionInset ?? UserConfigDefaults.scratchpadRegionInset
             self.restoreLayoutOnLaunch = saved.restoreLayoutOnLaunch ?? UserConfigDefaults.restoreLayoutOnLaunch
+            self.dragTwoFingerResize = saved.dragTwoFingerResize ?? UserConfigDefaults.dragTwoFingerResize
             self.windowRules = saved.windowRules ?? []
             self.scratchpads = ScratchpadConfig.reconcile(definitions: saved.scratchpads ?? [],
                                                           rules: saved.windowRules ?? [], keybinds: keybinds)
@@ -468,6 +474,7 @@ class UserConfig: ObservableObject {
             self.scratchpadTileByDefault = UserConfigDefaults.scratchpadTileByDefault
             self.scratchpadRegionInset = UserConfigDefaults.scratchpadRegionInset
             self.restoreLayoutOnLaunch = UserConfigDefaults.restoreLayoutOnLaunch
+            self.dragTwoFingerResize = UserConfigDefaults.dragTwoFingerResize
             self.windowRules = []
             self.scratchpads = []
             self.floatingRules = []
@@ -670,7 +677,8 @@ class UserConfig: ObservableObject {
             swipeBetweenWorkspaces: swipeBetweenWorkspaces,
             swipeDirection: swipeDirection,
             showFloatingBorders: floatingBordersOverride,
-            followWindowToWorkspace: followWindowToWorkspace)
+            followWindowToWorkspace: followWindowToWorkspace,
+            dragTwoFingerResize: dragTwoFingerResize)
     }
 
     // one update: one save and one runtime signal, like resetAppearanceToDefaults.
@@ -721,6 +729,7 @@ class UserConfig: ObservableObject {
         scratchpadTileByDefault = UserConfigDefaults.scratchpadTileByDefault
         scratchpadRegionInset = UserConfigDefaults.scratchpadRegionInset
         restoreLayoutOnLaunch = UserConfigDefaults.restoreLayoutOnLaunch
+        dragTwoFingerResize = UserConfigDefaults.dragTwoFingerResize
         windowRules = []
         scratchpads = []
         floatingRules = []
@@ -831,6 +840,7 @@ class UserConfig: ObservableObject {
             keepCursorOnWorkspaceSwitch = UserConfigDefaults.keepCursorOnWorkspaceSwitch
             swipeBetweenWorkspaces = UserConfigDefaults.swipeBetweenWorkspaces
             swipeDirection = UserConfigDefaults.swipeDirection
+            dragTwoFingerResize = UserConfigDefaults.dragTwoFingerResize
         }
         isReloading = false
         save()
@@ -930,6 +940,7 @@ class UserConfig: ObservableObject {
         scratchpadTileByDefault = saved.scratchpadTileByDefault ?? UserConfigDefaults.scratchpadTileByDefault
         scratchpadRegionInset = saved.scratchpadRegionInset ?? UserConfigDefaults.scratchpadRegionInset
         restoreLayoutOnLaunch = saved.restoreLayoutOnLaunch ?? UserConfigDefaults.restoreLayoutOnLaunch
+        dragTwoFingerResize = saved.dragTwoFingerResize ?? UserConfigDefaults.dragTwoFingerResize
         windowRules = saved.windowRules ?? []
         scratchpads = ScratchpadConfig.reconcile(definitions: saved.scratchpads ?? [],
                                                  rules: windowRules, keybinds: keybinds)

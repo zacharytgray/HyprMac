@@ -769,15 +769,16 @@ class WindowManager {
             focusBorder: focusBorder,
             focusBrackets: focusBrackets,
             feedback: tiledDragFeedback)
-        dividerHandle.switches = {
+        dividerHandle.switches = { [weak self] in
             let experiments = ExperimentalSettings.shared
-            return .init(handle: experiments.isOn(.tileDivider), rightDrag: experiments.isOn(.hyprRightDrag))
+            return .init(handle: experiments.isOn(.tileDivider), rightDrag: experiments.isOn(.hyprRightDrag),
+                         fingersResize: self?.config.dragTwoFingerResize ?? false)
         }
-        dividerHandle.dividers = { [weak self] in self?.tiledDrag.dividers() ?? [] }
+        dividerHandle.hyprFlag = { [weak self] in self?.config.hyprKey.nativeModifierFlag ?? [] }
+        dividerHandle.grips = { [weak self] in self?.tiledDrag.grips() ?? TileGrips() }
         dividerHandle.slots = { [weak self] in self?.tiledDrag.dividedSlots() ?? [:] }
         dividerHandle.tileFrames = { [weak self] tile, delta in self?.tiledDrag.resizedFrames(tile, by: delta) ?? [:] }
         dividerHandle.commitTile = { [weak self] tile, delta in self?.tiledDrag.resizeTile(tile, by: delta) }
-        dividerHandle.commit = { [weak self] divider, position in self?.tiledDrag.moveDivider(divider, to: position) }
         dividerHandle.accentColor = { [weak self] in self?.config.resolvedDropPreviewColor ?? .hyprCyan }
         dividerHandle.primaryHeight = { [weak self] in self?.displayManager.primaryScreenHeight ?? 0 }
         dividerHandle.cornerRadius = { [weak self] in self?.config.windowCornerRadius ?? 10 }

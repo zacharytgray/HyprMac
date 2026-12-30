@@ -94,6 +94,8 @@ enum UserConfigDefaults {
     // usable area.
     static let scratchpadRegionInset: CGFloat = 0.06
     static let restoreLayoutOnLaunch: Bool = false
+    // Hypr and two fingers on a trackpad resize a tile without a press
+    static let dragTwoFingerResize: Bool = true
     // the floating border choice is nil by default: FloaterMarkStyle.resolve
     // then decides from the stand-in switch and the focus indicator.
     // focusBorderColorHex / floatingBorderColorHex are nil by default —

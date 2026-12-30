@@ -14,6 +14,10 @@ final class TiledDividerTests: XCTestCase {
         tree.dividers(workspace: 1, in: rect, gap: 8, padding: 0) { minimums[$0.windowID] ?? .zero }
     }
 
+    private func grips(_ tree: BSPTree, _ minimums: [CGWindowID: CGSize] = [:]) -> TileGrips {
+        tree.grips(workspace: 1, in: rect, gap: 8, padding: 0, maxDepth: 3) { minimums[$0.windowID] ?? .zero }
+    }
+
     func testEverySplitHasALineBetweenItsSides() {
         let tree = tree(3)
         let lines = dividers(tree)
@@ -64,13 +68,14 @@ final class TiledDividerTests: XCTestCase {
     func testAPressInsideATileMovesTheNearestEdgesThatAreDividers() throws {
         // [1 | [2 / 3]]
         let tree = tree(3)
-        let lines = dividers(tree, [1: CGSize(width: 500, height: 0)])
+        let edges = grips(tree, [1: CGSize(width: 500, height: 0)]).edges
         let slots = Dictionary(uniqueKeysWithValues: tree.layout(in: rect, gap: 8, padding: 0)
             .map { ($0.0.windowID, $0.1) })
-        // 3's right and bottom edges are the screen's, so its left and top move
+        // 3's right and bottom edges are the screen's, so its left and top
+        // move. near where it meets 2, its left edge is the whole line
         let slot = slots[3]!
         let corner = try XCTUnwrap(TileResize(windowID: 3, slot: slot,
-                                              press: CGPoint(x: slot.maxX - 5, y: slot.maxY - 5), dividers: lines))
+                                              press: CGPoint(x: slot.maxX - 5, y: slot.minY + 5), grips: edges[3]!))
         let (frame, atLimit) = corner.resized(slot, by: CGSize(width: -40, height: -30))
         XCTAssertEqual(frame, CGRect(x: slot.minX - 40, y: slot.minY - 30,
                                      width: slot.width + 40, height: slot.height + 30))
@@ -79,10 +84,10 @@ final class TiledDividerTests: XCTestCase {
         XCTAssertTrue(far.atLimit)
         XCTAssertEqual(far.frame.minX - 8, 500, "1 keeps its minimum")
         // 1 has only its right edge
-        let side = try XCTUnwrap(TileResize(windowID: 1, slot: slots[1]!, press: .zero, dividers: lines))
-        XCTAssertNil(side.vertical)
+        let side = try XCTUnwrap(TileResize(windowID: 1, slot: slots[1]!, press: CGPoint(x: 5, y: rect.midY), grips: edges[1]!))
         XCTAssertEqual(side.horizontal?.isFar, true)
-        XCTAssertNil(TileResize(windowID: 9, slot: rect, press: .zero, dividers: lines))
+        XCTAssertEqual(side.vertical?.divider.solo?.steps.count, 1, "its bottom can go up to the line between 2 and 3")
+        XCTAssertNil(TileResize(windowID: 9, slot: rect, press: .zero, grips: [:]))
     }
 
     func testEveryTileTheDropChangesIsShown() throws {
@@ -91,7 +96,7 @@ final class TiledDividerTests: XCTestCase {
         let slots = Dictionary(uniqueKeysWithValues: tree.layout(in: rect, gap: 8, padding: 0)
             .map { ($0.0.windowID, $0.1) })
         let slot = slots[3]!
-        let resize = try XCTUnwrap(TileResize(windowID: 3, slot: slot, press: slot.origin, dividers: dividers(tree)))
+        let resize = try XCTUnwrap(TileResize(windowID: 3, slot: slot, press: slot.origin, grips: grips(tree).edges[3]!))
         func shown(_ dx: CGFloat, _ dy: CGFloat) -> [CGWindowID: CGRect] {
             tree.resizedFrames(resize, by: CGSize(width: dx, height: dy), in: rect, gap: 8, padding: 0)
         }

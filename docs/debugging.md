@@ -1695,10 +1695,11 @@ Release build. Everything else is `.notice`.
   window refused its slot in a manual resize and the divider went back to fit
   that size. The result line that follows says whether the retry was accepted.
 - The two resize switches log under `category: mouse`: `divider tap on:
-  left=<bool> right=<bool>` and `divider tap off`; `divider drag: ws<N>
+  left=<bool> right=<bool> scroll=<bool>` and `divider tap off`; `divider drag: ws<N>
   <axis> leaf=<id> from=<n> range=<n>...<n>`, then `divider drop: ws<N>
   leaf=<id> asked=<n> line=<n>`, where the line stopped short of the pointer
-  if the two differ; `divider even: …` for a double-click; `tile drag: ws<N>
+  if the two differ; `alone=<id> <edge>` with any `steps=[…]` when only one
+  tile's edge moves; `divider even: …` for a double-click; `tile drag: ws<N>
   window=<id> x=<left|right|none> y=<top|bottom|none>` for Hypr + right-drag.
   Each drop then logs `divider drop: outcome=<…> minimums=[<id>:<w>x<h>, …]`
   under `category: tiling`, with the sizes remembered for the next drag. No

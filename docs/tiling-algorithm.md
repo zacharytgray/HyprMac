@@ -1945,7 +1945,7 @@ minimum. Inserts, swaps and drops across monitors do not give way like this.
 Two Experimental switches move a split without the app's own resize, so the
 user sees where it stops before letting go. Nothing is written until then:
 the drag moves outlines, and the release is one resize drop
-(`TilingEngine.dropTiledDrag` with a `dividerFrame`) with the same retry,
+(`TilingEngine.dropTiledDrag` with a `TileResize`) with the same retry,
 rollback and shake as a window's own edge drag.
 
 - **Resize handle between tiles.** A press in the gap, or up to 4 pt over the
@@ -1956,8 +1956,38 @@ rollback and shake as a window's own edge drag.
   Letting it go puts the line in the middle of its split.
 - **Resize with Hypr and right-drag.** A press anywhere in a tile moves its
   nearest edge on each axis that is a divider, so near a corner it moves two.
+  On a trackpad two sliding fingers scroll
+  and leave the pointer still, so there the scroll is the drag, pressed or
+  not (`ResizePress`).
   Every tile the drop would change gets an outline. A right click that never
   moves goes to the app.
+
+A line with stacked tiles beside it is one split, or several that line up.
+Where the press lands decides what moves (`BSPTree.grips`):
+
+- **Near the spot where two of them meet, the whole line.** On the handle that
+  is a quarter of the shorter tile to each side, at most 80 pt; inside a tile,
+  a quarter of that tile. Lines that belong to separate splits move together.
+- **Anywhere else, the edge of the closest tile alone.** If its row lines up
+  on both sides of the line, as in a two by two, the tree is first regrouped
+  so that the row has its own split, with every frame kept (`splitRow`). The
+  edge then slides. Otherwise nothing could fill the space beside the tile at
+  an arbitrary width, so the edge goes in steps (`stepped`): out over the
+  next columns, which move up or down beside the rest of the stack, or back to
+  a line in the next tile of the stack, whose other half grows into the gap.
+  A step is taken a third of the way there. Until then the tile's outline
+  follows the pointer in orange, and letting go does nothing.
+
+A tile that fills the width or height has no line at the screen's edge, so it
+gets a grip there for its way back. The middle tile of three has no edge of
+its own: two others would have to fill in for it. If both edges of a corner
+press are a tile's own, the one dragged further moves. No step is offered
+that needs a ratio outside 0.15 to 0.85 or passes Max Splits. A refused step
+has no older ratio to give way to, so it goes back with the shake.
+
+The bar on the line is as long as what would move, and the knob where tiles
+meet is filled while the pointer is on the part that moves all of it. With
+Hypr held the same bars show inside a tile, for a right-drag from there.
 
 `BSPTree.dividers` gives each line the range the known minimums leave it, on
 both sides and through nested splits, whose own ratios are kept. A size

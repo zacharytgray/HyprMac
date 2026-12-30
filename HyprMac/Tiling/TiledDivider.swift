@@ -18,6 +18,26 @@ struct TiledDivider: Equatable {
     /// where the line may stand, by the minimums known now. always holds
     /// `position`
     let range: ClosedRange<CGFloat>
+    /// set when only one tile's edge moves, not the whole line
+    var solo: Solo?
+    /// other splits on the same line that move with this one
+    var partners: [TiledDivider] = []
+    /// what lights up along the line, where there is a choice to show
+    var bar: ClosedRange<CGFloat>?
+    /// the spot that moves the whole line
+    var knob: ClosedRange<CGFloat>?
+
+    struct Solo: Equatable {
+        let id: CGWindowID
+        let edge: BSPTargetEdge
+        /// where the line can go. empty when it slides
+        var steps: [CGFloat] = []
+        /// the tile's row gets a split of its own first
+        var needsRow = false
+    }
+
+    /// part of a step to travel before it is taken
+    static let stepShare: CGFloat = 1 / 3
 
     var position: CGFloat { axis == .horizontal ? gapRect.midX : gapRect.midY }
     /// where both sides are the same size
@@ -25,8 +45,26 @@ struct TiledDivider: Equatable {
     var gap: CGFloat { axis == .horizontal ? gapRect.width : gapRect.height }
 
     func along(_ point: CGPoint) -> CGFloat { axis == .horizontal ? point.x : point.y }
+    func along(_ delta: CGSize) -> CGFloat { axis == .horizontal ? delta.width : delta.height }
 
-    func clamped(_ position: CGFloat) -> CGFloat { min(max(position, range.lowerBound), range.upperBound) }
+    /// the coordinate along the line itself
+    func lengthwise(_ point: CGPoint) -> CGFloat { axis == .horizontal ? point.y : point.x }
+
+    /// Where the line stands for a pointer at `position`: inside its range,
+    /// or on the last step taken.
+    func clamped(_ position: CGFloat) -> CGFloat {
+        guard let steps = solo?.steps, !steps.isEmpty else {
+            return min(max(position, range.lowerBound), range.upperBound)
+        }
+        var line = self.position
+        let forward = position > line
+        for step in forward ? steps : steps.reversed() where forward ? step > self.position : step < self.position {
+            let taken = line + (step - line) * Self.stepShare
+            guard forward ? position >= taken : position <= taken else { break }
+            line = step
+        }
+        return line
+    }
 
     /// The gap plus `reach` over each side.
     func grabRect(reach: CGFloat) -> CGRect {
@@ -50,7 +88,7 @@ struct TiledDivider: Equatable {
         return (near, far)
     }
 
-    /// `frame` with the edge that is this line moved to `position`.
+    /// `frame`, on the near side, with the edge that is this line moved to `position`.
     func resized(_ frame: CGRect, to position: CGFloat) -> CGRect {
         var frame = frame
         switch axis {
@@ -135,26 +173,84 @@ extension BSPTree {
         return out
     }
 
+    /// The tree `resize` was pressed on, regrouped where a tile's row needs a
+    /// split of its own, and the tree let go at `delta`. The first has every
+    /// frame where it was and the same nodes as the second, unless `stepped`.
+    /// nil when the tile is gone or its row no longer lines up.
+    func resized(_ resize: TileResize, by delta: CGSize, in rect: CGRect, gap: CGFloat, padding: CGFloat,
+                 maxDepth: Int) -> (base: BSPTree, candidate: BSPTree, stepped: Bool)? {
+        let edges = resize.edges(by: delta)
+        var base = deepClone()
+        for edge in edges {
+            guard let solo = edge.divider.solo, solo.needsRow else { continue }
+            guard let row = base.splitRow(of: solo.id, edge: solo.edge, in: rect, gap: gap,
+                                          padding: padding, maxDepth: maxDepth) else { return nil }
+            base = row
+        }
+        let slots = Dictionary(base.layout(in: rect, gap: gap, padding: padding).map { ($0.0.windowID, ($0.0, $0.1)) },
+                               uniquingKeysWith: { first, _ in first })
+        guard let (window, slot) = slots[resize.windowID] else { return nil }
+        var candidate = base.deepClone()
+        candidate.applyResizeDelta(for: window, newFrame: resize.resized(slot, by: delta, steps: false).frame,
+                                   in: rect, gap: gap, padding: padding, before: slot)
+        for edge in edges {
+            let line = edge.divider.clamped(edge.divider.position + edge.divider.along(delta))
+            for partner in edge.divider.partners {
+                guard let (window, slot) = slots[partner.leafID] else { continue }
+                candidate.applyResizeDelta(for: window, newFrame: partner.resized(slot, to: line),
+                                           in: rect, gap: gap, padding: padding, before: slot)
+            }
+        }
+        var stepped = false
+        for edge in edges {
+            let divider = edge.divider
+            guard let solo = divider.solo, !solo.steps.isEmpty else { continue }
+            let line = divider.clamped(divider.position + divider.along(delta))
+            guard line != divider.position else { continue }
+            guard let next = candidate.stepped(solo.id, edge: solo.edge,
+                                               to: line + (solo.edge.isFar ? -1 : 1) * divider.gap / 2,
+                                               in: rect, gap: gap, padding: padding, maxDepth: maxDepth) else { return nil }
+            candidate = next
+            stepped = true
+        }
+        return (base, candidate, stepped)
+    }
+
     /// Every tile the drop of `resize` would give another frame, and always
-    /// the tile it was pressed in. Written the way the drop writes it, so a
-    /// tile stacked with the pressed one moves here too.
-    func resizedFrames(_ resize: TileResize, by delta: CGSize, in rect: CGRect,
-                       gap: CGFloat, padding: CGFloat) -> [CGWindowID: CGRect] {
+    /// the tile it was pressed in. Built the way the drop builds it, so a
+    /// tile stacked with the pressed one moves here too. `minimumSize` keeps
+    /// a step the drop would refuse from showing.
+    func resizedFrames(_ resize: TileResize, by delta: CGSize, in rect: CGRect, gap: CGFloat, padding: CGFloat,
+                       maxDepth: Int = .max,
+                       minimumSize: (HyprWindow) -> CGSize = { _ in .zero }) -> [CGWindowID: CGRect] {
         func frames(_ tree: BSPTree) -> [CGWindowID: CGRect] {
             Dictionary(tree.layout(in: rect, gap: gap, padding: padding).map { ($0.0.windowID, $0.1) },
                        uniquingKeysWith: { first, _ in first })
         }
-        let before = frames(self), candidate = deepClone()
-        guard let slot = before[resize.windowID],
-              let leaf = candidate.allWindows.first(where: { $0.windowID == resize.windowID }) else { return [:] }
-        candidate.applyResizeDelta(for: leaf, newFrame: resize.resized(slot, by: delta).frame,
-                                   in: rect, gap: gap, padding: padding, before: slot)
-        return frames(candidate).filter { $0.key == resize.windowID || $0.value != before[$0.key] }
+        let before = frames(self)
+        guard let slot = before[resize.windowID] else { return [:] }
+        guard let (_, candidate, stepped) = resized(resize, by: delta, in: rect, gap: gap, padding: padding,
+                                                    maxDepth: maxDepth) else { return [resize.windowID: slot] }
+        if stepped {
+            func short(_ slack: CGFloat) -> [(window: HyprWindow, actual: CGSize)] {
+                candidate.layout(in: rect, gap: gap, padding: padding).compactMap { window, frame in
+                    let size = minimumSize(window)
+                    return size.width > frame.width + slack || size.height > frame.height + slack
+                        ? (window, size) : nil
+                }
+            }
+            candidate.adjustForMinSizes(short(TilingConfig.minSizeConflictSlackPx), in: rect, gap: gap, padding: padding)
+            guard short(TilingConfig.frameToleranceXPx).isEmpty else { return [resize.windowID: slot] }
+        }
+        return frames(candidate).filter { id, frame in
+            guard id != resize.windowID, let old = before[id] else { return true }
+            return max(abs(old.minX - frame.minX), abs(old.maxX - frame.maxX),
+                       abs(old.minY - frame.minY), abs(old.maxY - frame.maxY)) > 0.01
+        }
     }
 }
 
-/// A resize from anywhere inside a tile: the edges nearest the press move,
-/// where a divider is on them.
+/// A resize of one tile's edges, from a press inside it or on its line.
 struct TileResize: Equatable {
     struct Edge: Equatable {
         let divider: TiledDivider
@@ -167,20 +263,20 @@ struct TileResize: Equatable {
     let horizontal: Edge?
     let vertical: Edge?
 
-    /// nil when no edge of the tile is a divider.
-    init?(windowID: CGWindowID, slot: CGRect, press: CGPoint, dividers: [TiledDivider]) {
+    /// The edges nearest the press, where they can move. Within a quarter of
+    /// the tile from where it meets the next one the whole line moves,
+    /// anywhere else the tile alone. nil when no edge can.
+    init?(windowID: CGWindowID, slot: CGRect, press: CGPoint, grips: [BSPTargetEdge: EdgeGrip]) {
         func edge(_ axis: SplitDirection) -> Edge? {
-            func line(far: Bool) -> Edge? {
-                dividers.first { divider in
-                    guard divider.axis == axis, divider.memberIDs.contains(windowID) else { return false }
-                    let (tile, side) = axis == .horizontal
-                        ? (far ? slot.maxX : slot.minX, far ? divider.gapRect.minX : divider.gapRect.maxX)
-                        : (far ? slot.maxY : slot.minY, far ? divider.gapRect.minY : divider.gapRect.maxY)
-                    return abs(tile - side) < 0.5
-                }.map { Edge(divider: $0, isFar: far) }
+            let isFar = axis == .horizontal ? press.x >= slot.midX : press.y >= slot.midY
+            let (along, reach) = axis == .horizontal ? (press.y, slot.height / 4) : (press.x, slot.width / 4)
+            for far in [isFar, !isFar] {
+                guard let grip = grips[BSPTargetEdge(axis: axis, isFar: far)] else { continue }
+                let isMiddle = grip.junctions.contains { abs(along - $0) <= reach }
+                guard let divider = isMiddle ? grip.whole ?? grip.solo : grip.solo ?? grip.whole else { continue }
+                return Edge(divider: divider, isFar: far)
             }
-            let nearFar = axis == .horizontal ? press.x >= slot.midX : press.y >= slot.midY
-            return line(far: nearFar) ?? line(far: !nearFar)
+            return nil
         }
         horizontal = edge(.horizontal)
         vertical = edge(.vertical)
@@ -190,24 +286,61 @@ struct TileResize: Equatable {
         self.slot = slot
     }
 
+    /// A drag of the line itself.
+    init(_ divider: TiledDivider, slot: CGRect) {
+        let edge = Edge(divider: divider, isFar: divider.solo?.edge.isFar ?? true)
+        windowID = divider.solo?.id ?? divider.leafID
+        workspace = divider.workspace
+        self.slot = slot
+        horizontal = divider.axis == .horizontal ? edge : nil
+        vertical = divider.axis == .vertical ? edge : nil
+    }
+
+    /// The edges that move. A tile whose neighbours stay cannot leave a line
+    /// on both axes, so then it is the one dragged further.
+    func edges(by delta: CGSize) -> [Edge] {
+        guard let horizontal, let vertical, horizontal.divider.solo != nil,
+              vertical.divider.solo != nil else {
+            return [horizontal, vertical].compactMap { $0 }
+        }
+        return [abs(delta.width) >= abs(delta.height) ? horizontal : vertical]
+    }
+
     /// `frame` with the pointer `delta` from the press, stopped at the
-    /// minimums known, and whether anything was stopped.
-    func resized(_ frame: CGRect, by delta: CGSize) -> (frame: CGRect, atLimit: Bool) {
+    /// minimums known, and whether anything was stopped. An edge that goes
+    /// in steps stays where it is until one is taken, or with `steps` false.
+    func resized(_ frame: CGRect, by delta: CGSize, steps: Bool = true) -> (frame: CGRect, atLimit: Bool) {
+        var frame = frame, atLimit = false
+        for edge in edges(by: delta) {
+            let divider = edge.divider, line = divider.position, by = divider.along(delta)
+            let isStepped = divider.solo.map { !$0.steps.isEmpty } ?? false
+            guard steps || !isStepped else { continue }
+            let stopped = divider.clamped(line + by)
+            if isStepped ? stopped == line && abs(by) > 0.5 : abs(stopped - line - by) > 0.5 { atLimit = true }
+            frame = Self.moving(edge, of: frame, by: stopped - line)
+        }
+        return (frame, atLimit)
+    }
+
+    /// The tile stretched to the pointer, while its only edge waits for a
+    /// step. nil otherwise.
+    func waiting(by delta: CGSize) -> CGRect? {
+        guard horizontal == nil || vertical == nil, let edge = horizontal ?? vertical,
+              edge.divider.solo?.steps.isEmpty == false else { return nil }
+        let line = edge.divider.position, by = edge.divider.along(delta)
+        guard edge.divider.clamped(line + by) == line else { return nil }
+        let range = edge.divider.range
+        return Self.moving(edge, of: slot, by: min(max(line + by, range.lowerBound), range.upperBound) - line)
+    }
+
+    private static func moving(_ edge: Edge, of frame: CGRect, by: CGFloat) -> CGRect {
         var minX = frame.minX, maxX = frame.maxX, minY = frame.minY, maxY = frame.maxY
-        var atLimit = false
-        func moved(_ edge: Edge, _ by: CGFloat) -> CGFloat {
-            let line = edge.divider.position, stopped = edge.divider.clamped(line + by)
-            if abs(stopped - line - by) > 0.5 { atLimit = true }
-            return stopped - line
+        switch (edge.divider.axis, edge.isFar) {
+        case (.horizontal, true): maxX += by
+        case (.horizontal, false): minX += by
+        case (.vertical, true): maxY += by
+        case (.vertical, false): minY += by
         }
-        if let horizontal {
-            let by = moved(horizontal, delta.width)
-            if horizontal.isFar { maxX += by } else { minX += by }
-        }
-        if let vertical {
-            let by = moved(vertical, delta.height)
-            if vertical.isFar { maxY += by } else { minY += by }
-        }
-        return (CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY), atLimit)
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 }

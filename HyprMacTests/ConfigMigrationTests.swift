@@ -170,7 +170,8 @@ final class ConfigMigrationTests: XCTestCase {
         swipeBetweenWorkspaces: false,
         swipeDirection: .natural,
         showFloatingBorders: false,
-        followWindowToWorkspace: false)
+        followWindowToWorkspace: false,
+        dragTwoFingerResize: false)
 
     private let tolerantFields = [
         "focusFollowsMouse", "hyprKey", "excludedBundleIDs", "showMenuBarIndicator",
@@ -184,6 +185,7 @@ final class ConfigMigrationTests: XCTestCase {
         "doubleTapHyprTogglesCapsLock", "keepFloatingWindowsInFront", "offeredDefaultKeys",
         "swipeBetweenWorkspaces", "swipeDirection", "showFloatingBorders",
         "followWindowToWorkspace",
+        "dragTwoFingerResize",
     ]
 
     private func jsonObject(_ saved: SavedConfig) throws -> [String: Any] {

@@ -29,7 +29,7 @@ struct ExperimentalFeature: Identifiable, Equatable {
 
     static let tileDivider = ExperimentalFeature(
         id: "tileDivider", title: "Resize handle between tiles",
-        summary: "Drag the gap between two tiles to resize both sides, or double-click it to make them even.",
+        summary: "Drag the gap to resize the closest tile, or both where two stacked tiles meet, and double-click it to even the sides.",
         icon: "rectangle.split.2x1", introducedIn: "0.31")
 
     static let hyprRightDrag = ExperimentalFeature(

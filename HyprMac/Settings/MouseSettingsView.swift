@@ -13,8 +13,9 @@ struct MouseSettingsView: View {
             focusCard
             pointerCard
             gesturesCard
+            dragInputCard
             SectionResetFooter(title: "Reset Mouse to defaults",
-                               message: "Turns focus follows mouse on at Medium speed, lets switches move the cursor again and turns the trackpad swipe on, with its direction back to Inverted.") {
+                               message: "Turns focus follows mouse on at Medium speed, lets switches move the cursor again and turns the trackpad swipe on, with its direction back to Inverted. Turns two-finger resizing back on.") {
                 config.resetToDefaults(.mouse)
             }
         }
@@ -53,6 +54,18 @@ struct MouseSettingsView: View {
                         subtitle: "A switch to another display still moves it, to that display's center.",
                         divider: false) {
                 Toggle("", isOn: $config.keepCursorOnWorkspaceSwitch)
+                    .toggleStyle(HyprToggleStyle())
+                    .labelsHidden()
+            }
+        }
+    }
+
+    private var dragInputCard: some View {
+        SettingsCard("Dragging windows") {
+            SettingsRow("Resize with two fingers on a trackpad", icon: "hand.draw",
+                        subtitle: "Hold Hypr and slide, no press needed. Apps don't get that scroll.",
+                        divider: false) {
+                Toggle("", isOn: $config.dragTwoFingerResize)
                     .toggleStyle(HyprToggleStyle())
                     .labelsHidden()
             }
