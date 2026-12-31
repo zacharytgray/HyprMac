@@ -346,6 +346,7 @@ enum SettingsSearchIndex {
         .init(title: "Fade duration", keywords: "fade speed animation", section: .appearance),
         .init(title: "Overlay accent", keywords: "overlay color accent keybind sheet", section: .appearance),
         .init(title: "Overlay look", keywords: "overlay appearance light dark theme", section: .appearance),
+        .init(title: "Show overlays in recordings", keywords: "screenshot screen recording capture sharing video hide border dim", section: .appearance),
         .init(title: "Reset Appearance to defaults", keywords: "reset appearance", section: .appearance),
         // advanced
         .init(title: "Sync settings via iCloud", keywords: "icloud sync share macs", section: .advanced),
