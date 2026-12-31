@@ -248,6 +248,18 @@ class UserConfig: ObservableObject {
     @Published var workspaceNames: [String: String] {
         didSet { guard !isReloading else { return }; save() }
     }
+    // icons for workspaces 1–10, keyed like the names, as `WorkspaceIcon.saved`.
+    // every reader goes through `workspaceIcon`
+    @Published var workspaceIcons: [String: String] {
+        didSet { guard !isReloading else { return }; save() }
+    }
+    // off hides the icons and keeps them
+    @Published var showWorkspaceIcons: Bool {
+        didSet { guard !isReloading else { return }; save() }
+    }
+    func workspaceIcon(_ workspace: Int) -> WorkspaceIcon? {
+        WorkspaceIcon.shown(for: workspace, icons: workspaceIcons, enabled: showWorkspaceIcons)
+    }
 
     // status bar export: state.json, the change hook and hyprmac:// URLs.
     // read on every change, so nothing live needs re-applying. kept in
@@ -428,6 +440,8 @@ class UserConfig: ObservableObject {
             self.floatingRules = saved.floatingRules ?? []
             self.overlayAccentHex = saved.overlayAccentHex
             self.workspaceNames = saved.workspaceNames ?? [:]
+            self.workspaceIcons = saved.workspaceIcons ?? [:]
+            self.showWorkspaceIcons = saved.showWorkspaceIcons ?? UserConfigDefaults.showWorkspaceIcons
         } else {
             self.keybinds = Keybind.defaults
             self.gapSize = UserConfigDefaults.gapSize
@@ -473,6 +487,8 @@ class UserConfig: ObservableObject {
             self.floatingRules = []
             self.overlayAccentHex = nil
             self.workspaceNames = [:]
+            self.workspaceIcons = [:]
+            self.showWorkspaceIcons = UserConfigDefaults.showWorkspaceIcons
         }
 
         // monitor settings: prefer the local file; fall back to (and migrate
@@ -670,7 +686,9 @@ class UserConfig: ObservableObject {
             swipeBetweenWorkspaces: swipeBetweenWorkspaces,
             swipeDirection: swipeDirection,
             showFloatingBorders: floatingBordersOverride,
-            followWindowToWorkspace: followWindowToWorkspace)
+            followWindowToWorkspace: followWindowToWorkspace,
+            workspaceIcons: workspaceIcons.isEmpty ? nil : workspaceIcons,
+            showWorkspaceIcons: showWorkspaceIcons)
     }
 
     // one update: one save and one runtime signal, like resetAppearanceToDefaults.
@@ -725,6 +743,8 @@ class UserConfig: ObservableObject {
         scratchpads = []
         floatingRules = []
         workspaceNames = [:]
+        workspaceIcons = [:]
+        showWorkspaceIcons = UserConfigDefaults.showWorkspaceIcons
         statusExportEnabled = false
         statusHookCommand = nil
         externalControlEnabled = false
@@ -812,6 +832,8 @@ class UserConfig: ObservableObject {
             keepFloatingWindowsInFront = UserConfigDefaults.keepFloatingWindowsInFront
         case .workspaces:
             workspaceNames = [:]
+            workspaceIcons = [:]
+            showWorkspaceIcons = UserConfigDefaults.showWorkspaceIcons
             followWindowToWorkspace = UserConfigDefaults.followWindowToWorkspace
             windowRules = []
             // custom scratchpads live here, so they go too, keys and all
@@ -936,6 +958,8 @@ class UserConfig: ObservableObject {
         floatingRules = saved.floatingRules ?? []
         overlayAccentHex = saved.overlayAccentHex
         workspaceNames = saved.workspaceNames ?? [:]
+        workspaceIcons = saved.workspaceIcons ?? [:]
+        showWorkspaceIcons = saved.showWorkspaceIcons ?? UserConfigDefaults.showWorkspaceIcons
 
         // monitor settings come from the local file, not the synced config
         if let mc = store.loadSavedMonitorConfig() {

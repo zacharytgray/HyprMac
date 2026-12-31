@@ -1,10 +1,12 @@
-// "Workspaces" section of Settings: names for workspaces 1–10, whether a
+// "Workspaces" section of Settings: names and icons for workspaces 1–10, whether a
 // sent window takes you along, app pins, and the scratchpads: main, each custom one, and the layout they share.
 
 import SwiftUI
 
 struct WorkspacesSettingsView: View {
     @ObservedObject var config = UserConfig.shared
+    private struct IconTarget: Identifiable { let id: Int }
+    @State private var iconSheetFor: IconTarget?
     @State private var keySheetFor: ScratchpadDefinition?
     @State private var pendingMove: PendingMove?
     @State private var deleting: ScratchpadDefinition?
@@ -18,7 +20,7 @@ struct WorkspacesSettingsView: View {
             pinsCard
             scratchpadsGroup
             SectionResetFooter(title: "Reset Workspaces to defaults",
-                               message: "Clears workspace names and app pins, turns following a sent window back on, deletes custom scratchpads and their keys, and puts scratchpads back to tiling with a 6% margin. A copy of your settings is kept beside config.json.") {
+                               message: "Clears workspace names, icons and app pins, turns following a sent window back on, deletes custom scratchpads and their keys, and puts scratchpads back to tiling with a 6% margin. A copy of your settings is kept beside config.json.") {
                 config.resetToDefaults(.workspaces)
             }
         }
@@ -30,15 +32,49 @@ struct WorkspacesSettingsView: View {
     // MARK: names
 
     private var namesCard: some View {
-        SettingsCard("Names",
-                     footer: "A name replaces the number in the switch HUD, the menu bar and the workspace pickers. Leave it empty to keep the number.") {
+        SettingsCard("Names and icons",
+                     footer: "A name replaces the number in the switch HUD, the menu bar and the workspace pickers. Leave it empty to keep the number. An icon shows beside it in the switch HUD and the workspace overview.") {
             // 1–5 left, 6–10 right
             HStack(alignment: .top, spacing: HyprSpacing.lg) {
                 nameColumn(Array(Constants.workspaceRange.prefix(5)))
                 nameColumn(Array(Constants.workspaceRange.dropFirst(5)))
             }
             .padding(HyprSpacing.md)
+            SettingsRow("Show workspace icons", icon: "face.smiling",
+                        subtitle: "Off hides them and keeps the ones you picked.", divider: false) {
+                Toggle("", isOn: $config.showWorkspaceIcons)
+                    .toggleStyle(HyprToggleStyle())
+                    .labelsHidden()
+            }
         }
+        .sheet(item: $iconSheetFor) { WorkspaceIconSheet(workspace: $0.id) }
+    }
+
+    private func iconButton(_ workspace: Int) -> some View {
+        let icon = config.workspaceIcons[String(workspace)].flatMap(WorkspaceIcon.init(saved:))
+        return Button { iconSheetFor = IconTarget(id: workspace) } label: {
+            Group {
+                if let icon, icon.isAvailable {
+                    WorkspaceIconView(icon: icon, size: 13).foregroundStyle(Color.settingsText)
+                } else {
+                    Image(systemName: "plus").font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Color.settingsTextFaint)
+                }
+            }
+            .frame(width: 26, height: 24)
+            .background(
+                RoundedRectangle(cornerRadius: HyprRadius.md, style: .continuous)
+                    .fill(Color.settingsBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: HyprRadius.md, style: .continuous)
+                    .strokeBorder(Color.settingsHairline, lineWidth: 0.5)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Choose an icon for workspace \(workspace)")
+        .accessibilityLabel("Icon for workspace \(workspace)")
     }
 
     private func nameColumn(_ workspaces: [Int]) -> some View {
@@ -49,6 +85,7 @@ struct WorkspacesSettingsView: View {
                         .font(.hyprMonoSm)
                         .foregroundStyle(Color.hyprCyan)
                         .frame(width: 18, alignment: .trailing)
+                    iconButton(workspace)
                     // a hand-drawn placeholder: the system one is too bright on navy
                     TextField("", text: nameBinding(workspace))
                         .textFieldStyle(.plain)

@@ -935,6 +935,10 @@ struct SavedConfig: Codable {
     var showFloatingBorders: Bool? = nil
     // nil before the setting: on
     var followWindowToWorkspace: Bool? = nil
+    // workspace → WorkspaceIcon.saved
+    var workspaceIcons: [String: String]? = nil
+    // nil before the setting: on
+    var showWorkspaceIcons: Bool? = nil
 }
 
 // MARK: - per-keybind decode tolerance
@@ -978,6 +982,8 @@ extension SavedConfig {
         case swipeDirection
         case showFloatingBorders
         case followWindowToWorkspace
+        case workspaceIcons
+        case showWorkspaceIcons
     }
 
     init(from decoder: Decoder) throws {
@@ -1061,6 +1067,8 @@ extension SavedConfig {
         self.swipeDirection = Self.tolerant(c, .swipeDirection)
         self.showFloatingBorders = Self.tolerant(c, .showFloatingBorders)
         self.followWindowToWorkspace = Self.tolerant(c, .followWindowToWorkspace)
+        self.workspaceIcons = Self.tolerantWorkspaceIcons(c)
+        self.showWorkspaceIcons = Self.tolerant(c, .showWorkspaceIcons)
     }
 
     // per element too. dropped: an id that is no custom scratchpad, and a
@@ -1095,6 +1103,14 @@ extension SavedConfig {
         let valid = Set(Constants.workspaceRange.map(String.init))
         let names: [String: String]? = tolerant(c, .workspaceNames)
         let kept = names?.filter { valid.contains($0.key) && !$0.value.isEmpty }
+        return kept?.isEmpty == false ? kept : nil
+    }
+
+    // like the names, and the value has to be an icon this build knows
+    private static func tolerantWorkspaceIcons(_ c: KeyedDecodingContainer<CodingKeys>) -> [String: String]? {
+        let valid = Set(Constants.workspaceRange.map(String.init))
+        let icons: [String: String]? = tolerant(c, .workspaceIcons)
+        let kept = icons?.filter { valid.contains($0.key) && WorkspaceIcon(saved: $0.value) != nil }
         return kept?.isEmpty == false ? kept : nil
     }
 

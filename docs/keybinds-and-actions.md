@@ -614,7 +614,7 @@ switch on a `match = null` instead (`docs/nix.md`).
 ## Workspace names
 
 `workspaceNames` in `config.json` gives workspaces 1–10 an optional name.
-Settings → Workspaces → "Names" edits it:
+Settings → Workspaces → "Names and icons" edits it:
 
 ```
 "workspaceNames": { "4": "term" }
@@ -634,6 +634,25 @@ keybind list and log lines keep the number. All readers go through
 the number. Keys other than "1"…"10" and empty names are dropped on load,
 and an unreadable value costs only the names. An older build ignores the
 key and drops it on its next save. No `ConfigMigration` step is involved.
+
+## Workspace icons
+
+`workspaceIcons` in `config.json` gives workspaces 1–10 an optional icon: one
+emoji, or `symbol:` and the name of an SF Symbol. Settings → Workspaces →
+"Names and icons" edits it:
+
+```
+"workspaceIcons": { "2": "symbol:globe", "9": "🎵" }
+```
+
+It shows beside the number or name in the switch HUD and on overview cards.
+A workspace without one looks as it always did. `showWorkspaceIcons` set to
+`false` hides them all and keeps them saved. All readers go through
+`UserConfig.workspaceIcon`. A symbol this macOS doesn't have stays saved and
+draws nothing, since a synced config may come from a newer one. Keys other
+than "1"…"10" and values that are no icon are dropped on load, and an
+unreadable value costs only the icons. An older build ignores both keys and
+drops them on its next save. No `ConfigMigration` step is involved.
 
 ## JSON wire format
 
@@ -1129,7 +1148,9 @@ Synced over iCloud when sync is on.
 | `windowRules` | array of rules | see "Window rules" | none | Workspaces → Pin apps |
 | `scratchpads` | array of `{id, name}` | see "Custom scratchpads (config)" | none | Workspaces → Scratchpads |
 | `followWindowToWorkspace` | boolean | — | `true` | Workspaces → Sending windows |
-| `workspaceNames` | object, `"1"`…`"10"` → name | non-empty names | none | Workspaces → Names |
+| `workspaceNames` | object, `"1"`…`"10"` → name | non-empty names | none | Workspaces → Names and icons |
+| `workspaceIcons` | object, `"1"`…`"10"` → icon | one emoji, or `symbol:` and an SF Symbol name | none | Workspaces → Names and icons |
+| `showWorkspaceIcons` | boolean | — | `true` | Workspaces → Names and icons → Show workspace icons |
 | `restoreLayoutOnLaunch` | boolean | — | `false` | General → Startup |
 | `overlayAppearance` | string | `system`, `light`, `dark` | `system` | Appearance → Overlays → Overlay look |
 | `overlayAccentHex` | hex color | — | none (cyan and magenta) | Appearance → Overlays → Overlay accent |

@@ -75,6 +75,8 @@ final class InterfaceSnapshotTests: XCTestCase {
         let namesWere = UserConfig.shared.workspaceNames
         let pinsWere = UserConfig.shared.windowRules
         UserConfig.shared.workspaceNames = ["1": "web", "2": "code", "9": "music"]
+        let iconsWere = UserConfig.shared.workspaceIcons
+        UserConfig.shared.workspaceIcons = ["1": "symbol:globe", "3": "symbol:envelope", "9": "🎵"]
         UserConfig.shared.windowRules = [WindowRule(bundleID: "com.apple.Safari", workspace: 1),
                                          WindowRule(bundleID: "com.apple.Music", workspace: ScratchpadID.main.workspace)]
         for dark in [true, false] {
@@ -82,6 +84,7 @@ final class InterfaceSnapshotTests: XCTestCase {
                        tab(WorkspacesSettingsView()), dark: dark)
         }
         UserConfig.shared.workspaceNames = namesWere
+        UserConfig.shared.workspaceIcons = iconsWere
         UserConfig.shared.windowRules = pinsWere
 
         // corners and borders together show every appearance row
@@ -709,6 +712,25 @@ final class InterfaceSnapshotTests: XCTestCase {
                                          selectWorkspace: { _ in }, selectWindow: { _, _ in })
             .background(wallpaper)
         try render("overview-dark", view, size: CGSize(width: 1100, height: 620))
+
+        let namesWere = UserConfig.shared.workspaceNames
+        let iconsWere = UserConfig.shared.workspaceIcons
+        UserConfig.shared.workspaceNames = ["1": "web", "3": "music"]
+        UserConfig.shared.workspaceIcons = ["1": "symbol:globe", "2": "symbol:terminal", "3": "🎵"]
+        defer {
+            UserConfig.shared.workspaceNames = namesWere
+            UserConfig.shared.workspaceIcons = iconsWere
+        }
+        try render("overview-icons-dark", view, size: CGSize(width: 1100, height: 620))
+        let huds = VStack(spacing: 0) {
+            ForEach(1...4, id: \.self) { id in
+                WorkspaceSwitchHUD(text: WorkspaceOverviewPresentation.switchHUDText(
+                    workspace: id, names: UserConfig.shared.workspaceNames), icon: UserConfig.shared.workspaceIcon(id))
+            }
+        }
+        try render("switch-hud-icons-dark", huds.background(wallpaper), width: 420)
+        try render("workspace-icon-sheet-dark", WorkspaceIconSheet(workspace: 1).background(Color.hyprBackground), width: 440)
+        try render("workspace-icon-sheet-light", WorkspaceIconSheet(workspace: 3).background(Color.hyprBackground), width: 440, dark: false)
     }
 
     // something busy behind the glass renders, in place of a desktop

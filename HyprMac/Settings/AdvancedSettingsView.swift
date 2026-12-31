@@ -198,7 +198,7 @@ struct AdvancedSettingsView: View {
             Button("Reset All", role: .destructive) { config.resetToDefaults() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Restores the Hypr key, keybinds, rules, workspace names, layout, appearance and monitor settings, and turns off other apps and the status bar export. Keeps this Mac's Show in Dock, Menu bar, Launch at login, iCloud sync, Updates and logging.")
+            Text("Restores the Hypr key, keybinds, rules, workspace names and icons, layout, appearance and monitor settings, and turns off other apps and the status bar export. Keeps this Mac's Show in Dock, Menu bar, Launch at login, iCloud sync, Updates and logging.")
         }
     }
 }

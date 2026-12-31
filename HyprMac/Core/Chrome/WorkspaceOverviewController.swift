@@ -289,7 +289,8 @@ final class WorkspaceOverviewController {
     func showSwitchHUD(workspace: Int, screen: NSScreen) {
         let text = WorkspaceOverviewPresentation.switchHUDText(workspace: workspace,
                                                                names: UserConfig.shared.workspaceNames)
-        presentHUD(OverviewHostingView(rootView: WorkspaceSwitchHUD(text: text)), on: screen, for: 0.9)
+        let icon = UserConfig.shared.workspaceIcon(workspace)
+        presentHUD(OverviewHostingView(rootView: WorkspaceSwitchHUD(text: text, icon: icon)), on: screen, for: 0.9)
     }
 
     /// The switch HUD, saying a window started or stopped filling the display.
@@ -510,16 +511,21 @@ private struct StatusHUD: View {
     }
 }
 
-private struct WorkspaceSwitchHUD: View {
+struct WorkspaceSwitchHUD: View {
     let text: (caption: String, number: String)
+    var icon: WorkspaceIcon? = nil
     var body: some View {
         VStack(spacing: 5) {
             Text(text.caption).font(.system(size: 10, weight: .semibold, design: .monospaced))
                 .tracking(2).foregroundStyle(.secondary)
             // a custom name has no length limit; keep the panel on screen
-            Text(text.number).font(.system(size: 40, weight: .bold, design: .rounded))
-                .lineLimit(1).frame(maxWidth: 480)
-                .foregroundStyle(.primary)
+            HStack(spacing: 12) {
+                if let icon { WorkspaceIconView(icon: icon, size: 32) }
+                Text(text.number).font(.system(size: 40, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: 480)
+            .foregroundStyle(.primary)
         }
         .padding(.horizontal, 26).padding(.vertical, 15)
         .overlayCard(cornerRadius: 15, glassTint: OverlayGlassTint.hud)
@@ -671,6 +677,9 @@ private struct WorkspaceCard: View {
                     let name = WorkspaceOverviewPresentation.cardName(workspace.id, names: config.workspaceNames)
                     // the number stays: the overview's digit keys switch by it
                     Text("\(workspace.id)").font(.system(size: 20, weight: .bold, design: .rounded))
+                    if let icon = config.workspaceIcon(workspace.id) {
+                        WorkspaceIconView(icon: icon, size: 14)
+                    }
                     if let name {
                         Text(name).font(.system(size: 15, weight: .semibold, design: .rounded)).lineLimit(1)
                     }
