@@ -660,6 +660,9 @@ cards. `menuBarWorkspaceIcons` picks what the menu bar shows for such a
 workspace: `icon` in place of the number, `iconAndNumber`, or `number`. The
 strip is a template image until an icon with its own colors is in it; then
 its ink is the label color of the menu bar it is drawn in.
+`menuBarIconsInBarColor` keeps it a template: `WorkspaceIconGlyph` turns an app
+icon, emoji or picture into a plain shape, without the tile behind an app's
+mark. The HUD and the overview keep the colors.
 A workspace without one looks as it always did. `showWorkspaceIcons` set to
 `false` hides them all and keeps them saved. All readers go through
 `UserConfig.workspaceIcon`. A symbol, app or picture this Mac doesn't have stays
@@ -1167,6 +1170,7 @@ Synced over iCloud when sync is on.
 | `workspaceIcons` | object, `"1"`…`"10"` → icon | an emoji, or `symbol:`, `app:` or `image:` and a name | none | Workspaces → Names and icons |
 | `showWorkspaceIcons` | boolean | — | `true` | Workspaces → Names and icons → Show workspace icons |
 | `menuBarWorkspaceIcons` | string | `icon`, `iconAndNumber`, `number` | `icon` | Workspaces → Names and icons → In the menu bar |
+| `menuBarIconsInBarColor` | boolean | — | `false` | Workspaces → Names and icons → Match the menu bar's color |
 | `restoreLayoutOnLaunch` | boolean | — | `false` | General → Startup |
 | `overlayAppearance` | string | `system`, `light`, `dark` | `system` | Appearance → Overlays → Overlay look |
 | `overlayAccentHex` | hex color | — | none (cyan and magenta) | Appearance → Overlays → Overlay accent |

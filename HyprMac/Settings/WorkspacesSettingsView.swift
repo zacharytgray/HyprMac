@@ -49,9 +49,19 @@ struct WorkspacesSettingsView: View {
             }
             if config.showWorkspaceIcons {
                 SettingsRow("In the menu bar", icon: "menubar.rectangle",
-                            subtitle: "For workspaces that have an icon.", divider: false) {
+                            subtitle: "For workspaces that have an icon.",
+                            divider: config.menuBarWorkspaceIcons != .number) {
                     SettingsSegmented(options: MenuBarIconMode.allCases.map { ($0, $0.displayName) },
                                       selection: $config.menuBarWorkspaceIcons)
+                }
+                if config.menuBarWorkspaceIcons != .number {
+                    SettingsRow("Match the menu bar's color", icon: "circle.lefthalf.filled",
+                                subtitle: "Shows app icons, emoji and pictures there as plain white or black shapes.",
+                                divider: false) {
+                        Toggle("", isOn: $config.menuBarIconsInBarColor)
+                            .toggleStyle(HyprToggleStyle())
+                            .labelsHidden()
+                    }
                 }
             }
         }

@@ -314,6 +314,7 @@ enum SettingsSearchIndex {
         .init(title: "Workspace names", keywords: "rename label workspace", section: .workspaces),
         .init(title: "Workspace icons", keywords: "icon emoji symbol picture app logo image workspace", section: .workspaces),
         .init(title: "Workspace icons in the menu bar", keywords: "icon number indicator status", section: .workspaces),
+        .init(title: "Match the menu bar's color", keywords: "icon white black monochrome template theme tint", section: .workspaces),
         .init(title: "Follow a window to its new workspace", keywords: "send move window switch stay focus silent", section: .workspaces),
         .init(title: "Pin apps", keywords: "assign app workspace rule open on", section: .workspaces),
         .init(title: "Scratchpads", keywords: "scratchpad layer custom apps main", section: .workspaces),

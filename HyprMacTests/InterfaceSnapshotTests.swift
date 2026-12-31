@@ -165,6 +165,9 @@ final class InterfaceSnapshotTests: XCTestCase {
             ("and numbers", MenuBarPresentation.numbersImage(entries, icons: symbols, showsNumbers: true)),
             ("colors", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true, icons: colors)),
             ("and numbers", MenuBarPresentation.numbersImage(entries, icons: colors, showsNumbers: true)),
+            ("bar color", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true, icons: colors, inBarColor: true)),
+            ("and numbers", MenuBarPresentation.numbersImage(entries, icons: colors, showsNumbers: true, inBarColor: true)),
+            ("compact, color", MenuBarPresentation.compactIconImage(.app("com.apple.Safari"), maximized: true, inBarColor: true)),
             ("compact", MenuBarPresentation.compactIconImage(.symbol("terminal"), maximized: false)),
             ("maximized", MenuBarPresentation.compactIconImage(.symbol("terminal"), maximized: true)),
         ]

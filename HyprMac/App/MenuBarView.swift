@@ -448,13 +448,15 @@ enum MenuBarPresentation {
     /// display. nil when there is nothing to draw.
     ///
     /// A template image unless an icon has its own colors. Then the rest
-    /// takes the label color of the menu bar it is drawn in.
+    /// takes the label color of the menu bar it is drawn in. `inBarColor`
+    /// draws such an icon as a plain shape, so the image stays a template.
     static func numbersImage(_ entries: [MenuBarNumberEntry],
                              scratchpadHasWindows: Bool = false,
                              scratchpadVisible: Bool = false,
                              fullscreen: Bool = false,
                              icons: [Int: WorkspaceIcon] = [:],
-                             showsNumbers: Bool = false) -> NSImage? {
+                             showsNumbers: Bool = false,
+                             inBarColor: Bool = false) -> NSImage? {
         let arrow = fullscreen
             ? NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right",
                       accessibilityDescription: nil)?.withSymbolConfiguration(fullscreenSymbolConfig)
@@ -463,7 +465,7 @@ enum MenuBarPresentation {
         let hasMark = scratchpadHasWindows
         guard !entries.isEmpty || arrow != nil || hasMark else { return nil }
         let contents = entries.map { entry -> BadgeContent in
-            let icon = icons[entry.id].flatMap { BadgeIcon($0, side: numbersIconSide) }
+            let icon = icons[entry.id].flatMap { BadgeIcon($0, side: numbersIconSide, inBarColor: inBarColor) }
             return BadgeContent(icon: icon, text: icon == nil || showsNumbers ? numbersText("\(entry.id)") : nil)
         }
         let widths = zip(entries, contents).map { entry, content in
@@ -501,8 +503,9 @@ enum MenuBarPresentation {
 
     /// The Compact style's workspace icon, in a filled badge while the
     /// workspace has a maximized window, as its number would be.
-    static func compactIconImage(_ icon: WorkspaceIcon, maximized: Bool) -> NSImage? {
-        guard let icon = BadgeIcon(icon, side: maximized ? 14 : 17) else { return nil }
+    static func compactIconImage(_ icon: WorkspaceIcon, maximized: Bool,
+                                 inBarColor: Bool = false) -> NSImage? {
+        guard let icon = BadgeIcon(icon, side: maximized ? 14 : 17, inBarColor: inBarColor) else { return nil }
         return badgeImage(size: compactCanvasSize, hasColor: !icon.isSingleColor) { ink, context in
             let slot = NSRect(origin: .zero, size: compactCanvasSize).insetBy(dx: 0, dy: 1)
             drawBadge(BadgeContent(icon: icon, text: nil), in: slot,
@@ -544,7 +547,15 @@ enum MenuBarPresentation {
         let size: NSSize
         let isSingleColor: Bool
 
-        init?(_ icon: WorkspaceIcon, side: CGFloat) {
+        init?(_ icon: WorkspaceIcon, side: CGFloat, inBarColor: Bool) {
+            if inBarColor, let glyph = icon.glyph {
+                // cut to its edges, so it needs a little room of its own
+                let scale = side * 0.92 / max(glyph.size.width, glyph.size.height)
+                image = glyph
+                size = NSSize(width: glyph.size.width * scale, height: glyph.size.height * scale)
+                isSingleColor = true
+                return
+            }
             isSingleColor = icon.isSingleColor
             switch icon {
             case .emoji(let emoji):
@@ -797,7 +808,8 @@ struct WorkspaceIndicatorLabel: View {
         if style == .compact, state.hasData, let workspace = state.compactWorkspace {
             Group {
                 if let icon = menuBarIcon(workspace.id),
-                   let image = MenuBarPresentation.compactIconImage(icon, maximized: workspace.isMaximized) {
+                   let image = MenuBarPresentation.compactIconImage(icon, maximized: workspace.isMaximized,
+                                                                       inBarColor: config.menuBarIconsInBarColor) {
                     Image(nsImage: image)
                         .accessibilityLabel(UserConfig.workspaceDisplayName(workspace.id, names: config.workspaceNames))
                     if config.menuBarWorkspaceIcons == .iconAndNumber {
@@ -828,7 +840,8 @@ struct WorkspaceIndicatorLabel: View {
                     scratchpadVisible: state.scratchpadVisible,
                     fullscreen: state.isFullscreen,
                     icons: menuBarIcons,
-                    showsNumbers: config.menuBarWorkspaceIcons == .iconAndNumber) {
+                    showsNumbers: config.menuBarWorkspaceIcons == .iconAndNumber,
+                    inBarColor: config.menuBarIconsInBarColor) {
             Image(nsImage: image)
                 .accessibilityLabel(MenuBarPresentation.numbersAccessibilityLabel(
                     numbersText: state.isFullscreen ? "Full screen" : state.numbersText,

@@ -63,6 +63,7 @@ enum UserConfigDefaults {
     static let showWorkspaceSwitchHUD: Bool = true
     static let showWorkspaceIcons: Bool = true
     static let menuBarWorkspaceIcons: MenuBarIconMode = .icon
+    static let menuBarIconsInBarColor = false
     static let focusBracketStyle: FocusBracketStyle = .rounded
     static let focusBracketColor: NSColor = .black
     static let focusBracketRadius: CGFloat = 20

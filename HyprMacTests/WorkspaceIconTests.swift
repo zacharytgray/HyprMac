@@ -163,6 +163,46 @@ final class WorkspaceIconTests: XCTestCase {
         XCTAssertNil(MenuBarPresentation.compactIconImage(.app("com.example.not-here"), maximized: false))
     }
 
+    func testInTheBarsColorEveryStripIsATemplate() throws {
+        let entries = MenuBarPresentation.workspaceNumberEntries(active: [1], occupied: [2])
+        for icon in [WorkspaceIcon.emoji("🎵"), .app("com.apple.finder"), .symbol("globe")] {
+            for id in [1, 2] {
+                let strip = try XCTUnwrap(MenuBarPresentation.numbersImage(entries, icons: [id: icon], inBarColor: true))
+                XCTAssertTrue(strip.isTemplate, icon.saved)
+            }
+            let compact = try XCTUnwrap(MenuBarPresentation.compactIconImage(icon, maximized: false, inBarColor: true))
+            XCTAssertTrue(compact.isTemplate, icon.saved)
+        }
+        XCTAssertNil(WorkspaceIcon.symbol("globe").glyph, "one color already")
+        XCTAssertNil(WorkspaceIcon.app("com.example.not-here").glyph)
+    }
+
+    // a rounded tile with a mark on it, as app icons are
+    private func tile(_ tile: NSColor, mark: NSRect?) -> NSImage {
+        NSImage(size: NSSize(width: 128, height: 128), flipped: false) { _ in
+            tile.set()
+            NSBezierPath(roundedRect: NSRect(x: 8, y: 8, width: 112, height: 112), xRadius: 24, yRadius: 24).fill()
+            NSColor.white.set()
+            mark?.fill()
+            return true
+        }
+    }
+
+    func testAGlyphDropsTheTileAndKeepsTheMark() throws {
+        // a small mark counts too, like Terminal's prompt
+        for mark in [NSRect(x: 34, y: 54, width: 60, height: 20), NSRect(x: 40, y: 80, width: 20, height: 10)] {
+            let glyph = try XCTUnwrap(WorkspaceIconGlyph.make(from: tile(.systemBlue, mark: mark)))
+            XCTAssertTrue(glyph.isTemplate)
+            XCTAssertEqual(glyph.size.width, mark.width, accuracy: 3)
+            XCTAssertEqual(glyph.size.height, mark.height, accuracy: 3)
+        }
+        // nothing on the tile: the tile is the shape
+        let plain = try XCTUnwrap(WorkspaceIconGlyph.make(from: tile(.systemBlue, mark: nil)))
+        XCTAssertEqual(plain.size.width, 112, accuracy: 3)
+        // nothing at all
+        XCTAssertNil(WorkspaceIconGlyph.make(from: NSImage(size: NSSize(width: 64, height: 64), flipped: false) { _ in true }))
+    }
+
     // MARK: - config.json
 
     func testBadEntriesCostOnlyThemselves() throws {

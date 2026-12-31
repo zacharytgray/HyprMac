@@ -747,7 +747,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
             config.workspaceNames = ["1": "one"]
             config.workspaceIcons = ["1": "🎵"]
             config.showWorkspaceIcons = false
-            config.menuBarWorkspaceIcons = .number
+            config.menuBarWorkspaceIcons = .number; config.menuBarIconsInBarColor = true
             config.followWindowToWorkspace = false
             config.windowRules = [WindowRule(bundleID: "com.example.app", workspace: 2)]
             config.scratchpadRegionInset = 0.1
@@ -782,6 +782,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         XCTAssertEqual(config.workspaceIcons, [:])
         XCTAssertTrue(config.showWorkspaceIcons)
         XCTAssertEqual(config.menuBarWorkspaceIcons, .icon)
+        XCTAssertFalse(config.menuBarIconsInBarColor)
         XCTAssertTrue(config.followWindowToWorkspace)
         XCTAssertEqual(config.windowRules, [])
         XCTAssertEqual(config.scratchpadRegionInset, UserConfigDefaults.scratchpadRegionInset)
@@ -852,7 +853,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         config.workspaceNames = ["1": "one"]
         config.workspaceIcons = ["1": "🎵"]
         config.showWorkspaceIcons = false
-        config.menuBarWorkspaceIcons = .number
+        config.menuBarWorkspaceIcons = .number; config.menuBarIconsInBarColor = true
         config.followWindowToWorkspace = false
         config.statusExportEnabled = true
         config.statusHookCommand = "true"
@@ -901,6 +902,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         XCTAssertEqual(config.workspaceIcons, [:])
         XCTAssertTrue(config.showWorkspaceIcons)
         XCTAssertEqual(config.menuBarWorkspaceIcons, .icon)
+        XCTAssertFalse(config.menuBarIconsInBarColor)
         XCTAssertFalse(config.statusExportEnabled)
         XCTAssertNil(config.statusHookCommand)
         XCTAssertFalse(config.externalControlEnabled)

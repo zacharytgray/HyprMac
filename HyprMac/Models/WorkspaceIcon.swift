@@ -86,6 +86,25 @@ enum WorkspaceIcon: Equatable, Hashable {
         return image
     }
 
+    private static let glyphs = NSCache<NSString, NSImage>()
+
+    /// An icon with its own colors as a plain shape to draw in one color.
+    /// nil for a single-color one, and for one this Mac can't draw.
+    var glyph: NSImage? {
+        guard !isSingleColor else { return nil }
+        if let kept = Self.glyphs.object(forKey: saved as NSString) { return kept }
+        let source: NSImage?
+        if case .emoji(let emoji) = self {
+            let text = NSAttributedString(string: emoji, attributes: [.font: NSFont.systemFont(ofSize: 100)])
+            source = NSImage(size: text.size(), flipped: false) { text.draw(in: $0); return true }
+        } else {
+            source = picture
+        }
+        guard let glyph = source.flatMap(WorkspaceIconGlyph.make(from:)) else { return nil }
+        Self.glyphs.setObject(glyph, forKey: saved as NSString)
+        return glyph
+    }
+
     /// What to draw for `workspace`: nil with icons off, none set, or one this
     /// Mac can't draw.
     static func shown(for workspace: Int, icons: [String: String], enabled: Bool) -> WorkspaceIcon? {

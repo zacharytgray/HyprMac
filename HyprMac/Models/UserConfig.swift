@@ -261,6 +261,10 @@ class UserConfig: ObservableObject {
     @Published var menuBarWorkspaceIcons: MenuBarIconMode {
         didSet { guard !isReloading else { return }; save() }
     }
+    // draws icons with their own colors as plain shapes in the menu bar
+    @Published var menuBarIconsInBarColor: Bool {
+        didSet { guard !isReloading else { return }; save() }
+    }
     func workspaceIcon(_ workspace: Int) -> WorkspaceIcon? {
         WorkspaceIcon.shown(for: workspace, icons: workspaceIcons, enabled: showWorkspaceIcons)
     }
@@ -447,6 +451,7 @@ class UserConfig: ObservableObject {
             self.workspaceIcons = saved.workspaceIcons ?? [:]
             self.showWorkspaceIcons = saved.showWorkspaceIcons ?? UserConfigDefaults.showWorkspaceIcons
             self.menuBarWorkspaceIcons = saved.menuBarWorkspaceIcons ?? UserConfigDefaults.menuBarWorkspaceIcons
+            self.menuBarIconsInBarColor = saved.menuBarIconsInBarColor ?? UserConfigDefaults.menuBarIconsInBarColor
         } else {
             self.keybinds = Keybind.defaults
             self.gapSize = UserConfigDefaults.gapSize
@@ -495,6 +500,7 @@ class UserConfig: ObservableObject {
             self.workspaceIcons = [:]
             self.showWorkspaceIcons = UserConfigDefaults.showWorkspaceIcons
             self.menuBarWorkspaceIcons = UserConfigDefaults.menuBarWorkspaceIcons
+            self.menuBarIconsInBarColor = UserConfigDefaults.menuBarIconsInBarColor
         }
 
         // monitor settings: prefer the local file; fall back to (and migrate
@@ -695,7 +701,8 @@ class UserConfig: ObservableObject {
             followWindowToWorkspace: followWindowToWorkspace,
             workspaceIcons: workspaceIcons.isEmpty ? nil : workspaceIcons,
             showWorkspaceIcons: showWorkspaceIcons,
-            menuBarWorkspaceIcons: menuBarWorkspaceIcons)
+            menuBarWorkspaceIcons: menuBarWorkspaceIcons,
+            menuBarIconsInBarColor: menuBarIconsInBarColor)
     }
 
     // one update: one save and one runtime signal, like resetAppearanceToDefaults.
@@ -753,6 +760,7 @@ class UserConfig: ObservableObject {
         workspaceIcons = [:]
         showWorkspaceIcons = UserConfigDefaults.showWorkspaceIcons
         menuBarWorkspaceIcons = UserConfigDefaults.menuBarWorkspaceIcons
+        menuBarIconsInBarColor = UserConfigDefaults.menuBarIconsInBarColor
         statusExportEnabled = false
         statusHookCommand = nil
         externalControlEnabled = false
@@ -843,6 +851,7 @@ class UserConfig: ObservableObject {
             workspaceIcons = [:]
             showWorkspaceIcons = UserConfigDefaults.showWorkspaceIcons
             menuBarWorkspaceIcons = UserConfigDefaults.menuBarWorkspaceIcons
+            menuBarIconsInBarColor = UserConfigDefaults.menuBarIconsInBarColor
             followWindowToWorkspace = UserConfigDefaults.followWindowToWorkspace
             windowRules = []
             // custom scratchpads live here, so they go too, keys and all
@@ -970,6 +979,7 @@ class UserConfig: ObservableObject {
         workspaceIcons = saved.workspaceIcons ?? [:]
         showWorkspaceIcons = saved.showWorkspaceIcons ?? UserConfigDefaults.showWorkspaceIcons
         menuBarWorkspaceIcons = saved.menuBarWorkspaceIcons ?? UserConfigDefaults.menuBarWorkspaceIcons
+        menuBarIconsInBarColor = saved.menuBarIconsInBarColor ?? UserConfigDefaults.menuBarIconsInBarColor
 
         // monitor settings come from the local file, not the synced config
         if let mc = store.loadSavedMonitorConfig() {
