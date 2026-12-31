@@ -421,6 +421,7 @@ enum MenuBarPresentation {
     static let numbersBadgeHeight: CGFloat = 15
     static let numbersGap: CGFloat = 4
     static let numbersBadgeRadius: CGFloat = 3.5
+    private static let tintedBadgeOpacity: CGFloat = 0.25
     // a shown badge is this much wider than its number; a plain number 2
     static let numbersBadgePadding: CGFloat = 8
     static let numbersPlainPadding: CGFloat = 2
@@ -588,7 +589,14 @@ enum MenuBarPresentation {
         context.beginTransparencyLayer(auxiliaryInfo: nil)
         defer { context.endTransparencyLayer() }
         ink.set()
-        switch style {
+        // a dark app icon would be lost on a solid badge, so an icon with
+        // its own colors gets a tinted badge with a line around it
+        let tinted = style == .filled && content.icon?.isSingleColor == false
+        if tinted {
+            ink.withAlphaComponent(tintedBadgeOpacity).setFill()
+            NSBezierPath(roundedRect: slot, xRadius: numbersBadgeRadius, yRadius: numbersBadgeRadius).fill()
+        }
+        switch tinted ? .outlined : style {
         case .plain:
             break
         case .filled:
@@ -622,7 +630,7 @@ enum MenuBarPresentation {
         }
         guard let text = content.text else { return }
         let origin = NSPoint(x: x, y: slot.midY - text.size().height / 2)
-        if style == .filled {
+        if style == .filled, !tinted {
             context.saveGState()
             context.setBlendMode(.destinationOut)
             text.draw(at: origin)
