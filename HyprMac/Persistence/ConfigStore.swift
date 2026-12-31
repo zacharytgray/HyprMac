@@ -935,6 +935,8 @@ struct SavedConfig: Codable {
     var showFloatingBorders: Bool? = nil
     // nil before the setting: on
     var followWindowToWorkspace: Bool? = nil
+    // nil before the setting: overlays stay out of captures
+    var showOverlaysInCaptures: Bool? = nil
 }
 
 // MARK: - per-keybind decode tolerance
@@ -978,6 +980,7 @@ extension SavedConfig {
         case swipeDirection
         case showFloatingBorders
         case followWindowToWorkspace
+        case showOverlaysInCaptures
     }
 
     init(from decoder: Decoder) throws {
@@ -1061,6 +1064,7 @@ extension SavedConfig {
         self.swipeDirection = Self.tolerant(c, .swipeDirection)
         self.showFloatingBorders = Self.tolerant(c, .showFloatingBorders)
         self.followWindowToWorkspace = Self.tolerant(c, .followWindowToWorkspace)
+        self.showOverlaysInCaptures = Self.tolerant(c, .showOverlaysInCaptures)
     }
 
     // per element too. dropped: an id that is no custom scratchpad, and a

@@ -214,6 +214,8 @@ final class ActionDispatcher {
     var showWindowRules: () -> Void = {}
     // Hypr+L turned a workspace floating (true) or tiled, for the HUD
     var onWorkspaceFloatingChanged: (_ workspace: Int, _ screen: NSScreen, _ floating: Bool) -> Void = { _, _, _ in }
+    // the overlays-in-captures key flipped the setting, for the HUD
+    var onOverlaysInCapturesChanged: (_ shown: Bool) -> Void = { _ in }
     // switch to a pinned new window's workspace and focus it
     var followPinnedWindow: (CGWindowID, Int) -> Void = { _, _ in }
     // keep drift off a window sent to the cursor's monitor, and end that
@@ -723,6 +725,10 @@ final class ActionDispatcher {
             showWindowRules()
         case .toggleWorkspaceFloating:
             toggleWorkspaceFloating()
+        case .toggleOverlaysInCaptures:
+            config.showOverlaysInCaptures.toggle()
+            hyprLog(.notice, .orchestration, "overlays in captures \(config.showOverlaysInCaptures ? "on" : "off")")
+            onOverlaysInCapturesChanged(config.showOverlaysInCaptures)
         }
 
         // let the Tour try-it hint (and any future observers) react. cheap —
@@ -767,6 +773,7 @@ final class ActionDispatcher {
         case .retileAll:           return "retileAll"
         case .showWindowRules:     return "showWindowRules"
         case .toggleWorkspaceFloating: return "toggleWorkspaceFloating"
+        case .toggleOverlaysInCaptures: return "toggleOverlaysInCaptures"
         }
     }
 

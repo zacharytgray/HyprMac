@@ -81,7 +81,7 @@ final class ExternalCommandTests: XCTestCase {
 
     func testActionsThatRunProgramsOrOverwriteStateHaveNoLink() {
         for name in ["runCommand?label=x&command=/bin/ls", "runCommand", "launchApp?bundleID=com.apple.Safari",
-                     "launchApp", "saveLayout"] {
+                     "launchApp", "saveLayout", "toggleOverlaysInCaptures"] {
             XCTAssertNil(parse("hyprmac://action/\(name)"), name)
         }
     }

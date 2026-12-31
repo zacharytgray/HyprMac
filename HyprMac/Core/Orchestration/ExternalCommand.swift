@@ -43,7 +43,8 @@ enum ExternalCommand: Equatable {
     /// Left out on purpose: `runCommand`, `launchApp`, `saveLayout` and
     /// `toggleCustomScratchpad` (it launches its apps). A web page can open a
     /// hyprmac:// link once the browser asks, so no link may run a program or
-    /// overwrite saved state.
+    /// overwrite saved state. `toggleOverlaysInCaptures` too: it changes what
+    /// others see while the screen is shared.
     static let actionNames: [String] = [
         "focusDirection", "swapDirection", "resizeDirection", "moveWindowToMonitor",
         "switchWorkspace", "moveToWorkspace", "moveToWorkspaceAndFollow",

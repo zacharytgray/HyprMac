@@ -40,7 +40,7 @@ struct AppearanceSettingsView: View {
             windowsCard
             overlaysCard
             SectionResetFooter(title: "Reset Appearance to defaults",
-                               message: "Puts back corner marks, dimming, the brand colors, the default floating borders, the suggested window corners, the default fade, the system overlay look and the switch HUD. Nothing outside Appearance changes.") {
+                               message: "Puts back corner marks, dimming, the brand colors, the default floating borders, the suggested window corners, the default fade, the system overlay look and the switch HUD, and hides overlays from recordings. Nothing outside Appearance changes.") {
                 config.resetAppearanceToDefaults()
             }
         }
@@ -250,9 +250,15 @@ struct AppearanceSettingsView: View {
                                defaultLabel: "cyan · default", accessibilityTitle: "Overlay accent")
             }
             SettingsRow("Workspace switch HUD", icon: "number.square",
-                        subtitle: "Shows the workspace number in the middle of the screen when you switch.",
-                        divider: false) {
+                        subtitle: "Shows the workspace number in the middle of the screen when you switch.") {
                 Toggle("", isOn: $config.showWorkspaceSwitchHUD)
+                    .toggleStyle(HyprToggleStyle())
+                    .labelsHidden()
+            }
+            SettingsRow("Show overlays in recordings", icon: "camera.viewfinder",
+                        subtitle: "Borders, corner marks, dimming and drop previews also show in screenshots, recordings and screen sharing. To switch it with a key, add one in Keys.",
+                        divider: false) {
+                Toggle("", isOn: $config.showOverlaysInCaptures)
                     .toggleStyle(HyprToggleStyle())
                     .labelsHidden()
             }

@@ -27,7 +27,7 @@ enum KeybindCategory: String, CaseIterable {
         case .launchApp, .runCommand:
             return .apps
         case .showKeybinds, .showWorkspaceOverview, .toggleTiling, .saveLayout, .restoreLayout,
-             .retileAll:
+             .retileAll, .toggleOverlaysInCaptures:
             return .system
         }
     }

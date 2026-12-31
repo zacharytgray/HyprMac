@@ -137,6 +137,10 @@ enum WorkspaceOverviewPresentation {
     /// Everything the workspace-switch HUD says. Caption and number (or the
     /// custom name) only — the monitor name belongs to the overview, not to
     /// the switch flash.
+    static func overlaysInCapturesHUDText(shown: Bool) -> (caption: String, title: String) {
+        ("SCREENSHOTS AND RECORDINGS", shown ? "Overlays shown" : "Overlays hidden")
+    }
+
     static func fullscreenHUDText(isOn: Bool) -> (caption: String, number: String) {
         ("FULLSCREEN", isOn ? "On" : "Off")
     }
@@ -303,6 +307,12 @@ final class WorkspaceOverviewController {
         let text = WorkspaceOverviewPresentation.workspaceFloatingHUDText(
             workspace: workspace, names: UserConfig.shared.workspaceNames, floating: floating)
         presentHUD(OverviewHostingView(rootView: WorkspaceSwitchHUD(text: text)), on: screen, for: 0.9)
+    }
+
+    /// Whether HyprMac's overlays now show in screen captures.
+    func showOverlaysInCapturesHUD(shown: Bool, screen: NSScreen) {
+        let text = WorkspaceOverviewPresentation.overlaysInCapturesHUDText(shown: shown)
+        showStatusHUD(caption: text.caption, title: text.title, detail: nil, failed: false, screen: screen)
     }
 
     /// The switch HUD's look for a short status, e.g. a layout save.

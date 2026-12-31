@@ -54,6 +54,7 @@ class WindowManager {
     }()
     private var statusConfigObservation: AnyCancellable?
     private var standInSwitchObservation: AnyCancellable?
+    private var overlayCaptureObservation: AnyCancellable?
     private var swipeSwitchObservation: AnyCancellable?
     // the float and tile rules: watched so a change, from the menu, an
     // action or Settings, reaches the open windows at once
@@ -984,6 +985,13 @@ class WindowManager {
         actionDispatcher.onWorkspaceFloatingChanged = { [weak self] workspace, screen, floating in
             self?.workspaceOverview.showWorkspaceFloatingHUD(workspace: workspace, floating: floating, screen: screen)
         }
+        actionDispatcher.onOverlaysInCapturesChanged = { [weak self] shown in
+            guard let self, let screen = self.displayManager.screenUnderCursor() else { return }
+            self.workspaceOverview.showOverlaysInCapturesHUD(shown: shown, screen: screen)
+        }
+        // fires at once with the saved value, then on a key, Settings or a reload
+        overlayCaptureObservation = config.$showOverlaysInCaptures.removeDuplicates()
+            .sink { ClickThroughPanel.setShowsInCaptures($0) }
         actionDispatcher.onFloaterMaximizeChanged = { [weak self] screen, isOn in
             self?.workspaceOverview.showFullscreenHUD(isOn: isOn, screen: screen)
             self?.statusPresenter.updateMenuBarState()
@@ -2887,7 +2895,7 @@ class WindowManager {
         "switchWorkspace", "cycleWorkspace", "focusDirection", "cycleWindowFocus", "focusMonitor", "focusFloating", "focusMenuBar",
         "showKeybinds", "showWorkspaceOverview", "showWindowRules", "toggleTiling", "retileAll",
         "saveLayout", "restoreLayout", "toggleScratchpad", "toggleCustomScratchpad", "launchApp", "runCommand",
-        "toggleWorkspaceFloating",
+        "toggleWorkspaceFloating", "toggleOverlaysInCaptures",
     ]
 
     /// The tutorial ended: HyprMac's own panels it may have opened close

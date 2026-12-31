@@ -39,6 +39,7 @@ enum Action: Equatable {
     case retileAll
     case showWindowRules
     case toggleWorkspaceFloating
+    case toggleOverlaysInCaptures
 }
 ```
 
@@ -59,8 +60,8 @@ pick is `WorkspaceOrchestrator.nearestScreenIndex`, a pure function over
 the monitor sharing the most extent with the source on the cross axis.
 Nothing that way beeps and flashes. Defaults are Hypr+Ctrl+arrow. It
 ignores key autorepeat, as do `swapDirection`, `moveToWorkspace`,
-`moveToWorkspaceAndFollow`, `toggleFloating`, `toggleSplit` and
-`toggleWorkspaceFloating`: holding the chord does it once. `focusDirection`, `cycleWindowFocus`, `focusMonitor` and
+`moveToWorkspaceAndFollow`, `toggleFloating`, `toggleSplit`,
+`toggleOverlaysInCaptures` and `toggleWorkspaceFloating`: holding the chord does it once. `focusDirection`, `cycleWindowFocus`, `focusMonitor` and
 `resizeDirection` still repeat. The case was repurposed from the old workspace-to-monitor move, which static
 anchoring made a permanent no-op; its wire key is unchanged (see below).
 
@@ -328,6 +329,26 @@ over "Floating" or "Tiled". The pass that floats the stragglers is
 before each visible workspace's pass; the picks are pure functions in
 `WorkspaceFloatMode`. `mergeNewDefaults` injects Hypr+L only onto a free
 chord, and no `ConfigMigration` step is involved.
+
+## Overlays in screen captures
+
+`toggleOverlaysInCaptures` has no default chord and encodes as
+`{"toggleOverlaysInCaptures":{}}`. It flips `showOverlaysInCaptures`, the
+same setting as Appearance → Overlays → "Show overlays in recordings", so
+the choice is saved and survives a relaunch. A HUD names the new state.
+
+Off, the default, every `ClickThroughPanel` (borders, corner marks, dimming,
+drop previews) has `sharingType = .none`. On, they are `.readOnly`, and show
+in screenshots, recordings and screen sharing. The panels already open change
+at once. Two things to know while it is on:
+
+- The dim still comes down while macOS's screenshot picker is open
+  (`ScreenshotPickerWatcher`).
+- An app that picks windows to capture may offer an overlay in place of the
+  window under it. That is why it is off by default.
+
+It has no `hyprmac://` link, since it changes what others see on a shared
+screen.
 
 ## Window rules
 
@@ -684,7 +705,8 @@ alias entry rather than break the wire format.
 
 A case added later is frozen at the key it first shipped with, such as
 `moveToNextEmptyWorkspace`, `moveToWorkspaceAndFollow`, `retileAll`,
-`cycleWindowFocus`, `focusMonitor` or `toggleWorkspaceFloating`.
+`cycleWindowFocus`, `focusMonitor`, `toggleWorkspaceFloating` or
+`toggleOverlaysInCaptures`.
 
 The `hyprmac://action/<name>` link names (`ExternalCommand.actionNames`,
 `docs/external-control.md`) are a second frozen list. They use the Swift
@@ -1134,6 +1156,7 @@ Synced over iCloud when sync is on.
 | `overlayAppearance` | string | `system`, `light`, `dark` | `system` | Appearance → Overlays → Overlay look |
 | `overlayAccentHex` | hex color | — | none (cyan and magenta) | Appearance → Overlays → Overlay accent |
 | `showWorkspaceSwitchHUD` | boolean | — | `true` | Appearance → Overlays → Workspace switch HUD |
+| `showOverlaysInCaptures` | boolean | — | `false` | Appearance → Overlays → Show overlays in recordings, or a `toggleOverlaysInCaptures` key |
 | `showFocusBorder` | boolean | — | `false` | Appearance → Focus indicator |
 | `focusBracketStyle` | string | `rounded`, `off` | `rounded` | Appearance → Focus indicator |
 | `focusBracketColorHex` | hex color | — | none (black) | Appearance → Colors → Corner marks |

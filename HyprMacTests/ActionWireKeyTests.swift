@@ -36,6 +36,7 @@ final class ActionWireKeyTests: XCTestCase {
         case .retileAll: "retileAll"
         case .showWindowRules: "showWindowRules"
         case .toggleWorkspaceFloating: "toggleWorkspaceFloating"
+        case .toggleOverlaysInCaptures: "toggleOverlaysInCaptures"
         }
     }
 
@@ -70,11 +71,12 @@ final class ActionWireKeyTests: XCTestCase {
         (.retileAll, #"{"retileAll":{}}"#),
         (.showWindowRules, #"{"showWindowRules":{}}"#),
         (.toggleWorkspaceFloating, #"{"toggleWorkspaceFloating":{}}"#),
+        (.toggleOverlaysInCaptures, #"{"toggleOverlaysInCaptures":{}}"#),
     ]
 
     func testTableCoversEveryKeyOnce() {
         XCTAssertEqual(Set(Self.table.map { Self.wireKey($0.action) }).count, Self.table.count)
-        XCTAssertEqual(Self.table.count, 30)
+        XCTAssertEqual(Self.table.count, 31)
     }
 
     func testEveryActionEncodesToItsFrozenJSON() throws {

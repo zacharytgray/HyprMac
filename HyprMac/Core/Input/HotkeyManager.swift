@@ -171,7 +171,7 @@ class HotkeyManager {
         case .toggleTiling, .moveToNextEmptyWorkspace, .toggleMaximize, .runCommand, .retileAll,
              .showWindowRules, .toggleCustomScratchpad,
              .swapDirection, .moveWindowToMonitor, .moveToWorkspace, .moveToWorkspaceAndFollow,
-             .toggleFloating, .toggleSplit, .toggleWorkspaceFloating:
+             .toggleFloating, .toggleSplit, .toggleWorkspaceFloating, .toggleOverlaysInCaptures:
             return true
         default:
             return false
