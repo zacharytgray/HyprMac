@@ -75,6 +75,8 @@ final class InterfaceSnapshotTests: XCTestCase {
         let namesWere = UserConfig.shared.workspaceNames
         let pinsWere = UserConfig.shared.windowRules
         UserConfig.shared.workspaceNames = ["1": "web", "2": "code", "9": "music"]
+        let iconsWere = UserConfig.shared.workspaceIcons
+        UserConfig.shared.workspaceIcons = ["1": "symbol:globe", "3": "symbol:envelope", "9": "🎵"]
         UserConfig.shared.windowRules = [WindowRule(bundleID: "com.apple.Safari", workspace: 1),
                                          WindowRule(bundleID: "com.apple.Music", workspace: ScratchpadID.main.workspace)]
         for dark in [true, false] {
@@ -82,6 +84,7 @@ final class InterfaceSnapshotTests: XCTestCase {
                        tab(WorkspacesSettingsView()), dark: dark)
         }
         UserConfig.shared.workspaceNames = namesWere
+        UserConfig.shared.workspaceIcons = iconsWere
         UserConfig.shared.windowRules = pinsWere
 
         // corners and borders together show every appearance row
@@ -149,6 +152,8 @@ final class InterfaceSnapshotTests: XCTestCase {
     // up, full screen, and the menu panel's marks, dark and light
     func testRenderMenuBarStrip() throws {
         let entries = MenuBarPresentation.workspaceNumberEntries(active: [2], occupied: [1, 2, 4, 10])
+        let symbols: [Int: WorkspaceIcon] = [1: .symbol("laptopcomputer"), 2: .symbol("briefcase"), 4: .symbol("calendar")]
+        let colors: [Int: WorkspaceIcon] = [1: .app("com.apple.Safari"), 2: .app("com.apple.Terminal"), 4: .emoji("🪟")]
         let cases: [(String, NSImage?)] = [
             ("no scratchpad", MenuBarPresentation.numbersImage(entries)),
             ("parked", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true)),
@@ -156,13 +161,22 @@ final class InterfaceSnapshotTests: XCTestCase {
             ("full screen", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true, fullscreen: true)),
             ("panel, parked", MenuBarPresentation.scratchpadMarkImage(visible: false)),
             ("panel, up", MenuBarPresentation.scratchpadMarkImage(visible: true)),
+            ("symbols", MenuBarPresentation.numbersImage(entries, icons: symbols)),
+            ("and numbers", MenuBarPresentation.numbersImage(entries, icons: symbols, showsNumbers: true)),
+            ("colors", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true, icons: colors)),
+            ("and numbers", MenuBarPresentation.numbersImage(entries, icons: colors, showsNumbers: true)),
+            ("bar color", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true, icons: colors, inBarColor: true)),
+            ("and numbers", MenuBarPresentation.numbersImage(entries, icons: colors, showsNumbers: true, inBarColor: true)),
+            ("compact, color", MenuBarPresentation.compactIconImage(.app("com.apple.Safari"), maximized: true, inBarColor: true)),
+            ("compact", MenuBarPresentation.compactIconImage(.symbol("terminal"), maximized: false)),
+            ("maximized", MenuBarPresentation.compactIconImage(.symbol("terminal"), maximized: true)),
         ]
         let strip = VStack(alignment: .leading, spacing: 16) {
             ForEach(Array(cases.enumerated()), id: \.offset) { _, item in
                 HStack(spacing: 16) {
                     Text(item.0).font(.system(size: 13)).frame(width: 110, alignment: .leading)
                     if let image = item.1 {
-                        Image(nsImage: image).renderingMode(.template).resizable()
+                        Image(nsImage: image).renderingMode(image.isTemplate ? .template : .original).resizable()
                             .frame(width: image.size.width * 4, height: image.size.height * 4)
                     }
                 }
@@ -172,7 +186,7 @@ final class InterfaceSnapshotTests: XCTestCase {
         .frame(maxWidth: .infinity, alignment: .leading)
         for dark in [true, false] {
             try render("menu-bar-strip-\(dark ? "dark" : "light")",
-                       strip.background(Color(nsColor: .windowBackgroundColor)), width: 560, dark: dark)
+                       strip.background(Color(nsColor: .windowBackgroundColor)), width: 700, dark: dark)
         }
     }
 
@@ -709,6 +723,35 @@ final class InterfaceSnapshotTests: XCTestCase {
                                          selectWorkspace: { _ in }, selectWindow: { _, _ in })
             .background(wallpaper)
         try render("overview-dark", view, size: CGSize(width: 1100, height: 620))
+
+        let namesWere = UserConfig.shared.workspaceNames
+        let iconsWere = UserConfig.shared.workspaceIcons
+        UserConfig.shared.workspaceNames = ["1": "web", "3": "music"]
+        UserConfig.shared.workspaceIcons = ["1": "symbol:globe", "2": "symbol:terminal", "3": "🎵"]
+        defer {
+            UserConfig.shared.workspaceNames = namesWere
+            UserConfig.shared.workspaceIcons = iconsWere
+        }
+        try render("overview-icons-dark", view, size: CGSize(width: 1100, height: 620))
+        let huds = VStack(spacing: 0) {
+            ForEach(1...4, id: \.self) { id in
+                WorkspaceSwitchHUD(text: WorkspaceOverviewPresentation.switchHUDText(
+                    workspace: id, names: UserConfig.shared.workspaceNames), icon: UserConfig.shared.workspaceIcon(id))
+            }
+        }
+        try render("switch-hud-icons-dark", huds.background(wallpaper), width: 420)
+        let apps = InstalledApp.all()
+        let searches: [(String, WorkspaceIconSearch)] = [
+            ("all", .init()), ("music", .init(query: "mus")), ("apps", .init(filter: [.apps])),
+            ("emoji", .init(filter: [.emoji])), ("nothing", .init(query: "zzzz", filter: [.emoji])),
+        ]
+        for (label, search) in searches {
+            for dark in [true, false] {
+                try render("workspace-icon-sheet-\(label)-\(dark ? "dark" : "light")",
+                           WorkspaceIconSheet(workspace: 1, search: search, apps: apps).background(Color.hyprBackground),
+                           width: 440, dark: dark)
+            }
+        }
     }
 
     // something busy behind the glass renders, in place of a desktop

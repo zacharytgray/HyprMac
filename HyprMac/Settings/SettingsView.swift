@@ -237,7 +237,7 @@ enum SettingsSection: String, CaseIterable, Hashable {
         case .general:    return "Tiling on or paused, startup, the menu bar and Dock, and updates."
         case .keys:       return "The Hypr key and every shortcut."
         case .tiling:     return "Space between tiles, and which apps float or tile."
-        case .workspaces: return "Workspace names, app pins and scratchpads."
+        case .workspaces: return "Workspace names, icons, app pins and scratchpads."
         case .monitors:   return "Tiling, splits, edge room and workspaces for each display."
         case .mouse:      return "Focus follows mouse, hover speed, the cursor on switches and Hypr+drag."
         case .appearance: return "Focus indicator, dimming, colors and overlays."
@@ -312,6 +312,9 @@ enum SettingsSearchIndex {
         .init(title: "Float and tile rules", keywords: "never tile exclude always float app rule window title", section: .tiling),
         // workspaces
         .init(title: "Workspace names", keywords: "rename label workspace", section: .workspaces),
+        .init(title: "Workspace icons", keywords: "icon emoji symbol picture app logo image workspace", section: .workspaces),
+        .init(title: "Workspace icons in the menu bar", keywords: "icon number indicator status", section: .workspaces),
+        .init(title: "Match the menu bar's color", keywords: "icon white black monochrome template theme tint", section: .workspaces),
         .init(title: "Follow a window to its new workspace", keywords: "send move window switch stay focus silent", section: .workspaces),
         .init(title: "Pin apps", keywords: "assign app workspace rule open on", section: .workspaces),
         .init(title: "Scratchpads", keywords: "scratchpad layer custom apps main", section: .workspaces),

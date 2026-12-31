@@ -308,6 +308,8 @@ class MenuBarState: ObservableObject {
     @Published var scratchpadHasWindows = false
     /// Whether the scratchpad layer is currently summoned (filled mark).
     @Published var scratchpadVisible = false
+    /// Goes up when menu bar icons made in the background are ready to draw.
+    @Published var iconsMade = 0
 }
 
 struct MenuBarMonitorSnapshot: Equatable, Identifiable {
@@ -421,6 +423,7 @@ enum MenuBarPresentation {
     static let numbersBadgeHeight: CGFloat = 15
     static let numbersGap: CGFloat = 4
     static let numbersBadgeRadius: CGFloat = 3.5
+    private static let tintedBadgeOpacity: CGFloat = 0.25
     // a shown badge is this much wider than its number; a plain number 2
     static let numbersBadgePadding: CGFloat = 8
     static let numbersPlainPadding: CGFloat = 2
@@ -433,17 +436,29 @@ enum MenuBarPresentation {
     // the fullscreen icon that stands in for the numbers, at a menu bar symbol's size
     static let fullscreenSymbolConfig = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
 
-    /// The Numbers strip drawn as one template image in SF Mono: a menu bar
+    // a workspace's icon in the strip, inside the badge's height
+    static let numbersIconSide: CGFloat = 13
+    static let numbersIconGap: CGFloat = 3
+
+    /// The Numbers strip drawn as one image, its text in SF Mono: a menu bar
     /// label draws text in the menu bar's own font and ignores a set one.
     /// A shown workspace is a filled rounded badge with its number cut out,
-    /// like the shown workspace in the menu's grid. A label also keeps only
-    /// one image, so the scratchpad mark comes first in it, and the
+    /// like the shown workspace in the menu's grid. A workspace in `icons`
+    /// shows its icon, and its number too with `showsNumbers`. A label also
+    /// keeps only one image, so the scratchpad mark comes first in it, and the
     /// fullscreen icon takes the numbers' place while a window fills a shown
     /// display. nil when there is nothing to draw.
+    ///
+    /// A template image unless an icon has its own colors. Then the rest
+    /// takes the label color of the menu bar it is drawn in. `inBarColor`
+    /// draws such an icon as a plain shape, so the image stays a template.
     static func numbersImage(_ entries: [MenuBarNumberEntry],
                              scratchpadHasWindows: Bool = false,
                              scratchpadVisible: Bool = false,
-                             fullscreen: Bool = false) -> NSImage? {
+                             fullscreen: Bool = false,
+                             icons: [Int: WorkspaceIcon] = [:],
+                             showsNumbers: Bool = false,
+                             inBarColor: Bool = false) -> NSImage? {
         let arrow = fullscreen
             ? NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right",
                       accessibilityDescription: nil)?.withSymbolConfiguration(fullscreenSymbolConfig)
@@ -451,24 +466,27 @@ enum MenuBarPresentation {
         let entries = arrow == nil ? entries : []
         let hasMark = scratchpadHasWindows
         guard !entries.isEmpty || arrow != nil || hasMark else { return nil }
-        let strings = entries.map { numbersText("\($0.id)") }
-        let widths = zip(entries, strings).map { entry, text in
-            ceil(text.size().width) + (entry.isActive ? numbersBadgePadding : numbersPlainPadding)
+        let contents = entries.map { entry -> BadgeContent in
+            let icon = icons[entry.id].flatMap { BadgeIcon($0, side: numbersIconSide, inBarColor: inBarColor) }
+            return BadgeContent(icon: icon, text: icon == nil || showsNumbers ? numbersText("\(entry.id)") : nil)
         }
-        let mark = numbersText("S")
-        let markWidth = hasMark ? badgeWidth(mark) : 0
+        let widths = zip(entries, contents).map { entry, content in
+            ceil(content.width) + (entry.isActive ? numbersBadgePadding : numbersPlainPadding)
+        }
+        let mark = BadgeContent(icon: nil, text: numbersText("S"))
+        let markWidth = hasMark ? ceil(mark.width) + numbersBadgePadding : 0
         let stripWidth = arrow.map { ceil($0.size.width) }
             ?? widths.reduce(0, +) + numbersGap * CGFloat(max(entries.count - 1, 0))
         let gap = markWidth > 0 && stripWidth > 0 ? numbersStripGap : 0
         let height = max(numbersBadgeHeight, ceil(arrow?.size.height ?? 0))
         let width = markWidth + gap + stripWidth
-        let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+        let hasColor = contents.contains { $0.icon?.isSingleColor == false }
+        return badgeImage(size: NSSize(width: width, height: height), hasColor: hasColor) { ink, context in
             var x: CGFloat = 0
             if hasMark {
                 let slot = NSRect(x: 0, y: (height - numbersBadgeHeight) / 2,
                                   width: markWidth, height: numbersBadgeHeight)
-                drawBadge(mark, in: slot, style: scratchpadVisible ? .filled : .outlined, context: context)
+                drawBadge(mark, in: slot, style: scratchpadVisible ? .filled : .outlined, ink: ink, context: context)
                 x = markWidth + gap
             }
             if let arrow {
@@ -478,56 +496,119 @@ enum MenuBarPresentation {
             for (index, entry) in entries.enumerated() {
                 let slot = NSRect(x: x, y: (height - numbersBadgeHeight) / 2,
                                   width: widths[index], height: numbersBadgeHeight)
-                drawBadge(strings[index], in: slot, style: entry.isActive ? .filled : .plain, context: context)
+                drawBadge(contents[index], in: slot, style: entry.isActive ? .filled : .plain,
+                          ink: ink, context: context)
                 x += widths[index] + numbersGap
             }
+        }
+    }
+
+    /// The Compact style's workspace icon, in a filled badge while the
+    /// workspace has a maximized window, as its number would be.
+    static func compactIconImage(_ icon: WorkspaceIcon, maximized: Bool,
+                                 inBarColor: Bool = false) -> NSImage? {
+        guard let icon = BadgeIcon(icon, side: maximized ? 14 : 17, inBarColor: inBarColor) else { return nil }
+        return badgeImage(size: compactCanvasSize, hasColor: !icon.isSingleColor) { ink, context in
+            let slot = NSRect(origin: .zero, size: compactCanvasSize).insetBy(dx: 0, dy: 1)
+            drawBadge(BadgeContent(icon: icon, text: nil), in: slot,
+                      style: maximized ? .filled : .plain, ink: ink, context: context)
+        }
+    }
+
+    // a color image is drawn again for each menu bar's own look, so its ink
+    // is never kept from another one
+    private static func badgeImage(size: NSSize, hasColor: Bool,
+                                   draw: @escaping (NSColor, CGContext) -> Void) -> NSImage {
+        let image = NSImage(size: size, flipped: false) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            draw(hasColor ? .labelColor : .black, context)
             return true
         }
-        image.isTemplate = true
+        image.isTemplate = !hasColor
+        if hasColor { image.cacheMode = .never }
         return image
     }
 
     /// The scratchpad mark alone, for the menu's Workspaces panel.
     static func scratchpadMarkImage(visible: Bool) -> NSImage {
-        let mark = numbersText("S")
-        let size = NSSize(width: badgeWidth(mark), height: numbersBadgeHeight)
-        let image = NSImage(size: size, flipped: false) { rect in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            drawBadge(mark, in: rect, style: visible ? .filled : .outlined, context: context)
-            return true
+        let mark = BadgeContent(icon: nil, text: numbersText("S"))
+        let size = NSSize(width: ceil(mark.width) + numbersBadgePadding, height: numbersBadgeHeight)
+        return badgeImage(size: size, hasColor: false) { ink, context in
+            drawBadge(mark, in: NSRect(origin: .zero, size: size), style: visible ? .filled : .outlined,
+                      ink: ink, context: context)
         }
-        image.isTemplate = true
-        return image
     }
 
     private static func numbersText(_ string: String) -> NSAttributedString {
         NSAttributedString(string: string, attributes: [.font: numbersFont, .foregroundColor: NSColor.black])
     }
 
-    // a shown workspace's badge width, which the scratchpad mark shares
-    static func badgeWidth(_ text: NSAttributedString) -> CGFloat {
-        ceil(text.size().width) + numbersBadgePadding
+    /// A workspace icon sized for a badge. nil when this Mac can't draw it.
+    private struct BadgeIcon {
+        let image: NSImage
+        let size: NSSize
+        let isSingleColor: Bool
+
+        init?(_ icon: WorkspaceIcon, side: CGFloat, inBarColor: Bool) {
+            if case .symbol(let name) = icon {
+                isSingleColor = true
+                let config = NSImage.SymbolConfiguration(pointSize: side * 0.88, weight: .medium)
+                guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                    .withSymbolConfiguration(config) else { return nil }
+                // a wide symbol shrinks to the badge's height
+                let scale = min(1, side / max(symbol.size.height, 1))
+                image = symbol
+                size = NSSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
+                return
+            }
+            guard let entry = WorkspaceIconImages.shared.entry(icon, inBarColor: inBarColor) else { return nil }
+            image = entry.image
+            isSingleColor = entry.isSingleColor
+            // a shape is cut to its edges, so it needs a little room of its own
+            let isCut = entry.isSingleColor && !icon.isSingleColor
+            var scale = side * (isCut ? 0.92 : 1) / max(image.size.width, image.size.height)
+            // an emoji is as tall as its line of text, as beside a number
+            if case .emoji(let emoji) = icon, !isCut {
+                let line = NSAttributedString(string: emoji, attributes: [.font: NSFont.systemFont(ofSize: side * 0.88)])
+                scale = line.size().height / image.size.height
+            }
+            size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+        }
+    }
+
+    private struct BadgeContent {
+        let icon: BadgeIcon?
+        let text: NSAttributedString?
+
+        var width: CGFloat {
+            (icon?.size.width ?? 0) + (text?.size().width ?? 0) + (icon != nil && text != nil ? numbersIconGap : 0)
+        }
     }
 
     private enum BadgeStyle { case plain, outlined, filled }
 
-    // one slot of the strip. plain is the bare number; filled is the shown
-    // workspace, its text cut out; outlined is the same badge as a ring.
-    // every style centers the text the same way, so baselines line up
-    private static func drawBadge(_ text: NSAttributedString, in slot: NSRect,
-                                  style: BadgeStyle, context: CGContext) {
-        let size = text.size()
-        let origin = NSPoint(x: slot.midX - size.width / 2, y: slot.midY - size.height / 2)
-        NSColor.black.set()
-        switch style {
+    // one slot of the strip. plain is the bare content; filled is the shown
+    // workspace, its content cut out; outlined is the same badge as a ring.
+    // every style centers the content the same way, so baselines line up. an
+    // icon with its own colors is drawn over the badge instead of cut out.
+    // a layer of its own, so a cut never reaches what is behind the image
+    private static func drawBadge(_ content: BadgeContent, in slot: NSRect,
+                                  style: BadgeStyle, ink: NSColor, context: CGContext) {
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        defer { context.endTransparencyLayer() }
+        ink.set()
+        // a dark app icon would be lost on a solid badge, so an icon with
+        // its own colors gets a tinted badge with a line around it
+        let tinted = style == .filled && content.icon?.isSingleColor == false
+        if tinted {
+            ink.withAlphaComponent(tintedBadgeOpacity).setFill()
+            NSBezierPath(roundedRect: slot, xRadius: numbersBadgeRadius, yRadius: numbersBadgeRadius).fill()
+        }
+        switch tinted ? .outlined : style {
         case .plain:
-            text.draw(at: origin)
+            break
         case .filled:
             NSBezierPath(roundedRect: slot, xRadius: numbersBadgeRadius, yRadius: numbersBadgeRadius).fill()
-            context.saveGState()
-            context.setBlendMode(.destinationOut)
-            text.draw(at: origin)
-            context.restoreGState()
         case .outlined:
             // inset by half the line so the outer edge matches the filled badge
             let inset = scratchpadMarkLineWidth / 2
@@ -536,7 +617,36 @@ enum MenuBarPresentation {
                                     xRadius: radius, yRadius: radius)
             ring.lineWidth = scratchpadMarkLineWidth
             ring.stroke()
+        }
+        var x = slot.midX - content.width / 2
+        if let icon = content.icon {
+            let rect = NSRect(x: x, y: slot.midY - icon.size.height / 2,
+                              width: icon.size.width, height: icon.size.height)
+            if !icon.isSingleColor {
+                icon.image.draw(in: rect)
+            } else if style == .filled {
+                icon.image.draw(in: rect, from: .zero, operation: .destinationOut, fraction: 1)
+            } else {
+                // the shape in the ink's color
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+                icon.image.draw(in: rect)
+                ink.set()
+                rect.insetBy(dx: -1, dy: -1).fill(using: .sourceIn)
+                context.endTransparencyLayer()
+            }
+            x += icon.size.width + numbersIconGap
+        }
+        guard let text = content.text else { return }
+        let origin = NSPoint(x: x, y: slot.midY - text.size().height / 2)
+        if style == .filled, !tinted {
+            context.saveGState()
+            context.setBlendMode(.destinationOut)
             text.draw(at: origin)
+            context.restoreGState()
+        } else {
+            let inked = NSMutableAttributedString(attributedString: text)
+            inked.addAttribute(.foregroundColor, value: ink, range: NSRange(location: 0, length: inked.length))
+            inked.draw(at: origin)
         }
     }
 
@@ -681,19 +791,49 @@ struct WorkspaceIndicatorLabel: View {
         .onAppear { SettingsWindow.openWindow = openWindow }
     }
 
+    // the number stands in while an icon is being made
+    private func menuBarIcon(_ workspace: Int) -> WorkspaceIcon? {
+        guard config.menuBarWorkspaceIcons != .number, let icon = config.workspaceIcon(workspace),
+              !readyIcons([icon]).isEmpty else { return nil }
+        return icon
+    }
+
+    private func readyIcons(_ icons: Set<WorkspaceIcon>) -> Set<WorkspaceIcon> {
+        WorkspaceIconImages.shared.ready(icons, inBarColor: config.menuBarIconsInBarColor) {
+            MenuBarState.shared.iconsMade += 1
+        }
+    }
+
+    private var menuBarIcons: [Int: WorkspaceIcon] {
+        Dictionary(uniqueKeysWithValues: state.numberEntries.compactMap { entry in
+            menuBarIcon(entry.id).map { (entry.id, $0) }
+        })
+    }
+
     @ViewBuilder private var content: some View {
         if style == .compact, state.hasData, let workspace = state.compactWorkspace {
             Group {
-                switch MenuBarPresentation.compactLabel(workspace, names: config.workspaceNames) {
-                case .name(let name, let fullscreen):
-                    HStack(spacing: 5) {
-                        MenuBarLabelText(fullscreen: fullscreen, text: name)
+                if let icon = menuBarIcon(workspace.id),
+                   let image = MenuBarPresentation.compactIconImage(icon, maximized: workspace.isMaximized,
+                                                                       inBarColor: config.menuBarIconsInBarColor) {
+                    Image(nsImage: image)
+                        .accessibilityLabel(UserConfig.workspaceDisplayName(workspace.id, names: config.workspaceNames))
+                    if config.menuBarWorkspaceIcons == .iconAndNumber {
+                        MenuBarLabelText(fullscreen: false, text: UserConfig.workspaceDisplayName(
+                            workspace.id, names: config.workspaceNames, fallback: String(workspace.id)))
                     }
-                case .symbol(let symbol):
-                    if let image = MenuBarPresentation.compactImage(symbol: symbol) {
-                        Image(nsImage: image)
-                    } else {
-                        Image(systemName: symbol)
+                } else {
+                    switch MenuBarPresentation.compactLabel(workspace, names: config.workspaceNames) {
+                    case .name(let name, let fullscreen):
+                        HStack(spacing: 5) {
+                            MenuBarLabelText(fullscreen: fullscreen, text: name)
+                        }
+                    case .symbol(let symbol):
+                        if let image = MenuBarPresentation.compactImage(symbol: symbol) {
+                            Image(nsImage: image)
+                        } else {
+                            Image(systemName: symbol)
+                        }
                     }
                 }
             }
@@ -704,7 +844,10 @@ struct WorkspaceIndicatorLabel: View {
                     state.numberEntries,
                     scratchpadHasWindows: state.scratchpadHasWindows,
                     scratchpadVisible: state.scratchpadVisible,
-                    fullscreen: state.isFullscreen) {
+                    fullscreen: state.isFullscreen,
+                    icons: menuBarIcons,
+                    showsNumbers: config.menuBarWorkspaceIcons == .iconAndNumber,
+                    inBarColor: config.menuBarIconsInBarColor) {
             Image(nsImage: image)
                 .accessibilityLabel(MenuBarPresentation.numbersAccessibilityLabel(
                     numbersText: state.isFullscreen ? "Full screen" : state.numbersText,
