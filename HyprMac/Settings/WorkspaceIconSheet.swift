@@ -50,7 +50,7 @@ struct WorkspaceIconSheet: View {
             .frame(height: 36)
 
             HStack(spacing: HyprSpacing.sm) {
-                TextField("Type or paste an emoji", text: $emojiText)
+                TextField("Paste an emoji or select from the list", text: $emojiText)
                     .textFieldStyle(.roundedBorder)
                     .focused($emojiFocused)
                     .onChange(of: emojiText) { emojiTyped($0) }
