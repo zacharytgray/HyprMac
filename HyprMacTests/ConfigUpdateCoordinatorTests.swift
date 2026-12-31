@@ -702,6 +702,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         config.showFocusBorder = true
         config.focusBorderFlash = false
         config.showWorkspaceSwitchHUD = false
+        config.showOverlaysInCaptures = true
         config.dimInactiveWindows = false
         config.animateFocusIndicator = false
         config.floatingBordersOverride = false
@@ -722,6 +723,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         XCTAssertFalse(config.showFocusBorder)
         XCTAssertTrue(config.focusBorderFlash)
         XCTAssertTrue(config.showWorkspaceSwitchHUD, "the switch HUD row is in Overlays")
+        XCTAssertFalse(config.showOverlaysInCaptures, "so is the captures row")
         XCTAssertTrue(config.dimInactiveWindows)
         XCTAssertTrue(config.animateFocusIndicator, "Animate focus moves is in the same panel")
         XCTAssertNil(config.floatingBordersOverride)
@@ -827,6 +829,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         config.showFocusBorder = true
         config.focusBorderFlash = false
         config.showWorkspaceSwitchHUD = false
+        config.showOverlaysInCaptures = true
         config.focusBorderColorHex = "111111"
         config.floatingBorderColorHex = "222222"
         config.floatingBordersOverride = false
@@ -872,6 +875,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         XCTAssertEqual(config.showFocusBorder, UserConfigDefaults.showFocusBorder)
         XCTAssertEqual(config.focusBorderFlash, UserConfigDefaults.focusBorderFlash)
         XCTAssertEqual(config.showWorkspaceSwitchHUD, UserConfigDefaults.showWorkspaceSwitchHUD)
+        XCTAssertFalse(config.showOverlaysInCaptures)
         XCTAssertNil(config.focusBorderColorHex)
         XCTAssertNil(config.floatingBorderColorHex)
         XCTAssertNil(config.floatingBordersOverride)

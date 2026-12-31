@@ -56,6 +56,7 @@ final class KeybindEditorViewModel: ObservableObject {
         case retileAll              = "Retile All Spaces"
         case showWindowRules        = "Show Window Rules"
         case toggleWorkspaceFloating = "Float or Tile Workspace"
+        case toggleOverlaysInCaptures = "Show or Hide Overlays in Recordings"
     }
 
     /// The action picker's list. A custom scratchpad toggle is listed only
@@ -127,6 +128,7 @@ final class KeybindEditorViewModel: ObservableObject {
         case .retileAll:                     selectedAction = .retileAll
         case .showWindowRules:               selectedAction = .showWindowRules
         case .toggleWorkspaceFloating:       selectedAction = .toggleWorkspaceFloating
+        case .toggleOverlaysInCaptures:      selectedAction = .toggleOverlaysInCaptures
         }
     }
 
@@ -171,6 +173,7 @@ final class KeybindEditorViewModel: ObservableObject {
         case .retileAll:              action = .retileAll
         case .showWindowRules:        action = .showWindowRules
         case .toggleWorkspaceFloating: action = .toggleWorkspaceFloating
+        case .toggleOverlaysInCaptures: action = .toggleOverlaysInCaptures
         }
         return Keybind(keyCode: recordedKeyCode, modifiers: mods, action: action)
     }

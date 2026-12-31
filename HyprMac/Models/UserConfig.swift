@@ -120,6 +120,10 @@ class UserConfig: ObservableObject {
         didSet { persistRuntimeChange() }
     }
     // the workspace number HUD on a switch. read at each switch
+    // borders, dimming and previews in screenshots, recordings and screen sharing
+    @Published var showOverlaysInCaptures: Bool {
+        didSet { persistRuntimeChange() }
+    }
     @Published var showWorkspaceSwitchHUD: Bool {
         didSet { persistRuntimeChange() }
     }
@@ -405,6 +409,7 @@ class UserConfig: ObservableObject {
             self.showFocusBorder = saved.showFocusBorder ?? UserConfigDefaults.showFocusBorder
             self.focusBorderFlash = saved.focusBorderFlash ?? UserConfigDefaults.focusBorderFlash
             self.showWorkspaceSwitchHUD = saved.showWorkspaceSwitchHUD ?? UserConfigDefaults.showWorkspaceSwitchHUD
+            self.showOverlaysInCaptures = saved.showOverlaysInCaptures ?? UserConfigDefaults.showOverlaysInCaptures
             self.focusBorderColorHex = saved.focusBorderColorHex
             self.floatingBorderColorHex = saved.floatingBorderColorHex
             self.floatingBordersOverride = saved.showFloatingBorders
@@ -453,6 +458,7 @@ class UserConfig: ObservableObject {
             self.showFocusBorder = UserConfigDefaults.showFocusBorder
             self.focusBorderFlash = UserConfigDefaults.focusBorderFlash
             self.showWorkspaceSwitchHUD = UserConfigDefaults.showWorkspaceSwitchHUD
+            self.showOverlaysInCaptures = UserConfigDefaults.showOverlaysInCaptures
             self.focusBorderColorHex = nil
             self.floatingBorderColorHex = nil
             self.floatingBordersOverride = nil
@@ -670,7 +676,8 @@ class UserConfig: ObservableObject {
             swipeBetweenWorkspaces: swipeBetweenWorkspaces,
             swipeDirection: swipeDirection,
             showFloatingBorders: floatingBordersOverride,
-            followWindowToWorkspace: followWindowToWorkspace)
+            followWindowToWorkspace: followWindowToWorkspace,
+            showOverlaysInCaptures: showOverlaysInCaptures)
     }
 
     // one update: one save and one runtime signal, like resetAppearanceToDefaults.
@@ -705,6 +712,7 @@ class UserConfig: ObservableObject {
         showFocusBorder = UserConfigDefaults.showFocusBorder
         focusBorderFlash = UserConfigDefaults.focusBorderFlash
         showWorkspaceSwitchHUD = UserConfigDefaults.showWorkspaceSwitchHUD
+        showOverlaysInCaptures = UserConfigDefaults.showOverlaysInCaptures
         focusBorderColorHex = nil
         floatingBorderColorHex = nil
         floatingBordersOverride = nil
@@ -777,6 +785,7 @@ class UserConfig: ObservableObject {
         showFocusBorder = UserConfigDefaults.showFocusBorder
         focusBorderFlash = UserConfigDefaults.focusBorderFlash
         showWorkspaceSwitchHUD = UserConfigDefaults.showWorkspaceSwitchHUD
+        showOverlaysInCaptures = UserConfigDefaults.showOverlaysInCaptures
         focusBorderColorHex = nil
         floatingBorderColorHex = nil
         floatingBordersOverride = nil
@@ -915,6 +924,7 @@ class UserConfig: ObservableObject {
         showFocusBorder = saved.showFocusBorder ?? UserConfigDefaults.showFocusBorder
         focusBorderFlash = saved.focusBorderFlash ?? UserConfigDefaults.focusBorderFlash
         showWorkspaceSwitchHUD = saved.showWorkspaceSwitchHUD ?? UserConfigDefaults.showWorkspaceSwitchHUD
+        showOverlaysInCaptures = saved.showOverlaysInCaptures ?? UserConfigDefaults.showOverlaysInCaptures
         focusBorderColorHex = saved.focusBorderColorHex
         floatingBorderColorHex = saved.floatingBorderColorHex
         floatingBordersOverride = saved.showFloatingBorders

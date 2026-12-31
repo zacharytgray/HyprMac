@@ -118,6 +118,8 @@ extension Keybind {
             return "slider.horizontal.3"
         case .toggleWorkspaceFloating:
             return "square.on.square"
+        case .toggleOverlaysInCaptures:
+            return "camera.viewfinder"
         }
     }
 
@@ -175,6 +177,7 @@ extension Keybind {
         case .retileAll:                    return "Retile All Spaces"
         case .showWindowRules:              return "Show Window Rules"
         case .toggleWorkspaceFloating:      return "Float or Tile Workspace"
+        case .toggleOverlaysInCaptures:     return "Show or Hide Overlays in Recordings"
         }
     }
 

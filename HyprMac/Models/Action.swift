@@ -93,6 +93,9 @@ enum Action: Equatable {
     /// and new ones there too, or retile that workspace fresh. Kept in memory
     /// only: a relaunch tiles every workspace again.
     case toggleWorkspaceFloating
+    /// Show or hide HyprMac's own overlays (borders, dimming, drop previews)
+    /// in screenshots, recordings and screen sharing. No default key.
+    case toggleOverlaysInCaptures
 }
 
 // MARK: - Codable
@@ -144,6 +147,7 @@ extension Action: Codable {
         case retileAll
         case showWindowRules
         case toggleWorkspaceFloating
+        case toggleOverlaysInCaptures
     }
 
     /// Accepted-but-not-emitted aliases. Lets a hand-edited config
@@ -240,6 +244,7 @@ extension Action: Codable {
         case .retileAll:     self = .retileAll
         case .showWindowRules: self = .showWindowRules
         case .toggleWorkspaceFloating: self = .toggleWorkspaceFloating
+        case .toggleOverlaysInCaptures: self = .toggleOverlaysInCaptures
         }
     }
 
@@ -332,6 +337,8 @@ extension Action: Codable {
             _ = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .showWindowRules)
         case .toggleWorkspaceFloating:
             _ = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .toggleWorkspaceFloating)
+        case .toggleOverlaysInCaptures:
+            _ = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .toggleOverlaysInCaptures)
         }
     }
 }

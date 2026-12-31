@@ -68,7 +68,7 @@ enum ActionPolicy {
         case .switchWorkspace, .cycleWorkspace, .focusDirection, .cycleWindowFocus, .focusMonitor,
              .focusFloating, .focusMenuBar, .showKeybinds, .showWorkspaceOverview, .showWindowRules, .launchApp,
              .runCommand, .saveLayout, .resizeDirection, .swapDirection, .toggleSplit,
-             .toggleMaximize:
+             .toggleMaximize, .toggleOverlaysInCaptures:
             return false
         default: return true
         }

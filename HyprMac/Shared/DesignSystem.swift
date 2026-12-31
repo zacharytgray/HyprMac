@@ -148,15 +148,33 @@ class OverlayHostingView<Content: View>: NSHostingView<Content> {
 /// customized accessibility pointer that reset re-renders the pointer
 /// image every time, which made hover focus changes expensive.
 ///
-/// These panels are also hidden from screen capture. A window picker took
-/// the dim panel for the inactive window under the pointer, so the shot came
-/// out as an empty gray square of dim.
+/// These panels are also hidden from screen capture, unless the user asks for
+/// them (`UserConfig.showOverlaysInCaptures`). A window picker took the dim
+/// panel for the inactive window under the pointer, so the shot came out as an
+/// empty gray square of dim.
+///
+/// Threading: main-thread only.
 final class ClickThroughPanel: NSPanel {
+    private(set) static var showsInCaptures = false
+    private static let panels = NSHashTable<ClickThroughPanel>.weakObjects()
+
+    /// Reaches the panels that exist now, hidden ones too, and every later one.
+    static func setShowsInCaptures(_ on: Bool) {
+        mainThreadOnly()
+        showsInCaptures = on
+        for panel in panels.allObjects { panel.applySharing() }
+    }
+
+    private func applySharing() {
+        sharingType = Self.showsInCaptures ? .readOnly : .none
+    }
+
     override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask,
                   backing backingStoreType: NSWindow.BackingStoreType, defer flag: Bool) {
         super.init(contentRect: contentRect, styleMask: style,
                    backing: backingStoreType, defer: flag)
-        sharingType = .none
+        Self.panels.add(self)
+        applySharing()
     }
 
     override func sendEvent(_ event: NSEvent) {
