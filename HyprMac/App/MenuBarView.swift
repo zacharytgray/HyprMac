@@ -14,6 +14,7 @@ struct MenuBarView: View {
     @ObservedObject private var menuBarState = MenuBarState.shared
     @ObservedObject private var updateState = UpdateState.shared
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
     #if !HYPRMAC_DEBUG_VARIANT
     @ObservedObject var updates: UpdateController
     #endif
@@ -122,28 +123,39 @@ struct MenuBarView: View {
 
     // MARK: actions
 
+    /// For the rows that open something, which would otherwise come up with
+    /// this panel still in front. `dismiss` and not a plain close of the
+    /// window: macOS 27 would still count the panel as open, and the next
+    /// click on the menu bar item would only end that.
+    private func closeAnd(_ open: () -> Void) {
+        dismiss()
+        open()
+    }
+
     private var actions: some View {
         VStack(spacing: 1) {
             MenuBarRow("Keybinds", icon: "keyboard") {
-                appDelegate.windowManager?.handleAction(.showKeybinds)
+                closeAnd { appDelegate.windowManager?.handleAction(.showKeybinds) }
             } trailing: {
                 if let binding = config.keybinds.first(where: { $0.action == .showKeybinds }) {
                     KeybadgeView(bind: binding, fontSize: 11)
                 }
             }
             MenuBarRow("Workspace overview", icon: "rectangle.grid.3x2") {
-                appDelegate.windowManager?.handleAction(.showWorkspaceOverview)
+                closeAnd { appDelegate.windowManager?.handleAction(.showWorkspaceOverview) }
             } trailing: {
                 if let binding = config.keybinds.first(where: { $0.action == .showWorkspaceOverview }) {
                     KeybadgeView(bind: binding, fontSize: 11)
                 }
             }
             MenuBarRow("Settings…", icon: "gearshape") {
-                openWindow(id: "settings")
-                NSApp.activate(ignoringOtherApps: true)
+                closeAnd {
+                    openWindow(id: "settings")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
             }
             MenuBarRow("Tutorial", icon: "sparkles") {
-                appDelegate.showTutorial()
+                closeAnd { appDelegate.showTutorial() }
             }
             MenuBarRow("Retile all spaces", icon: "rectangle.3.group") {
                 NotificationCenter.default.post(name: .hyprMacRetileAll, object: nil)
@@ -162,7 +174,7 @@ struct MenuBarView: View {
             } else {
                 let row = MenuBarPresentation.updateRow(for: updateState.notice, currentVersion: appVersion)
                 MenuBarRow(row.title, icon: row.icon, accent: row.highlighted) {
-                    updates.activate()
+                    closeAnd { updates.activate() }
                 } trailing: {
                     HStack(spacing: 5) {
                         if !row.highlighted && UpdateChannel.isBeta(appVersion) { BetaBadge() }
