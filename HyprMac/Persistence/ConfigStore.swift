@@ -939,6 +939,8 @@ struct SavedConfig: Codable {
     var workspaceIcons: [String: String]? = nil
     // nil before the setting: on
     var showWorkspaceIcons: Bool? = nil
+    // nil before the setting: the icon in place of the number
+    var menuBarWorkspaceIcons: MenuBarIconMode? = nil
 }
 
 // MARK: - per-keybind decode tolerance
@@ -984,6 +986,7 @@ extension SavedConfig {
         case followWindowToWorkspace
         case workspaceIcons
         case showWorkspaceIcons
+        case menuBarWorkspaceIcons
     }
 
     init(from decoder: Decoder) throws {
@@ -1069,6 +1072,7 @@ extension SavedConfig {
         self.followWindowToWorkspace = Self.tolerant(c, .followWindowToWorkspace)
         self.workspaceIcons = Self.tolerantWorkspaceIcons(c)
         self.showWorkspaceIcons = Self.tolerant(c, .showWorkspaceIcons)
+        self.menuBarWorkspaceIcons = Self.tolerant(c, .menuBarWorkspaceIcons)
     }
 
     // per element too. dropped: an id that is no custom scratchpad, and a

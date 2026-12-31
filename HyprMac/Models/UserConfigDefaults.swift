@@ -62,6 +62,7 @@ enum UserConfigDefaults {
     // the workspace number HUD on every switch
     static let showWorkspaceSwitchHUD: Bool = true
     static let showWorkspaceIcons: Bool = true
+    static let menuBarWorkspaceIcons: MenuBarIconMode = .icon
     static let focusBracketStyle: FocusBracketStyle = .rounded
     static let focusBracketColor: NSColor = .black
     static let focusBracketRadius: CGFloat = 20

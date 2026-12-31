@@ -172,7 +172,8 @@ final class ConfigMigrationTests: XCTestCase {
         showFloatingBorders: false,
         followWindowToWorkspace: false,
         workspaceIcons: ["2": "symbol:globe", "9": "🎵"],
-        showWorkspaceIcons: false)
+        showWorkspaceIcons: false,
+        menuBarWorkspaceIcons: .iconAndNumber)
 
     private let tolerantFields = [
         "focusFollowsMouse", "hyprKey", "excludedBundleIDs", "showMenuBarIndicator",
@@ -185,7 +186,7 @@ final class ConfigMigrationTests: XCTestCase {
         "showWorkspaceSwitchHUD",
         "doubleTapHyprTogglesCapsLock", "keepFloatingWindowsInFront", "offeredDefaultKeys",
         "swipeBetweenWorkspaces", "swipeDirection", "showFloatingBorders",
-        "followWindowToWorkspace", "workspaceIcons", "showWorkspaceIcons",
+        "followWindowToWorkspace", "workspaceIcons", "showWorkspaceIcons", "menuBarWorkspaceIcons",
     ]
 
     private func jsonObject(_ saved: SavedConfig) throws -> [String: Any] {

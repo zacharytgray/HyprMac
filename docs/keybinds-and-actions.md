@@ -638,20 +638,35 @@ key and drops it on its next save. No `ConfigMigration` step is involved.
 ## Workspace icons
 
 `workspaceIcons` in `config.json` gives workspaces 1–10 an optional icon: one
-emoji, or `symbol:` and the name of an SF Symbol. Settings → Workspaces →
-"Names and icons" edits it:
+of these. Settings → Workspaces → "Names and icons" edits it:
+
+- an emoji
+- `symbol:` and the name of an SF Symbol
+- `app:` and the bundle ID of an installed app
+- `image:` and a file name in `workspace-icons/`, beside `config.json`
 
 ```
-"workspaceIcons": { "2": "symbol:globe", "9": "🎵" }
+"workspaceIcons": { "2": "symbol:globe", "3": "app:com.apple.Terminal", "9": "🎵" }
 ```
 
-It shows beside the number or name in the switch HUD and on overview cards.
+A picked picture is copied there as a 256-pixel PNG (`WorkspacePictures`),
+named by its contents. Pictures stay on this Mac: only `config.json` syncs. A
+black or white drawing on a clear background is saved as `glyph-…` and takes
+the text's color, like a symbol. HyprMac doesn't delete a picture no
+workspace uses any more, since a kept copy of the config may still name it.
+
+The icon shows beside the number or name in the switch HUD and on overview
+cards. `menuBarWorkspaceIcons` picks what the menu bar shows for such a
+workspace: `icon` in place of the number, `iconAndNumber`, or `number`. The
+strip is a template image until an icon with its own colors is in it; then
+its ink is the label color of the menu bar it is drawn in.
 A workspace without one looks as it always did. `showWorkspaceIcons` set to
 `false` hides them all and keeps them saved. All readers go through
-`UserConfig.workspaceIcon`. A symbol this macOS doesn't have stays saved and
-draws nothing, since a synced config may come from a newer one. Keys other
+`UserConfig.workspaceIcon`. A symbol, app or picture this Mac doesn't have stays
+saved and draws nothing, and the menu bar shows the number: a synced config may
+come from another Mac. Keys other
 than "1"…"10" and values that are no icon are dropped on load, and an
-unreadable value costs only the icons. An older build ignores both keys and
+unreadable value costs only the icons. An older build ignores these keys and
 drops them on its next save. No `ConfigMigration` step is involved.
 
 ## JSON wire format
@@ -1149,8 +1164,9 @@ Synced over iCloud when sync is on.
 | `scratchpads` | array of `{id, name}` | see "Custom scratchpads (config)" | none | Workspaces → Scratchpads |
 | `followWindowToWorkspace` | boolean | — | `true` | Workspaces → Sending windows |
 | `workspaceNames` | object, `"1"`…`"10"` → name | non-empty names | none | Workspaces → Names and icons |
-| `workspaceIcons` | object, `"1"`…`"10"` → icon | one emoji, or `symbol:` and an SF Symbol name | none | Workspaces → Names and icons |
+| `workspaceIcons` | object, `"1"`…`"10"` → icon | an emoji, or `symbol:`, `app:` or `image:` and a name | none | Workspaces → Names and icons |
 | `showWorkspaceIcons` | boolean | — | `true` | Workspaces → Names and icons → Show workspace icons |
+| `menuBarWorkspaceIcons` | string | `icon`, `iconAndNumber`, `number` | `icon` | Workspaces → Names and icons → In the menu bar |
 | `restoreLayoutOnLaunch` | boolean | — | `false` | General → Startup |
 | `overlayAppearance` | string | `system`, `light`, `dark` | `system` | Appearance → Overlays → Overlay look |
 | `overlayAccentHex` | hex color | — | none (cyan and magenta) | Appearance → Overlays → Overlay accent |

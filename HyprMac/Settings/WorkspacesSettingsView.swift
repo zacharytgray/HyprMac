@@ -33,7 +33,7 @@ struct WorkspacesSettingsView: View {
 
     private var namesCard: some View {
         SettingsCard("Names and icons",
-                     footer: "A name replaces the number in the switch HUD, the menu bar and the workspace pickers. Leave it empty to keep the number. An icon shows beside it in the switch HUD and the workspace overview.") {
+                     footer: "A name replaces the number in the switch HUD, the menu bar and the workspace pickers. Leave it empty to keep the number. An icon shows beside it in the switch HUD and the workspace overview, and in the menu bar.") {
             // 1–5 left, 6–10 right
             HStack(alignment: .top, spacing: HyprSpacing.lg) {
                 nameColumn(Array(Constants.workspaceRange.prefix(5)))
@@ -41,10 +41,18 @@ struct WorkspacesSettingsView: View {
             }
             .padding(HyprSpacing.md)
             SettingsRow("Show workspace icons", icon: "face.smiling",
-                        subtitle: "Off hides them and keeps the ones you picked.", divider: false) {
+                        subtitle: "Off hides them and keeps the ones you picked.",
+                        divider: config.showWorkspaceIcons) {
                 Toggle("", isOn: $config.showWorkspaceIcons)
                     .toggleStyle(HyprToggleStyle())
                     .labelsHidden()
+            }
+            if config.showWorkspaceIcons {
+                SettingsRow("In the menu bar", icon: "menubar.rectangle",
+                            subtitle: "For workspaces that have an icon.", divider: false) {
+                    SettingsSegmented(options: MenuBarIconMode.allCases.map { ($0, $0.displayName) },
+                                      selection: $config.menuBarWorkspaceIcons)
+                }
             }
         }
         .sheet(item: $iconSheetFor) { WorkspaceIconSheet(workspace: $0.id) }

@@ -152,6 +152,8 @@ final class InterfaceSnapshotTests: XCTestCase {
     // up, full screen, and the menu panel's marks, dark and light
     func testRenderMenuBarStrip() throws {
         let entries = MenuBarPresentation.workspaceNumberEntries(active: [2], occupied: [1, 2, 4, 10])
+        let symbols: [Int: WorkspaceIcon] = [1: .symbol("laptopcomputer"), 2: .symbol("briefcase"), 4: .symbol("calendar")]
+        let colors: [Int: WorkspaceIcon] = [1: .app("com.apple.Safari"), 2: .app("com.apple.Terminal"), 4: .emoji("🪟")]
         let cases: [(String, NSImage?)] = [
             ("no scratchpad", MenuBarPresentation.numbersImage(entries)),
             ("parked", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true)),
@@ -159,13 +161,19 @@ final class InterfaceSnapshotTests: XCTestCase {
             ("full screen", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true, fullscreen: true)),
             ("panel, parked", MenuBarPresentation.scratchpadMarkImage(visible: false)),
             ("panel, up", MenuBarPresentation.scratchpadMarkImage(visible: true)),
+            ("symbols", MenuBarPresentation.numbersImage(entries, icons: symbols)),
+            ("and numbers", MenuBarPresentation.numbersImage(entries, icons: symbols, showsNumbers: true)),
+            ("colors", MenuBarPresentation.numbersImage(entries, scratchpadHasWindows: true, icons: colors)),
+            ("and numbers", MenuBarPresentation.numbersImage(entries, icons: colors, showsNumbers: true)),
+            ("compact", MenuBarPresentation.compactIconImage(.symbol("terminal"), maximized: false)),
+            ("maximized", MenuBarPresentation.compactIconImage(.symbol("terminal"), maximized: true)),
         ]
         let strip = VStack(alignment: .leading, spacing: 16) {
             ForEach(Array(cases.enumerated()), id: \.offset) { _, item in
                 HStack(spacing: 16) {
                     Text(item.0).font(.system(size: 13)).frame(width: 110, alignment: .leading)
                     if let image = item.1 {
-                        Image(nsImage: image).renderingMode(.template).resizable()
+                        Image(nsImage: image).renderingMode(image.isTemplate ? .template : .original).resizable()
                             .frame(width: image.size.width * 4, height: image.size.height * 4)
                     }
                 }
@@ -175,7 +183,7 @@ final class InterfaceSnapshotTests: XCTestCase {
         .frame(maxWidth: .infinity, alignment: .leading)
         for dark in [true, false] {
             try render("menu-bar-strip-\(dark ? "dark" : "light")",
-                       strip.background(Color(nsColor: .windowBackgroundColor)), width: 560, dark: dark)
+                       strip.background(Color(nsColor: .windowBackgroundColor)), width: 700, dark: dark)
         }
     }
 
@@ -729,8 +737,14 @@ final class InterfaceSnapshotTests: XCTestCase {
             }
         }
         try render("switch-hud-icons-dark", huds.background(wallpaper), width: 420)
-        try render("workspace-icon-sheet-dark", WorkspaceIconSheet(workspace: 1).background(Color.hyprBackground), width: 440)
-        try render("workspace-icon-sheet-light", WorkspaceIconSheet(workspace: 3).background(Color.hyprBackground), width: 440, dark: false)
+        let apps = InstalledApp.all()
+        for tab in WorkspaceIconSheet.Tab.allCases {
+            for dark in [true, false] {
+                try render("workspace-icon-sheet-\(tab.rawValue.lowercased())-\(dark ? "dark" : "light")",
+                           WorkspaceIconSheet(workspace: 1, tab: tab, apps: apps).background(Color.hyprBackground),
+                           width: 440, dark: dark)
+            }
+        }
     }
 
     // something busy behind the glass renders, in place of a desktop

@@ -312,7 +312,8 @@ enum SettingsSearchIndex {
         .init(title: "Float and tile rules", keywords: "never tile exclude always float app rule window title", section: .tiling),
         // workspaces
         .init(title: "Workspace names", keywords: "rename label workspace", section: .workspaces),
-        .init(title: "Workspace icons", keywords: "icon emoji symbol picture workspace", section: .workspaces),
+        .init(title: "Workspace icons", keywords: "icon emoji symbol picture app logo image workspace", section: .workspaces),
+        .init(title: "Workspace icons in the menu bar", keywords: "icon number indicator status", section: .workspaces),
         .init(title: "Follow a window to its new workspace", keywords: "send move window switch stay focus silent", section: .workspaces),
         .init(title: "Pin apps", keywords: "assign app workspace rule open on", section: .workspaces),
         .init(title: "Scratchpads", keywords: "scratchpad layer custom apps main", section: .workspaces),

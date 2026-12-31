@@ -9,11 +9,15 @@ final class WorkspaceIconTests: XCTestCase {
         """.utf8))
     }
 
+    private let digest = String(repeating: "0a", count: 16)
+
     func testSavedFormsRoundTrip() {
         for (saved, icon) in [("🎵", .emoji("🎵")), ("👩‍💻", .emoji("👩‍💻")), ("🇩🇪", .emoji("🇩🇪")),
                               ("❤️", .emoji("❤️")), ("1️⃣", .emoji("1️⃣")),
                               ("symbol:globe", .symbol("globe")),
-                              ("symbol:building.2", .symbol("building.2"))] as [(String, WorkspaceIcon)] {
+                              ("symbol:building.2", .symbol("building.2")),
+                              ("app:com.apple.Terminal", .app("com.apple.Terminal")),
+                              ("image:glyph-\(digest).png", .image("glyph-\(digest).png"))] as [(String, WorkspaceIcon)] {
             XCTAssertEqual(WorkspaceIcon(saved: saved), icon, saved)
             XCTAssertEqual(icon.saved, saved)
         }
@@ -21,7 +25,8 @@ final class WorkspaceIconTests: XCTestCase {
 
     func testAnythingElseIsNoIcon() {
         for bad in ["", " ", "a", "1", "#", "web", "🎵🎵", "🎵 ", "globe", "symbol:", "symbol:Globe",
-                    "symbol:a b", "symbol:../x", "image:cat"] {
+                    "symbol:a b", "symbol:../x", "image:cat", "image:../\(digest).png", "image:glyph-../../x.png",
+                    "image:other-\(digest).png", "app:", "app:a/b", "app:a b"] {
             XCTAssertNil(WorkspaceIcon(saved: bad), bad)
         }
     }
@@ -43,6 +48,121 @@ final class WorkspaceIconTests: XCTestCase {
         XCTAssertNil(WorkspaceIcon.shown(for: 1, icons: icons, enabled: false))
     }
 
+    func testAnAppOnThisMacHasItsIconAndAMissingOneNone() {
+        XCTAssertNotNil(WorkspaceIcon.app("com.apple.finder").picture)
+        XCTAssertFalse(WorkspaceIcon.app("com.apple.finder").isSingleColor)
+        XCTAssertNil(WorkspaceIcon.shown(for: 1, icons: ["1": "app:com.example.not-here"], enabled: true))
+        XCTAssertNil(WorkspaceIcon.shown(for: 1, icons: ["1": "image:glyph-\(digest).png"], enabled: true))
+    }
+
+    // MARK: - pictures
+
+    private func withFolder(_ body: (URL) throws -> Void) throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkspacePictures-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try body(dir)
+    }
+
+    private func svg(_ shapes: String, in dir: URL) throws -> URL {
+        let url = dir.appendingPathComponent("\(UUID().uuidString).svg")
+        try Data("""
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="12" viewBox="0 0 24 12">\(shapes)</svg>
+        """.utf8).write(to: url)
+        return url
+    }
+
+    func testADrawingInOneShadeIsAGlyphAndTheRestKeepTheirColors() throws {
+        try withFolder { dir in
+            let kept = dir.appendingPathComponent("kept", isDirectory: true)
+            func name(_ shapes: String) throws -> String {
+                try WorkspacePictures.add(try svg(shapes, in: dir), to: kept)
+            }
+            for shade in ["currentColor", "#000", "#fff"] {
+                XCTAssertTrue(WorkspacePictures.isGlyph(try name(#"<circle cx="12" cy="6" r="5" fill="\#(shade)"/>"#)), shade)
+            }
+            for shapes in [##"<circle cx="12" cy="6" r="5" fill="#d00"/>"##,
+                           ##"<circle cx="6" cy="6" r="5" fill="#000"/><circle cx="18" cy="6" r="5" fill="#fff"/>"##] {
+                XCTAssertFalse(WorkspacePictures.isGlyph(try name(shapes)), shapes)
+            }
+        }
+    }
+
+    func testAPictureIsKeptOnceAsASquareUnderANameTheConfigTakes() throws {
+        try withFolder { dir in
+            let kept = dir.appendingPathComponent("kept", isDirectory: true)
+            let source = try svg(##"<rect width="24" height="12" fill="#d00"/>"##, in: dir)
+            let name = try WorkspacePictures.add(source, to: kept)
+            XCTAssertEqual(try WorkspacePictures.add(source, to: kept), name)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: kept.path), [name])
+            XCTAssertEqual(WorkspaceIcon(saved: "image:" + name), .image(name))
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: kept.appendingPathComponent(name))))
+            XCTAssertEqual(bitmap.pixelsWide, WorkspacePictures.pixels)
+            XCTAssertEqual(bitmap.pixelsHigh, WorkspacePictures.pixels)
+            XCTAssertEqual(bitmap.colorAt(x: 128, y: 4)?.alphaComponent, 0, "a wide picture isn't stretched")
+        }
+    }
+
+    func testAFileThatIsNoPictureIsRefused() throws {
+        try withFolder { dir in
+            let kept = dir.appendingPathComponent("kept", isDirectory: true)
+            let text = dir.appendingPathComponent("note.png")
+            try Data("not a picture".utf8).write(to: text)
+            XCTAssertThrowsError(try WorkspacePictures.add(text, to: kept))
+            XCTAssertThrowsError(try WorkspacePictures.add(dir.appendingPathComponent("gone.png"), to: kept))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: kept.path))
+        }
+    }
+
+    // MARK: - installed apps
+
+    func testAppsAreFoundOneFolderDeepOnceAndSorted() throws {
+        try withFolder { dir in
+            func makeApp(_ path: String, _ id: String) throws {
+                let contents = dir.appendingPathComponent(path + "/Contents", isDirectory: true)
+                try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+                try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": id], format: .xml, options: 0)
+                    .write(to: contents.appendingPathComponent("Info.plist"))
+            }
+            try makeApp("Zed.app", "test.zed")
+            try makeApp("Tools/Alpha.app", "test.alpha")
+            try makeApp("Tools/Copy of Zed.app", "test.zed")
+            try makeApp("Tools/Deep/Hidden.app", "test.deep")
+            let apps = InstalledApp.all(in: [dir], extra: [])
+            XCTAssertEqual(apps.map(\.bundleID), ["test.alpha", "test.zed"])
+            XCTAssertEqual(InstalledApp.matches(apps, query: " ALPH ").map(\.bundleID), ["test.alpha"])
+            XCTAssertEqual(InstalledApp.matches(apps, query: " "), apps)
+        }
+    }
+
+    // MARK: - the menu bar
+
+    func testTheStripTakesColorOnlyWhenAnIconHasIt() throws {
+        let entries = MenuBarPresentation.workspaceNumberEntries(active: [1], occupied: [2])
+        func strip(_ icons: [Int: WorkspaceIcon], numbers: Bool = false) throws -> NSImage {
+            try XCTUnwrap(MenuBarPresentation.numbersImage(entries, icons: icons, showsNumbers: numbers))
+        }
+        XCTAssertTrue(try strip([:]).isTemplate)
+        XCTAssertTrue(try strip([1: .symbol("globe")]).isTemplate)
+        XCTAssertFalse(try strip([2: .emoji("🎵")]).isTemplate)
+        XCTAssertFalse(try strip([2: .app("com.apple.finder")]).isTemplate)
+        XCTAssertGreaterThan(try strip([1: .symbol("globe")], numbers: true).size.width,
+                             try strip([1: .symbol("globe")]).size.width)
+        // one this Mac can't draw leaves the number
+        XCTAssertEqual(try strip([1: .app("com.example.not-here")]).size, try strip([:]).size)
+        XCTAssertEqual(try strip([1: .symbol("globe")]).size.height, MenuBarPresentation.numbersBadgeHeight)
+    }
+
+    func testTheCompactIconKeepsTheItemsSize() throws {
+        for maximized in [false, true] {
+            let symbol = try XCTUnwrap(MenuBarPresentation.compactIconImage(.symbol("globe"), maximized: maximized))
+            XCTAssertEqual(symbol.size, MenuBarPresentation.compactCanvasSize)
+            XCTAssertTrue(symbol.isTemplate)
+        }
+        XCTAssertNil(MenuBarPresentation.compactIconImage(.app("com.example.not-here"), maximized: false))
+    }
+
     // MARK: - config.json
 
     func testBadEntriesCostOnlyThemselves() throws {
@@ -50,9 +170,10 @@ final class WorkspaceIconTests: XCTestCase {
         XCTAssertEqual(saved.workspaceIcons, ["7": "🌍", "8": "symbol:no.such.symbol"],
                        "a symbol from a newer macOS stays saved")
         XCTAssertEqual(saved.gapSize, 14)
-        let unreadable = try decode(#""workspaceIcons":["🎵"],"showWorkspaceIcons":"no""#)
+        let unreadable = try decode(#""workspaceIcons":["🎵"],"showWorkspaceIcons":"no","menuBarWorkspaceIcons":"later""#)
         XCTAssertNil(unreadable.workspaceIcons)
         XCTAssertNil(unreadable.showWorkspaceIcons)
+        XCTAssertNil(unreadable.menuBarWorkspaceIcons)
         XCTAssertEqual(unreadable.gapSize, 14)
     }
 
