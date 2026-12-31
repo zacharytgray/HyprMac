@@ -182,6 +182,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         quitCleanlyOnSIGTERM()
 
+        ScreenRecordingAccess.shared.reopenApp = { [weak self] in self?.reopen() }
         if AXIsProcessTrusted() {
             startAfterPermissionGranted()
         } else {
@@ -206,7 +207,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         terminateSignalSource = source
     }
 
-    private func startAfterPermissionGranted() {
+    /// The small setup window closed. Its Screen Recording step was the
+    /// question, so the start doesn't ask again.
+    private func startAfterSetup() {
+        permissionPollTimer?.invalidate()
+        permissionPollTimer = nil
+        guard windowManager == nil else { return }
+        hyprLog(.notice, .lifecycle, "setup done — starting")
+        startAfterPermissionGranted(asksForScreenRecording: false)
+    }
+
+    private func startAfterPermissionGranted(asksForScreenRecording: Bool = true) {
         // bound every synchronous AX round-trip for this process. the
         // macOS default is ~6s per message — one busy app (compiler,
         // hung Electron) parks our main thread that long per call.
@@ -218,21 +229,27 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // a launch while paused removes the remap, which also clears one a
         // killed copy left behind
         KeyRemapper.applyHyprKey(UserConfig.shared.hyprKey, enabled: UserConfig.shared.enabled)
-        startWindowManager()
+        startWindowManager(asksForScreenRecording: asksForScreenRecording && stage?.isShowing != true)
     }
 
     /// Access is missing: poll for the grant once per second and show the
-    /// stage. A fresh install gets all of onboarding from Access; a Mac
-    /// that's already set up gets the Access step alone. On grant the poll
-    /// live-starts HyprMac, with no relaunch.
+    /// stage. A fresh install gets all of onboarding from Access, and the
+    /// grant live-starts HyprMac, with no relaunch. A Mac that's already set
+    /// up gets the small setup window, and HyprMac starts when that closes:
+    /// tiling any sooner would move windows around and over it.
     private func showAccessStage() {
         let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             guard AXIsProcessTrusted() else { return }
-            hyprLog(.notice, .lifecycle, "AX permission granted — starting")
-            self?.permissionPollTimer?.invalidate()
-            self?.permissionPollTimer = nil
-            self?.startAfterPermissionGranted()
-            self?.stage?.noteAccessGranted()
+            guard let self else { return }
+            self.permissionPollTimer?.invalidate()
+            self.permissionPollTimer = nil
+            if self.stage?.accessOnly == true {
+                hyprLog(.notice, .lifecycle, "AX permission granted — starting once setup is done")
+            } else {
+                hyprLog(.notice, .lifecycle, "AX permission granted — starting")
+                self.startAfterPermissionGranted()
+            }
+            self.stage?.noteAccessGranted()
         }
         RunLoop.main.add(timer, forMode: .common)
         permissionPollTimer = timer
@@ -247,7 +264,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Construct `WindowManager`, start it when the user has not
     /// disabled HyprMac in config, and run the first-launch /
     /// version-bump welcome decision.
-    func startWindowManager() {
+    func startWindowManager(asksForScreenRecording: Bool = true) {
         let config = UserConfig.shared
         windowManager = WindowManager(config: config)
         #if !HYPRMAC_DEBUG_VARIANT
@@ -258,13 +275,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.showTutorial()
         }
         windowManager?.holdsNotices = { [weak self] in self?.stage?.isShowing == true }
-        ScreenRecordingAccess.shared.reopenApp = { [weak self] in self?.reopen() }
         // a tutorial cut short by a crash can leave its practice app's rule
         PracticeSession.removeRules(bundleID: PracticeSession.helperBundleID, from: config)
         // and its saved desk, which is dropped rather than put back
         windowManager?.discardTutorialDesk()
         if config.enabled {
-            windowManager?.start()
+            windowManager?.start(asksForScreenRecording: asksForScreenRecording)
         }
         checkFirstLaunchOrUpdate()
     }
@@ -395,6 +411,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             if session?.tutorialStarted == true { self?.windowManager?.restoreDeskAfterTutorial() }
             self?.stage = nil
             self?.windowManager?.checkSwipeConflicts()
+            if session?.accessOnly == true { self?.startAfterSetup() }
         }
         session.onQuit = { [weak self] in
             self?.permissionPollTimer?.invalidate()

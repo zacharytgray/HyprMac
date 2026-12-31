@@ -1425,7 +1425,7 @@ outline's hooks (`followMovedWindows`). While it shows, the dim keeps the floate
 cutout and the outline draws whole.
 
 Two looks. Screen Recording picks one; turning the switch on asks for it
-(`CGRequestScreenCaptureAccess`), and so does a launch with the switch on. macOS shows its
+(`CGRequestScreenCaptureAccess`), and so does a launch with the switch on. With the setup window up its own step asks instead. macOS shows its
 prompt only once.
 
 - `live`: a ScreenCaptureKit picture of the floater, with Screen Recording. A stream runs
@@ -1443,7 +1443,7 @@ Where the switch gets turned on, and what each place shows (`ScreenRecordingAcce
 
 - Onboarding's Make it yours has it preselected on, marked Recommended. It writes the
   config only when the step ends, so macOS asks for Screen Recording then. Without a
-  usable grant the step turns into "One more step: Screen Recording" (the stage drops to
+  usable grant the step turns into "Optional: Screen Recording" (the stage drops to
   the normal level so System Settings shows), with Back, Continue Without It, and Reopen
   HyprMac. Picking the tutorial sets `openTutorialAfterReopen` in local defaults, so a
   reopen, ours or macOS's own Quit & Reopen, lands in it.

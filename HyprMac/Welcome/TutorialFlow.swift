@@ -111,7 +111,7 @@ final class StageSession: ObservableObject {
     var isShowing: Bool { controller.window != nil }
 
     func show() {
-        controller.show(StageFlowView(session: self), level: level)
+        controller.show(StageFlowView(session: self), level: level, compact: accessOnly)
         addEscMonitor()
         if case .tutorial = screen { noteTutorialStart() }
         // a resumed run can start on a practice lesson
@@ -135,7 +135,11 @@ final class StageSession: ObservableObject {
     func nextOnboardingStep() {
         guard case let .onboarding(step) = screen else { return }
         onboardingDone.insert(step)
-        if accessOnly { return close() }
+        if accessOnly {
+            // optional, so only when a setting uses it
+            guard needsScreenRecording else { return close() }
+            return awaitScreenRecording(takeTutorial: false)
+        }
         let built = Self.builtOnboarding
         if let index = built.firstIndex(of: step), index + 1 < built.count {
             go(to: .onboarding(built[index + 1]))
@@ -161,14 +165,8 @@ final class StageSession: ObservableObject {
     /// Screen Recording not usable yet, the step shows the permission first.
     func finishOnboarding(takeTutorial: Bool) {
         config.keepFloatingWindowsInFront = keepFloatersInFront
-        if keepFloatersInFront, !screenRecording.isGrantedHere {
-            hyprLog(.notice, .lifecycle, "onboarding: floaters in front on, waiting on screen recording")
-            awaitingScreenRecording = takeTutorial
-            controller.window?.level = level
-            // back in front once System Settings has turned it on
-            screenRecordingWatch = screenRecording.$state.dropFirst().removeDuplicates()
-                .filter { $0 == .granted || $0 == .needsReopen }
-                .sink { [weak self] _ in self?.controller.bringToFront() }
+        if needsScreenRecording {
+            awaitScreenRecording(takeTutorial: takeTutorial)
             // a reopen on the way, ours or macOS's own, lands in the tutorial
             if takeTutorial { resumeDefaults.set(true, forKey: AppDelegate.tutorialAfterReopenKey) }
             return
@@ -176,10 +174,27 @@ final class StageSession: ObservableObject {
         completeOnboarding(takeTutorial: takeTutorial)
     }
 
+    /// A setting uses Screen Recording, and this copy can't.
+    var needsScreenRecording: Bool { !ScreenRecordingUse.uses(config).isEmpty && !screenRecording.isGrantedHere }
+
+    private func awaitScreenRecording(takeTutorial: Bool) {
+        hyprLog(.notice, .lifecycle, "onboarding: waiting on screen recording")
+        awaitingScreenRecording = takeTutorial
+        controller.window?.level = level
+        // back in front once System Settings has turned it on
+        screenRecordingWatch = screenRecording.$state.dropFirst().removeDuplicates()
+            .filter { $0 == .granted || $0 == .needsReopen }
+            .sink { [weak self] _ in self?.controller.bringToFront() }
+    }
+
     /// Past the Screen Recording question: granted, or going on without it.
     /// The switch stays on; a covered floater shows a card until the grant.
     func continuePastScreenRecording() {
         guard let takeTutorial = awaitingScreenRecording else { return }
+        if accessOnly {
+            stopAwaitingScreenRecording()
+            return close()
+        }
         completeOnboarding(takeTutorial: takeTutorial)
     }
 
@@ -442,13 +457,21 @@ struct StageFlowView: View {
 
     var body: some View {
         switch session.screen {
+        case .onboarding(.access) where session.awaitingScreenRecording != nil:
+            ScreenRecordingStepView(access: session.screenRecording,
+                                    uses: ScreenRecordingUse.uses(session.config),
+                                    takeTutorial: false, standalone: true,
+                                    onBack: { session.backFromScreenRecording() },
+                                    onContinue: { session.continuePastScreenRecording() })
         case .onboarding(.access):
             AccessStepView(model: session.access,
                            onGrant: { session.grantAccess() },
                            onQuit: { session.onQuit() },
                            onNext: { session.nextOnboardingStep() },
-                           nextTitle: session.accessOnly ? "Done" : "Next: \(nextOnboardingLabel)",
-                           standalone: session.accessOnly)
+                           nextTitle: !session.accessOnly ? "Next: \(nextOnboardingLabel)"
+                               : session.needsScreenRecording ? "Next: Screen Recording" : "Done",
+                           standalone: session.accessOnly,
+                           standaloneCounter: session.needsScreenRecording ? "1 of 2 · Required" : "Required")
         case .onboarding(.hyprKey):
             HyprKeyPickerView(watcher: session.hyprKeyHold,
                               completed: session.onboardingDone,
@@ -456,6 +479,7 @@ struct StageFlowView: View {
         case .onboarding:
             if let takeTutorial = session.awaitingScreenRecording {
                 ScreenRecordingStepView(access: session.screenRecording,
+                                        uses: ScreenRecordingUse.uses(session.config),
                                         completed: session.onboardingDone,
                                         takeTutorial: takeTutorial,
                                         onBack: { session.backFromScreenRecording() },

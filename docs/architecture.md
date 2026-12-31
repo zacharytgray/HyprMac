@@ -1850,6 +1850,10 @@ on one Mac each run their own copy.
   after × still counts that launch. The Access step's own poll leaves the
   check alone while the flow runs. The panel is navy in light and dark,
   for every caller.
+  The Screen Recording step uses the same panel (`Target.screenRecording`).
+  There System Settings stays open on the grant, since it offers to reopen
+  HyprMac, and with macOS's own prompt up the panel waits for its button to
+  open the list.
   Accessibility also covers the physical Caps Lock read above: macOS
   treats an app with Accessibility as having Input Monitoring, so there is
   no second permission to grant.
@@ -1886,7 +1890,7 @@ config.json that was there when `UserConfig` loaded it
 | --- | --- |
 | Fresh install, no access | The stage: onboarding from Access, then Hypr key, Make it yours, and the tutorial offer |
 | Fresh install, access already there | Onboarding from Hypr key |
-| Set up, no access (revoked, or a new copy) | The Access step alone (`StageSession.accessOnly`), with Done, then nothing else |
+| Set up, no access (revoked, or a new copy) | The Access step alone (`StageSession.accessOnly`) in a small window, then the optional Screen Recording step if a setting uses it (`ScreenRecordingUse`). `WindowManager` is created when the window closes (`AppDelegate.startAfterSetup`), so nothing tiles over it |
 | Set up, new version | What's New (`Welcome/WhatsNewView.swift`), release app only |
 | Set up, same version | Nothing |
 

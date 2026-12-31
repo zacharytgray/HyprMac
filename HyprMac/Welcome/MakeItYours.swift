@@ -247,14 +247,16 @@ struct MakeItYoursView: View {
 
 // MARK: - screen recording
 
-/// Make it yours ended with Keep floating windows in front on and Screen
-/// Recording not usable yet. macOS asked as the step ended; this shows the
-/// grant, then a reopen when the running copy can't see it. Going on
-/// without it keeps the switch on, with the icon-and-title card.
+/// Setup's last step, optional: a setting uses Screen Recording and this
+/// copy can't yet. It shows what that turns on, the grant, then a reopen when
+/// the running copy can't see it. Going on without it changes no setting.
 struct ScreenRecordingStepView: View {
     @ObservedObject var access: ScreenRecordingAccess
+    let uses: [ScreenRecordingUse]
     var completed: Set<OnboardingStep> = [.access, .hyprKey]
     let takeTutorial: Bool
+    /// after the Access step alone, on a Mac that's already set up
+    var standalone = false
     let onBack: () -> Void
     let onContinue: () -> Void
 
@@ -264,45 +266,68 @@ struct ScreenRecordingStepView: View {
         TutorialStage(
             step: OnboardingStep.makeItYours,
             completed: completed,
-            counter: OnboardingStep.makeItYours.counterLabel,
-            note: state == .granted ? nil : "Settings → Tiling has this later",
+            counter: standalone ? "2 of 2 · Optional" : OnboardingStep.makeItYours.counterLabel,
             canContinue: state != .notGranted,
             exit: StageAction(title: "Back", action: onBack),
             secondary: state == .granted ? nil : StageAction(title: "Continue Without It", action: onContinue),
-            next: next
+            next: next,
+            showsRail: !standalone
         ) {
             VStack(spacing: 0) {
-                Text("One more step: Screen Recording")
+                Text("Optional: Screen Recording")
                     .font(.system(size: 30, weight: .semibold))
                     .foregroundStyle(TutorialStageColor.text)
-                Text("Keeping floating windows in front needs Screen Recording, because macOS has no other way to do this. HyprMac shows a live picture of a covered floating window. It never saves that picture or sends it anywhere.")
+                Text("Tiling works without it. HyprMac uses it only to show pictures of your windows on this screen. It never saves them or sends them anywhere.")
                     .font(.system(size: 14))
                     .foregroundStyle(TutorialStageColor.quiet)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 8)
 
-                TutorialTaskCard(tasks: tasks)
-                    .padding(.top, 34)
+                usesCard
+                    .padding(.top, 28)
 
-                HStack(spacing: 8) {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 12))
-                        .foregroundStyle(TutorialStageColor.faint)
-                        .accessibilityHidden(true)
-                    Text("Without it, a covered floating window shows its app icon and title instead. Turn the switch off in Settings → Tiling to keep the old behavior.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(TutorialStageColor.quiet)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 4)
-                .padding(.top, 14)
+                TutorialTaskCard(heading: "To turn it on", tasks: tasks)
+                    .padding(.top, 14)
             }
             .frame(width: 560)
         }
         .onAppear { access.startWatching() }
-        .onDisappear { access.stopWatching() }
+        .onDisappear {
+            access.stopWatching()
+            AccessibilityDragHelper.shared.stop(.screenRecording)
+        }
+    }
+
+    private var usesCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("What it adds")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(TutorialStageColor.text)
+            ForEach(uses, id: \.title) { use in
+                HStack(alignment: .top, spacing: 9) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(TutorialStageColor.cyan)
+                        .frame(width: 16)
+                        .padding(.top, 1)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(use.title)
+                            .font(.system(size: 13))
+                            .foregroundStyle(TutorialStageColor.text)
+                        Text(use.without)
+                            .font(.system(size: 11))
+                            .foregroundStyle(TutorialStageColor.quiet)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(EdgeInsets(top: 14, leading: 18, bottom: 14, trailing: 18))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .tutorialGlass(cornerRadius: 14)
     }
 
     private var finishTitle: String { takeTutorial ? "Take the Tutorial (about 5 min)" : "Done" }
@@ -318,10 +343,10 @@ struct ScreenRecordingStepView: View {
     private var tasks: [TutorialTask] {
         [
             TutorialTask(title: "Turn on HyprMac in Screen Recording",
-                         detail: "macOS asked just now. Choose Open System Settings and turn on HyprMac. Missed it? Open the list here.",
+                         detail: "If macOS asks, choose Open System Settings. Then drag the HyprMac icon into the list, or turn on its switch if it’s there.",
                          done: state != .notGranted,
                          trailing: state == .notGranted
-                            ? AnyView(StageSecondaryButton("Open Screen Recording") { access.openSettings() })
+                            ? AnyView(StageSecondaryButton(access.hasAsked ? "Open Again" : "Open Screen Recording") { access.ask() })
                             : nil),
             TutorialTask(title: "Reopen HyprMac",
                          detail: takeTutorial

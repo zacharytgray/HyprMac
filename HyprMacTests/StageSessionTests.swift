@@ -11,6 +11,67 @@ final class StageSessionTests: XCTestCase {
         XCTAssertTrue(granted.onboardingDone.contains(.access))
     }
 
+    /// The Access step alone, with Keep floating windows in front as given.
+    private func accessAlone(floatersInFront: Bool, granted: Bool) throws -> (StageSession, () -> Bool) {
+        let (config, dir) = try tempConfig()
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        config.keepFloatingWindowsInFront = floatersInFront
+        let access = ScreenRecordingAccess()
+        access.inProcess = { granted }
+        access.freshCheck = { $0(false) }
+        let session = StageSession.accessOnly()
+        session.config = config
+        session.screenRecording = access
+        var closed = false
+        session.onClose = { closed = true }
+        return (session, { closed })
+    }
+
+    func testAccessAloneOffersScreenRecordingOnlyWhenASettingUsesIt() throws {
+        for (floaters, granted) in [(false, false), (true, true)] {
+            let (session, isClosed) = try accessAlone(floatersInFront: floaters, granted: granted)
+            session.nextOnboardingStep()
+            XCTAssertNil(session.awaitingScreenRecording)
+            XCTAssertTrue(isClosed())
+        }
+        let (session, isClosed) = try accessAlone(floatersInFront: true, granted: false)
+        session.nextOnboardingStep()
+        XCTAssertEqual(session.awaitingScreenRecording, false)
+        XCTAssertFalse(isClosed())
+        session.continuePastScreenRecording()
+        XCTAssertTrue(isClosed(), "it is optional")
+        XCTAssertEqual(session.screen, .onboarding(.access), "never on to steps that change settings")
+    }
+
+    func testAskingShowsThePromptOrTheListButNotBoth() {
+        for prompts in [true, false] {
+            let access = ScreenRecordingAccess()
+            var windows: Set<CGWindowID> = [1], asked = 0, opened = 0, later: [() -> Void] = [], panels = 0
+            access.systemWindows = { windows }
+            access.request = { asked += 1; if prompts { windows.insert(2) } }
+            access.showDragPanel = { opensList, _ in panels += 1; if opensList { opened += 1 } }
+            access.schedule = { later.append($1) }
+            access.ask()
+            later.forEach { $0() }
+            XCTAssertEqual(asked, 1)
+            XCTAssertEqual(opened, prompts ? 0 : 1)
+            access.ask()
+            XCTAssertEqual(asked, 1, "again goes straight to the list")
+            XCTAssertEqual(opened, prompts ? 1 : 2)
+            XCTAssertEqual(panels, 2, "the icon to drag comes either way")
+        }
+    }
+
+    func testTheSmallSetupWindowIsCenteredAndFitsTheScreen() {
+        let visible = CGRect(x: -2560, y: 0, width: 2560, height: 1410)
+        let frame = TutorialWindowController.compactFrame(in: visible)
+        XCTAssertEqual(frame.size, TutorialWindowController.compactSize)
+        XCTAssertEqual(frame.midX, visible.midX)
+        XCTAssertEqual(frame.midY, visible.midY)
+        let small = CGRect(x: 0, y: 40, width: 640, height: 480)
+        XCTAssertEqual(TutorialWindowController.compactFrame(in: small), small)
+    }
+
     func testBackNeverReturnsToAccess() {
         let session = StageSession.onboarding(accessGranted: false)
         XCTAssertFalse(session.canGoBack)

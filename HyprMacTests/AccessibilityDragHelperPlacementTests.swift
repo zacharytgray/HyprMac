@@ -63,4 +63,16 @@ final class AccessibilityDragHelperPlacementTests: XCTestCase {
             settings: CGRect(x: 1400, y: 300, width: 740, height: 600), panel: panel, visible: visible)
         XCTAssertEqual(rightEdge.x, 1512 - Placement.padding - Placement.iconSize - gap)
     }
+
+    /// Turning Screen Recording on makes System Settings offer to reopen
+    /// HyprMac, and macOS's own prompt may come first.
+    func testScreenRecordingKeepsSystemSettingsOpenAndWaitsLonger() {
+        let access = AccessibilityDragHelper.Target.accessibility
+        let recording = AccessibilityDragHelper.Target.screenRecording
+        XCTAssertTrue(access.quitsSettings)
+        XCTAssertFalse(recording.quitsSettings)
+        XCTAssertGreaterThan(recording.windowTimeout, access.windowTimeout)
+        XCTAssertEqual(access.settingsURL?.query, "Privacy_Accessibility")
+        XCTAssertEqual(recording.settingsURL?.query, "Privacy_ScreenCapture")
+    }
 }

@@ -47,6 +47,7 @@ struct AccessStepView: View {
     var nextTitle = "Next: \(OnboardingStep.hyprKey.railLabel)"
     /// access alone, for a Mac that's already set up: no rail, no counter
     var standalone = false
+    var standaloneCounter = "Required"
 
     private let poll = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -54,7 +55,7 @@ struct AccessStepView: View {
         TutorialStage(
             step: OnboardingStep.access,
             completed: model.granted ? [.access] : [],
-            counter: standalone ? "" : OnboardingStep.access.counterLabel,
+            counter: standalone ? standaloneCounter : OnboardingStep.access.counterLabel,
             progress: model.granted ? "Access granted" : nil,
             canContinue: model.granted,
             // no esc: quitting by accident would lose the user
@@ -66,7 +67,8 @@ struct AccessStepView: View {
                 Text(model.granted ? "HyprMac can manage your windows" : "Let HyprMac move your windows")
                     .font(.system(size: 30, weight: .semibold))
                     .foregroundStyle(TutorialStageColor.text)
-                Text("Tiling moves and resizes other apps’ windows. macOS allows that only for apps in its Accessibility list. HyprMac starts the moment it’s there, with no restart.")
+                Text("Tiling moves and resizes other apps’ windows. macOS allows that only for apps in its Accessibility list. "
+                     + (standalone ? "Your windows stay put until you finish here." : "HyprMac starts the moment it’s there, with no restart."))
                     .font(.system(size: 14))
                     .foregroundStyle(TutorialStageColor.quiet)
                     .multilineTextAlignment(.center)
