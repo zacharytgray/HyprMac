@@ -581,7 +581,7 @@ final class FloaterStandIn {
         stream.onFrame = { [weak self, weak entry, weak stream] surface in
             guard let self, let entry, let stream, entry.stream === stream else { return }
             let first = !entry.view.hasPicture
-            entry.view.setSurface(surface)
+            entry.view.setSurface(surface, crop: stream.crop(for: entry.floater.frame.size))
             entry.view.setLive(self.mode == .live)
             if first { self.panelsChanged() }
         }
@@ -721,12 +721,15 @@ final class StandInView: NSView {
         needsLayout = true
     }
 
-    func setSurface(_ surface: IOSurface) {
+    /// - Parameter crop: the part of the picture that is the floater, in
+    ///   unit coordinates. An alert's comes with its shadow around it.
+    func setSurface(_ surface: IOSurface, crop: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) {
         self.surface = surface
         frozen = nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         liveLayer.contents = surface
+        liveLayer.contentsRect = crop
         CATransaction.commit()
     }
 
@@ -805,13 +808,34 @@ final class StandInStream: NSObject, SCStreamOutput, SCStreamDelegate {
     private var frames = 0
     private var startedAt: CFAbsoluteTime = 0
 
-    init(windowID: CGWindowID) {
+    // an alert is drawn in another window, larger all round
+    private let host: AlertHosts.Host?
+
+    init(windowID: CGWindowID, host: AlertHosts.Host? = nil) {
         self.windowID = windowID
+        self.host = host ?? AlertHosts.shared.host(of: windowID)
+    }
+
+    /// The size of the window captured for a floater of `size`.
+    func pictureSize(for size: CGSize) -> CGSize {
+        let margin = host?.margin ?? 0
+        return CGSize(width: size.width + 2 * margin, height: size.height + 2 * margin)
+    }
+
+    /// Where the floater is in that picture, in unit coordinates.
+    func crop(for size: CGSize) -> CGRect {
+        guard let margin = host?.margin, size.width > 0, size.height > 0 else {
+            return CGRect(x: 0, y: 0, width: 1, height: 1)
+        }
+        let whole = pictureSize(for: size)
+        return CGRect(x: margin / whole.width, y: margin / whole.height,
+                      width: size.width / whole.width, height: size.height / whole.height)
     }
 
     func start(size: CGSize, scale: CGFloat) {
         startedAt = CFAbsoluteTimeGetCurrent()
-        let id = windowID
+        let id = host?.id ?? windowID
+        let size = pictureSize(for: size)
         SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { [weak self] content, error in
             DispatchQueue.main.async {
                 guard let self, !self.stopped else { return }
@@ -868,7 +892,7 @@ final class StandInStream: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func resize(to size: CGSize, scale: CGFloat) {
         guard let stream, !stopped else { return }
-        stream.updateConfiguration(Self.configuration(size: size, scale: scale)) { _ in }
+        stream.updateConfiguration(Self.configuration(size: pictureSize(for: size), scale: scale)) { _ in }
     }
 
     func stop() {

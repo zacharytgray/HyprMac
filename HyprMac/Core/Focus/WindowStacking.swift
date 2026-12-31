@@ -93,7 +93,8 @@ enum WindowStacking {
               let array = create(CGWindowListOption([.optionOnScreenOnly, .excludeDesktopElements]).rawValue,
                                  kCGNullWindowID)?.takeRetainedValue() else { return nil }
         return (0..<CFArrayGetCount(array)).map {
-            CGWindowID(truncatingIfNeeded: UInt(bitPattern: CFArrayGetValueAtIndex(array, $0)))
+            AlertHosts.shared.managedID(
+                CGWindowID(truncatingIfNeeded: UInt(bitPattern: CFArrayGetValueAtIndex(array, $0))))
         }
     }
 
@@ -134,8 +135,9 @@ enum WindowStacking {
         return out
     }
 
+    /// The window an alert is drawn in comes back as the alert (`AlertHosts`).
     static func decode(_ raw: [[String: Any]]) -> [StackedWindow] {
-        raw.compactMap(StackedWindow.init(info:))
+        raw.compactMap(StackedWindow.init(info:)).map(AlertHosts.shared.managed)
     }
 
     /// Whether the window server still has `id`, off screen, while `pid`

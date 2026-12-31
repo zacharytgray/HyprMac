@@ -2393,6 +2393,17 @@ auto-float pop-up: '' (20540) local.example subrole=AXDialog modal=true — floa
 pop-up gone: 20540 (local.example) — forgotten with its floating state, no ghost
 ```
 
+On macOS 27 a standard alert is drawn in a second window (`AlertHosts`). The
+walk that first sees one logs the pair, right before its `pop-up admitted`:
+
+```
+alert window: wid=62247 pid=94589 is drawn in 62248, 75 pt larger on each side
+```
+
+An alert that logs `AX filter dropped … reason=noVisibleWindow` and never the
+line above is one HyprMac can't pair: compare its frame with the app's other
+windows in the window list.
+
 When the focused pop-up closes, `[notice] [focus]` says HyprMac left the
 keyboard where macOS put it instead of refocusing under the cursor:
 

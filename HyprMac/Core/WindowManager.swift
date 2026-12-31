@@ -615,7 +615,7 @@ class WindowManager {
             guard let self else { return 0 }
             let number = NSWindow.windowNumber(at: self.displayManager.flippedY(point),
                                                belowWindowWithWindowNumber: 0)
-            return CGWindowID(clamping: number)
+            return AlertHosts.shared.managedID(CGWindowID(clamping: number))
         }
         mouseTracker.primaryScreenHeight = { [weak self] in self?.displayManager.primaryScreenHeight ?? 0 }
         mouseTracker.screenAt = { [weak self] pt in self?.displayManager.screen(at: pt) }

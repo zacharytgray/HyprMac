@@ -665,6 +665,12 @@ class AccessibilityManager {
                         if isQuickLook { return ownCG?.facts }
                         popUpID = self.windowID(for: axWin)
                         popUpCG = popUpID.flatMap { id in cgEntries.first { $0.windowID == id } }
+                        if popUpCG == nil, let id = popUpID,
+                           let hosted = self.hostedAlert(id, pid: pid, cgEntries: cgEntries, axWindows: axWindows) {
+                            popUpCG = hosted.window
+                            // the position fallback must not hand it out
+                            usedIDs.insert(hosted.hostID)
+                        }
                         return popUpCG?.facts
                     },
                     // an accessory app's standard window only, after cgWindow
@@ -826,6 +832,7 @@ class AccessibilityManager {
             }
             noteWalkLines(lines, pid: pid)
         }
+        AlertHosts.shared.prune { self.cgWindowOwner($0) != nil }
         quickLookVerdicts = quickLookVerdicts.filter { quickLookSeen.contains($0.key) }
         let runningPIDs = Set(apps.map(\.processIdentifier))
         stallBackoff.retain(runningPIDs)
@@ -849,6 +856,27 @@ class AccessibilityManager {
         hyprLog(.debug, .discovery, "AX walk: apps=\(apps.count) windows=\(windows.count) unreadable=\(unreadable.count) \(Int((lastWalkDuration * 1000).rounded()))ms"
                 + (skipped.isEmpty ? "" : " skipped=\(skipped)"))
         return windows
+    }
+
+    /// A dialog whose own window is not on screen, as the window it is drawn
+    /// in shows it (`AlertHosts`). nil when the app shows no such window:
+    /// the dialog is not up yet.
+    private func hostedAlert(_ id: CGWindowID, pid: pid_t, cgEntries: [CGWindowInfo],
+                             axWindows: [AXUIElement]) -> (window: CGWindowInfo, hostID: CGWindowID)? {
+        guard let own = WindowStacking.describe([id]).first(where: { $0.windowID == id }) else { return nil }
+        let windows = cgEntries.map {
+            StackedWindow(windowID: $0.windowID, ownerPID: pid, layer: $0.layer, bounds: $0.bounds, alpha: $0.alpha)
+        }
+        guard let host = AlertHosts.host(of: own, among: windows,
+                                         named: Set(axWindows.compactMap { windowID(for: $0) })),
+              let entry = cgEntries.first(where: { $0.windowID == host.id }) else { return nil }
+        if AlertHosts.shared.host(of: id) != host {
+            AlertHosts.shared.record(host, for: id)
+            hyprLog(.notice, .discovery, "alert window: wid=\(id) pid=\(pid) is drawn in \(host.id),"
+                    + " \(Int(host.margin)) pt larger on each side")
+        }
+        return (CGWindowInfo(windowID: id, bounds: entry.bounds.insetBy(dx: host.margin, dy: host.margin),
+                             alpha: entry.alpha, name: entry.name, layer: entry.layer), host.id)
     }
 
     /// Log one app's walk lines that are new since its last read, and
