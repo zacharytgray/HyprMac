@@ -173,8 +173,43 @@ final class WorkspaceIconTests: XCTestCase {
             let compact = try XCTUnwrap(MenuBarPresentation.compactIconImage(icon, maximized: false, inBarColor: true))
             XCTAssertTrue(compact.isTemplate, icon.saved)
         }
-        XCTAssertNil(WorkspaceIcon.symbol("globe").glyph, "one color already")
-        XCTAssertNil(WorkspaceIcon.app("com.example.not-here").glyph)
+    }
+
+    func testBarImagesAreMadeOnceInTheBackgroundAndKept() throws {
+        var queued: [() -> Void] = []
+        var made: [WorkspaceIcon] = []
+        let images = WorkspaceIconImages(work: { queued.append($0) }, make: { key in
+            made.append(key.icon)
+            return key.icon == .emoji("🎵") ? .init(image: NSImage(), isSingleColor: false) : nil
+        })
+        let wanted: Set<WorkspaceIcon> = [.symbol("globe"), .emoji("🎵"), .app("com.example.not-here")]
+        let ready = expectation(description: "ready")
+        func ask() -> Set<WorkspaceIcon> { images.ready(wanted, inBarColor: true) { ready.fulfill() } }
+
+        XCTAssertEqual(ask(), [.symbol("globe")], "a symbol needs no image")
+        XCTAssertEqual(ask(), [.symbol("globe")])
+        XCTAssertEqual(queued.count, 1, "asked twice, made once")
+        XCTAssertEqual(made, [], "nothing is made on the caller's turn")
+        queued.forEach { $0() }
+        wait(for: [ready], timeout: 5)
+
+        XCTAssertEqual(ask(), wanted, "one that can't be drawn isn't tried again")
+        XCTAssertNotNil(images.entry(.emoji("🎵"), inBarColor: true))
+        XCTAssertNil(images.entry(.app("com.example.not-here"), inBarColor: true))
+        XCTAssertEqual(queued.count, 1)
+        XCTAssertEqual(made.count, 2)
+        // the color version is another image
+        XCTAssertFalse(images.ready(wanted, inBarColor: false) {}.contains(.emoji("🎵")))
+    }
+
+    func testABarImageIsASmallBitmap() throws {
+        let color = try XCTUnwrap(WorkspaceIconImages.make(.init(icon: .app("com.apple.finder"), inBarColor: false)))
+        XCTAssertFalse(color.isSingleColor)
+        XCTAssertEqual(color.image.size, NSSize(width: 64, height: 64))
+        XCTAssertEqual(color.image.representations.count, 1)
+        XCTAssertTrue(try XCTUnwrap(WorkspaceIconImages.make(.init(icon: .app("com.apple.finder"), inBarColor: true))).isSingleColor)
+        XCTAssertNil(WorkspaceIconImages.make(.init(icon: .symbol("globe"), inBarColor: true)))
+        XCTAssertNil(WorkspaceIconImages.make(.init(icon: .app("com.example.not-here"), inBarColor: false)))
     }
 
     // a rounded tile with a mark on it, as app icons are

@@ -308,6 +308,8 @@ class MenuBarState: ObservableObject {
     @Published var scratchpadHasWindows = false
     /// Whether the scratchpad layer is currently summoned (filled mark).
     @Published var scratchpadVisible = false
+    /// Goes up when menu bar icons made in the background are ready to draw.
+    @Published var iconsMade = 0
 }
 
 struct MenuBarMonitorSnapshot: Equatable, Identifiable {
@@ -548,22 +550,8 @@ enum MenuBarPresentation {
         let isSingleColor: Bool
 
         init?(_ icon: WorkspaceIcon, side: CGFloat, inBarColor: Bool) {
-            if inBarColor, let glyph = icon.glyph {
-                // cut to its edges, so it needs a little room of its own
-                let scale = side * 0.92 / max(glyph.size.width, glyph.size.height)
-                image = glyph
-                size = NSSize(width: glyph.size.width * scale, height: glyph.size.height * scale)
+            if case .symbol(let name) = icon {
                 isSingleColor = true
-                return
-            }
-            isSingleColor = icon.isSingleColor
-            switch icon {
-            case .emoji(let emoji):
-                let text = NSAttributedString(string: emoji, attributes: [.font: NSFont.systemFont(ofSize: side * 0.88)])
-                let size = text.size()
-                image = NSImage(size: size, flipped: false) { text.draw(in: $0); return true }
-                self.size = size
-            case .symbol(let name):
                 let config = NSImage.SymbolConfiguration(pointSize: side * 0.88, weight: .medium)
                 guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
                     .withSymbolConfiguration(config) else { return nil }
@@ -571,11 +559,20 @@ enum MenuBarPresentation {
                 let scale = min(1, side / max(symbol.size.height, 1))
                 image = symbol
                 size = NSSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
-            case .app, .image:
-                guard let picture = icon.picture else { return nil }
-                image = picture
-                size = NSSize(width: side, height: side)
+                return
             }
+            guard let entry = WorkspaceIconImages.shared.entry(icon, inBarColor: inBarColor) else { return nil }
+            image = entry.image
+            isSingleColor = entry.isSingleColor
+            // a shape is cut to its edges, so it needs a little room of its own
+            let isCut = entry.isSingleColor && !icon.isSingleColor
+            var scale = side * (isCut ? 0.92 : 1) / max(image.size.width, image.size.height)
+            // an emoji is as tall as its line of text, as beside a number
+            if case .emoji(let emoji) = icon, !isCut {
+                let line = NSAttributedString(string: emoji, attributes: [.font: NSFont.systemFont(ofSize: side * 0.88)])
+                scale = line.size().height / image.size.height
+            }
+            size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
         }
     }
 
@@ -794,8 +791,17 @@ struct WorkspaceIndicatorLabel: View {
         .onAppear { SettingsWindow.openWindow = openWindow }
     }
 
+    // the number stands in while an icon is being made
     private func menuBarIcon(_ workspace: Int) -> WorkspaceIcon? {
-        config.menuBarWorkspaceIcons == .number ? nil : config.workspaceIcon(workspace)
+        guard config.menuBarWorkspaceIcons != .number, let icon = config.workspaceIcon(workspace),
+              !readyIcons([icon]).isEmpty else { return nil }
+        return icon
+    }
+
+    private func readyIcons(_ icons: Set<WorkspaceIcon>) -> Set<WorkspaceIcon> {
+        WorkspaceIconImages.shared.ready(icons, inBarColor: config.menuBarIconsInBarColor) {
+            MenuBarState.shared.iconsMade += 1
+        }
     }
 
     private var menuBarIcons: [Int: WorkspaceIcon] {

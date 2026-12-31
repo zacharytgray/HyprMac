@@ -64,7 +64,7 @@ enum WorkspaceIcon: Equatable, Hashable {
         }
     }
 
-    // kept for the run: the menu bar draws them on every update
+    // for Settings and the overlays. the menu bar has WorkspaceIconImages
     private static let pictures = NSCache<NSString, NSImage>()
 
     /// The app's icon or the picture. nil for the other kinds, and for one
@@ -84,25 +84,6 @@ enum WorkspaceIcon: Equatable, Hashable {
         }
         if let image { Self.pictures.setObject(image, forKey: saved as NSString) }
         return image
-    }
-
-    private static let glyphs = NSCache<NSString, NSImage>()
-
-    /// An icon with its own colors as a plain shape to draw in one color.
-    /// nil for a single-color one, and for one this Mac can't draw.
-    var glyph: NSImage? {
-        guard !isSingleColor else { return nil }
-        if let kept = Self.glyphs.object(forKey: saved as NSString) { return kept }
-        let source: NSImage?
-        if case .emoji(let emoji) = self {
-            let text = NSAttributedString(string: emoji, attributes: [.font: NSFont.systemFont(ofSize: 100)])
-            source = NSImage(size: text.size(), flipped: false) { text.draw(in: $0); return true }
-        } else {
-            source = picture
-        }
-        guard let glyph = source.flatMap(WorkspaceIconGlyph.make(from:)) else { return nil }
-        Self.glyphs.setObject(glyph, forKey: saved as NSString)
-        return glyph
     }
 
     /// What to draw for `workspace`: nil with icons off, none set, or one this
