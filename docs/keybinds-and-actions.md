@@ -38,6 +38,7 @@ enum Action: Equatable {
     case restoreLayout
     case retileAll
     case showWindowRules
+    case showPromptApps
     case toggleWorkspaceFloating
 }
 ```
@@ -562,6 +563,41 @@ the window: a title rule, the app tile rule, or the app from Never tile. Any
 rule set here for a window also drops the user's hand choice for it: it is the
 newest word. Hypr+I is added for existing configs by `mergeNewDefaults` only
 when the chord is free; no `ConfigMigration` step is involved.
+
+**Where a floating window opens.** A float rule can open its windows on the
+display in use, the one with the focused window, or with the pointer when
+nothing is focused ("Opens" under the rule in Settings). A rule in
+`floatingRules` holds it as `"opensOn": "focusedDisplay"`; an app in
+`excludedBundleIDs` has it when it is also in `focusedDisplayApps`. Without it
+a window opens where its app puts it. The rule that decides the window, by the
+precedence above, decides this too. A tile rule ignores it, and so does an app
+pinned to a workspace or scratchpad, whose windows go there. `opensOn` with any
+other value reads as not set. macOS's own password prompts aren't under a rule:
+`passwordPromptsOnFocusedDisplay` moves them.
+
+macOS lets HyprMac move a window only once its app has made it, so
+`FocusedDisplayMover` moves it on its created event, within a frame or two of
+it showing. It checks again for half a second, for an app that places its
+window, or names it, a moment later.
+
+**The prompt apps card**, `showPromptApps`, default Hypr+Shift+I:
+
+```json
+{"showPromptApps":{}}
+{"action":{"showPromptApps":{}},"keyCode":34,"modifiers":3}
+```
+
+A small card that lists the background apps that opened a window in the last
+10 minutes, at most five, newest first, by name and bundle id. Return gives the
+picked one a float rule that opens its windows on the display in use, or turns
+that off and leaves the rule. Up and Down choose, Esc closes, and it closes
+like the window rules overlay when the user moves on. It is for apps Hypr+I
+can't reach, such as one with a password prompt of its own. A prompt with a
+password field holds the keyboard (see secure input below), so the key often
+only works once the prompt has closed. That is why the apps are remembered
+(`BackgroundWindowHistory`, in memory only). Regular apps aren't listed, and
+neither are macOS's own prompts. The key is added to existing configs like
+Hypr+I, only when the chord is free.
 
 **After a failed tile.** When HyprMac tried to tile a new window, failed, and
 floated it in place (`AdmissionRecovery`), it offers once per app, a moment
@@ -1126,6 +1162,8 @@ Synced over iCloud when sync is on.
 | `keepFloatingWindowsInFront` | boolean | — | `false`; onboarding preselects it on, 0.29.0's What's New offered Turn On | Tiling → Floating windows |
 | `excludedBundleIDs` | array of bundle IDs | — | `com.apple.FaceTime`, `com.apple.systempreferences` | Tiling → Float and tile rules (Always float an app) |
 | `floatingRules` | array of rules | see "Float and tile rules" | none | Tiling → Float and tile rules, Hypr+I |
+| `focusedDisplayApps` | array of bundle IDs | only those also in `excludedBundleIDs` count | none | Tiling → Float and tile rules (Opens) |
+| `passwordPromptsOnFocusedDisplay` | boolean | — | `false` | Tiling → Float and tile rules (macOS password prompts) |
 | `windowRules` | array of rules | see "Window rules" | none | Workspaces → Pin apps |
 | `scratchpads` | array of `{id, name}` | see "Custom scratchpads (config)" | none | Workspaces → Scratchpads |
 | `followWindowToWorkspace` | boolean | — | `true` | Workspaces → Sending windows |

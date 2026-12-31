@@ -935,6 +935,10 @@ struct SavedConfig: Codable {
     var showFloatingBorders: Bool? = nil
     // nil before the setting: on
     var followWindowToWorkspace: Bool? = nil
+    // nil before the setting: a prompt stays where its app puts it
+    var passwordPromptsOnFocusedDisplay: Bool? = nil
+    // nil for none
+    var focusedDisplayApps: [String]? = nil
 }
 
 // MARK: - per-keybind decode tolerance
@@ -978,6 +982,7 @@ extension SavedConfig {
         case swipeDirection
         case showFloatingBorders
         case followWindowToWorkspace
+        case passwordPromptsOnFocusedDisplay, focusedDisplayApps
     }
 
     init(from decoder: Decoder) throws {
@@ -1061,6 +1066,8 @@ extension SavedConfig {
         self.swipeDirection = Self.tolerant(c, .swipeDirection)
         self.showFloatingBorders = Self.tolerant(c, .showFloatingBorders)
         self.followWindowToWorkspace = Self.tolerant(c, .followWindowToWorkspace)
+        self.passwordPromptsOnFocusedDisplay = Self.tolerant(c, .passwordPromptsOnFocusedDisplay)
+        self.focusedDisplayApps = Self.tolerant(c, .focusedDisplayApps)
     }
 
     // per element too. dropped: an id that is no custom scratchpad, and a

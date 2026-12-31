@@ -169,7 +169,7 @@ class HotkeyManager {
     static func ignoresAutorepeat(_ action: Action) -> Bool {
         switch action {
         case .toggleTiling, .moveToNextEmptyWorkspace, .toggleMaximize, .runCommand, .retileAll,
-             .showWindowRules, .toggleCustomScratchpad,
+             .showWindowRules, .showPromptApps, .toggleCustomScratchpad,
              .swapDirection, .moveWindowToMonitor, .moveToWorkspace, .moveToWorkspaceAndFollow,
              .toggleFloating, .toggleSplit, .toggleWorkspaceFloating:
             return true

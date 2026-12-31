@@ -692,6 +692,30 @@ final class InterfaceSnapshotTests: XCTestCase {
         }
     }
 
+    func testRenderPromptAppsOverlay() throws {
+        func row(_ name: String, _ id: String, _ when: String, added: Bool = false) -> PromptAppsOverlayModel.Row {
+            .init(bundleID: id, name: name, isOpen: when == "open now", when: when, isAdded: added)
+        }
+        let icon = NSWorkspace.shared.icon(forFile: "/System/Applications/FaceTime.app")
+        func card(_ rows: [PromptAppsOverlayModel.Row], pick: Int = 0) -> some View {
+            let model = PromptAppsOverlayModel(rows: rows)
+            model.selection = pick
+            return PromptAppsOverlayView(model: model, keys: ["HYPR", "⇧", "I"],
+                                         icon: { $0.hasSuffix("noicon") ? nil : icon }, apply: {})
+                .padding(48)
+                .background(wallpaper)
+        }
+        let one = [row("Admin Helper", "com.example.adminhelper", "closed 8 seconds ago")]
+        let many = one + [row("Backup Agent", "com.example.backup.agent.noicon", "open now", added: true)]
+        for dark in [true, false] {
+            let mode = dark ? "dark" : "light"
+            let width = PromptAppsOverlayView.width + 96
+            try render("prompt-apps-\(mode)", card(one), width: width, dark: dark)
+            try render("prompt-apps-many-\(mode)", card(many, pick: 1), width: width, dark: dark)
+            try render("prompt-apps-none-\(mode)", card([]), width: width, dark: dark)
+        }
+    }
+
     func testRenderWorkspaceOverview() throws {
         func window(_ id: Int, _ name: String, _ frame: CGRect) -> WorkspaceWindowSnapshot {
             WorkspaceWindowSnapshot(id: CGWindowID(id), title: name, bundleID: nil, appName: name,

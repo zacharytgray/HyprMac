@@ -116,6 +116,8 @@ extension Keybind {
             return "rectangle.3.group"
         case .showWindowRules:
             return "slider.horizontal.3"
+        case .showPromptApps:
+            return "lock.display"
         case .toggleWorkspaceFloating:
             return "square.on.square"
         }
@@ -174,6 +176,7 @@ extension Keybind {
         case .restoreLayout:                return "Restore Layout"
         case .retileAll:                    return "Retile All Spaces"
         case .showWindowRules:              return "Show Window Rules"
+        case .showPromptApps:               return "Open App on Display in Use"
         case .toggleWorkspaceFloating:      return "Float or Tile Workspace"
         }
     }

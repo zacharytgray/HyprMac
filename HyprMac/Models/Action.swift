@@ -89,6 +89,9 @@ enum Action: Equatable {
     /// once, always for its app or for windows with a title like its own,
     /// or forget the rule that covers it.
     case showWindowRules
+    /// The card that opens a background app's windows on the display with
+    /// focus: the app behind the last prompt, or another recent one.
+    case showPromptApps
     /// Float every window on the workspace under the cursor where it stands,
     /// and new ones there too, or retile that workspace fresh. Kept in memory
     /// only: a relaunch tiles every workspace again.
@@ -143,6 +146,7 @@ extension Action: Codable {
         case restoreLayout
         case retileAll
         case showWindowRules
+        case showPromptApps
         case toggleWorkspaceFloating
     }
 
@@ -239,6 +243,7 @@ extension Action: Codable {
         case .restoreLayout: self = .restoreLayout
         case .retileAll:     self = .retileAll
         case .showWindowRules: self = .showWindowRules
+        case .showPromptApps: self = .showPromptApps
         case .toggleWorkspaceFloating: self = .toggleWorkspaceFloating
         }
     }
@@ -330,6 +335,8 @@ extension Action: Codable {
             _ = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .retileAll)
         case .showWindowRules:
             _ = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .showWindowRules)
+        case .showPromptApps:
+            _ = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .showPromptApps)
         case .toggleWorkspaceFloating:
             _ = c.nestedContainer(keyedBy: PayloadKey.self, forKey: .toggleWorkspaceFloating)
         }
