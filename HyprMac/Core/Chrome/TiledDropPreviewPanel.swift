@@ -14,6 +14,8 @@ final class TiledDropPreviewPanel {
     var primaryScreenHeight: CGFloat = 0
     var accentColor: NSColor = .hyprCyan
     var cornerRadius: CGFloat = 10
+    /// one flat color instead of a tinted outline
+    var isSolid = false
 
     private var panel: NSPanel?
 
@@ -30,9 +32,9 @@ final class TiledDropPreviewPanel {
         if let layer = panel.contentView?.layer {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            layer.backgroundColor = accentColor.withAlphaComponent(Tuning.fillAlpha).cgColor
+            layer.backgroundColor = accentColor.withAlphaComponent(isSolid ? Tuning.borderAlpha : Tuning.fillAlpha).cgColor
             layer.borderColor = accentColor.withAlphaComponent(Tuning.borderAlpha).cgColor
-            layer.borderWidth = Tuning.borderWidth
+            layer.borderWidth = isSolid ? 0 : Tuning.borderWidth
             layer.cornerRadius = cornerRadius
             CATransaction.commit()
         }

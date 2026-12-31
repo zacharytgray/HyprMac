@@ -20,6 +20,8 @@ enum TiledDragMode {
     case insert(targetID: CGWindowID, edge: BSPTargetEdge)
     case swap(targetID: CGWindowID)
     case resize(frame: CGRect)
+    /// a drag of a line, or of a tile's edges from inside it
+    case resizeTile(TileResize, by: CGSize)
     /// released over another monitor. only the engine can resolve that
     /// screen's tree, so the pointer travels as it was.
     case crossMonitor(pointer: CGPoint, swapRequested: Bool)
@@ -135,6 +137,8 @@ struct TiledDragTransaction {
     let minimumSize: (HyprWindow?) -> CGSize
     /// shared by every attempt of the drop this transaction runs
     let budget: TiledDragBudget
+    /// a size a window stopped at in a resize, zero on an axis it took
+    var onRefused: (CGWindowID, CGSize) -> Void = { _, _ in }
 
     init(ioFactory: @escaping IOFactory,
          minimumSize: @escaping (HyprWindow?) -> CGSize = { _ in .zero },
@@ -295,12 +299,33 @@ struct TiledDragTransaction {
         guard let mode else {
             return restore(snapshot, reason: .preflight(.noTarget), attempt: attempt)
         }
+        var snapshot = snapshot
+        var isResize = false
+        if case .resize = mode { isResize = true }
+        let built: Result<BSPTree, TiledDragRejection>
+        if case let .resizeTile(resize, delta) = mode {
+            let context = snapshot.context
+            if let resized = snapshot.originalTree.resized(resize, by: delta, in: context.usableFrame,
+                                                           gap: context.gap, padding: context.padding,
+                                                           maxDepth: context.maxDepth) {
+                // the nodes the resize moved are the regrouped tree's. after
+                // a step there is no older ratio to give way to
+                snapshot.originalTree = resized.base
+                isResize = !resized.stepped
+                built = withinDepth(resized.candidate, snapshot)
+            } else {
+                built = .failure(.invalidTarget)
+            }
+        } else {
+            built = sameTreeCandidate(snapshot, mode: mode)
+        }
         let candidate: BSPTree
-        switch sameTreeCandidate(snapshot, mode: mode) {
+        switch built {
         case let .success(built): candidate = built
         case let .failure(rejection):
             return restore(snapshot, reason: .preflight(rejection), attempt: attempt)
         }
+        if isResize { yieldToKnownMinimums(candidate, snapshot: snapshot) }
         let layouts = adjustedLayouts(candidate, context: snapshot.context)
         if case let (window, slot)? = crowded(layouts) {
             hyprLog(.notice, .tiling, "tiled drag: no room for \(window.windowID) "
@@ -318,7 +343,12 @@ struct TiledDragTransaction {
             usableFrame: snapshot.context.usableFrame,
             restorationUsableFrame: snapshot.context.restorationFrame,
             gap: snapshot.context.gap,
-            generation: snapshot.generation
+            generation: snapshot.generation,
+            adjusted: { refused in
+                guard isResize, budget.allowsRecovery(at: io.now()) else { return nil }
+                return yielded(candidate, to: refused, layouts: layouts,
+                               snapshot: snapshot, attempt: attempt)
+            }
         )
         switch result.outcome {
         case let .accepted(actualFrames):
@@ -584,7 +614,7 @@ struct TiledDragTransaction {
         let targetID: CGWindowID?
         switch mode {
         case let .insert(id, _), let .swap(id): targetID = id
-        case .resize, .crossMonitor: targetID = nil
+        case .resize, .resizeTile, .crossMonitor: targetID = nil
         }
         guard targetID.map({ $0 != snapshot.draggedID
             && snapshot.context.memberIDs.contains($0) }) ?? true else {
@@ -618,17 +648,21 @@ struct TiledDragTransaction {
                                    padding: snapshot.context.padding,
                                    before: snapshot.originalFrames[snapshot.draggedID])
             candidate = clone
+        case .resizeTile:
+            // `drop` builds it, with the tree it starts from
+            return .failure(.invalidTarget)
         case .crossMonitor:
             // another screen's tree is the engine's to resolve
             return .failure(.noTarget)
         }
         guard let candidate else { return .failure(.maxDepthExceeded) }
-        guard candidate.root.allLeavesRightToLeft().allSatisfy({
-            $0.depth <= snapshot.context.maxDepth
-        }) else {
-            return .failure(.maxDepthExceeded)
-        }
-        return .success(candidate)
+        return withinDepth(candidate, snapshot)
+    }
+
+    private func withinDepth(_ candidate: BSPTree,
+                             _ snapshot: TiledDragSnapshot) -> Result<BSPTree, TiledDragRejection> {
+        candidate.root.allLeavesRightToLeft().allSatisfy { $0.depth <= snapshot.context.maxDepth }
+            ? .success(candidate) : .failure(.maxDepthExceeded)
     }
 
     /// Where the dragged window lands for `plan`, from the same candidates
@@ -819,6 +853,64 @@ struct TiledDragTransaction {
                 candidate: candidate ?? FrameSizingAttempt.Progress(),
                 restoration: Self.merged(source.progress, arriving.progress),
                 restorationOverlaps: source.overlaps + arriving.overlaps)), cross)
+    }
+
+    /// A resize that squeezes another window under its known minimum stops
+    /// there, the way a keyboard resize does. The dragged window is left out:
+    /// its size is what the user asked for, and its own app took it.
+    private func yieldToKnownMinimums(_ candidate: BSPTree, snapshot: TiledDragSnapshot) {
+        let context = snapshot.context
+        let crowded = candidate.layout(in: context.usableFrame, gap: context.gap, padding: context.padding)
+            .compactMap { window, slot -> (window: HyprWindow, needed: CGSize)? in
+                guard snapshot.movesDivider || window.windowID != snapshot.draggedID else { return nil }
+                let minimum = minimumSize(window)
+                guard minimum.width > slot.width + TilingConfig.minSizeConflictSlackPx
+                        || minimum.height > slot.height + TilingConfig.minSizeConflictSlackPx else {
+                    return nil
+                }
+                return (window, minimum)
+            }
+        candidate.yieldResize(to: crowded, before: snapshot.originalTree,
+                              in: context.usableFrame, gap: context.gap, padding: context.padding)
+    }
+
+    /// Targets for a second try at a resize another window refused, with
+    /// room for the size it stopped at. Moves `candidate`'s ratios, so an
+    /// accepted retry publishes the layout it wrote. nil when the refusal
+    /// shows no such size, or no layout has room for it. The evidence is held
+    /// to the same guards as a learned minimum, and is not kept as one.
+    private func yielded(_ candidate: BSPTree, to refused: FrameSizingAttempt.Result,
+                         layouts: [(HyprWindow, CGRect)], snapshot: TiledDragSnapshot,
+                         attempt: FrameSizingAttempt) -> [FrameSizingAttempt.Target]? {
+        let context = snapshot.context
+        let conflicts = layouts.compactMap { window, slot -> (window: HyprWindow, needed: CGSize)? in
+            guard snapshot.movesDivider || window.windowID != snapshot.draggedID,
+                  let actual = refused.actualFrames[window.windowID],
+                  FrameReadbackPoller.learningRefusal(
+                      windowID: window.windowID, target: slot, actual: actual,
+                      verdict: refused.verdict, progress: refused.progress,
+                      positionTolerance: attempt.configuration.positionTolerance) == nil else { return nil }
+            let slack = attempt.configuration.aggregateSafetySlack
+            guard actual.width > slot.width + slack || actual.height > slot.height + slack else { return nil }
+            return (window, actual.size)
+        }
+        guard !conflicts.isEmpty else { return nil }
+        let slack = attempt.configuration.sizeOvershootTolerance
+        for (window, slot) in layouts {
+            guard let needed = conflicts.first(where: { $0.window == window })?.needed else { continue }
+            onRefused(window.windowID, CGSize(width: needed.width > slot.width + slack ? needed.width : 0,
+                                              height: needed.height > slot.height + slack ? needed.height : 0))
+        }
+        candidate.yieldResize(to: conflicts, before: snapshot.originalTree,
+                              in: context.usableFrame, gap: context.gap, padding: context.padding)
+        let retry = candidate.layout(in: context.usableFrame, gap: context.gap, padding: context.padding)
+        guard zip(retry, layouts).contains(where: { $0.1 != $1.1 }),
+              crowded(retry) == nil,
+              valid(retry, context: context, attempt: attempt) else { return nil }
+        hyprLog(.notice, .tiling, "tiled drag resize gave way: dragged=\(snapshot.draggedID) refused="
+                + conflicts.map { "\($0.window.windowID):\(Self.traced($0.needed.width))x"
+                    + "\(Self.traced($0.needed.height))" }.joined(separator: ","))
+        return retry.map { .init(windowID: $0.0.windowID, frame: $0.1) }
     }
 
     /// `tree`'s layout in `context`, with split ratios moved for any known

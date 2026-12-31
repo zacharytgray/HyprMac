@@ -1923,6 +1923,84 @@ drag: that terminal dragged 8 pt wider still ends 4 pt inside the line, which
 stays where it is. Where no two ancestors share an axis, as in a three-window dwindle,
 the ratios are the same as before.
 
+A manual resize that squeezes another window below what it takes stops
+there, as a keyboard resize does, with no shake. The known-minimum
+adjustment below cannot do it alone: the divider the drag moved is flagged
+hand-set, and the adjustment looks past those. So `BSPTree.yieldResize`
+moves that divider back just far enough, never past where the drag found it:
+
+- For a known minimum, before the first write.
+- For a size nobody knew, after the refusal. The windows are not rolled back
+  first. The refused readback, held to the same guards as a learned minimum
+  (`FrameReadbackPoller.learningRefusal`), gives the size, and the new layout
+  gets one try (phase `adjusted`), if the drop's 2.5-second budget is not
+  spent. A second refusal restores the originals and shakes.
+
+The dragged window's own minimum never moves the divider back. A window with
+no room to give leaves the layout as it was. Nothing is recorded as a
+minimum. Inserts, swaps and drops across monitors do not give way like this.
+
+### Resizing by the divider
+
+Two Experimental switches move a split without the app's own resize, so the
+user sees where it stops before letting go. Nothing is written until then:
+the drag moves outlines, and the release is one resize drop
+(`TilingEngine.dropTiledDrag` with a `TileResize`) with the same retry,
+rollback and shake as a window's own edge drag.
+
+- **Resize handle between tiles.** A press in the gap, or up to 4 pt over the
+  tiles beside it, is held until it moves 3 pt. Across the line it is a
+  divider drag. A click, or a drag along the line, goes to the app with the
+  held press first. The second press of a double-click never does: macOS
+  stretches a window whose edge is double-clicked over its neighbor.
+  Letting it go puts the line in the middle of its split.
+- **Resize with Hypr and right-drag.** A press anywhere in a tile moves its
+  nearest edge on each axis that is a divider, so near a corner it moves two.
+  On a trackpad two sliding fingers scroll
+  and leave the pointer still, so there the scroll is the drag, pressed or
+  not (`ResizePress`).
+  Every tile the drop would change gets an outline. A right click that never
+  moves goes to the app.
+
+A line with stacked tiles beside it is one split, or several that line up.
+Where the press lands decides what moves (`BSPTree.grips`):
+
+- **Near the spot where two of them meet, the whole line.** On the handle that
+  is a quarter of the shorter tile to each side, at most 80 pt; inside a tile,
+  a quarter of that tile. Lines that belong to separate splits move together.
+- **Anywhere else, the edge of the closest tile alone.** If its row lines up
+  on both sides of the line, as in a two by two, the tree is first regrouped
+  so that the row has its own split, with every frame kept (`splitRow`). The
+  edge then slides. Otherwise nothing could fill the space beside the tile at
+  an arbitrary width, so the edge goes in steps (`stepped`): out over the
+  next columns, which move up or down beside the rest of the stack, or back to
+  a line in the next tile of the stack, whose other half grows into the gap.
+  A step is taken a third of the way there. Until then the tile's outline
+  follows the pointer in orange, and letting go does nothing.
+
+A tile that fills the width or height has no line at the screen's edge, so it
+gets a grip there for its way back. The middle tile of three has no edge of
+its own: two others would have to fill in for it. If both edges of a corner
+press are a tile's own, the one dragged further moves. No step is offered
+that needs a ratio outside 0.15 to 0.85 or passes Max Splits. A refused step
+has no older ratio to give way to, so it goes back with the shake.
+
+The bar on the line is as long as what would move, and the knob where tiles
+meet is filled while the pointer is on the part that moves all of it. With
+Hypr held the same bars show inside a tile, for a right-drag from there.
+
+`BSPTree.dividers` gives each line the range the known minimums leave it, on
+both sides and through nested splits, whose own ratios are kept. A size
+nobody knew is found only on release, by the retry above. `movesDivider` on
+the snapshot lets the retry count the drop's own window too: its app never
+resized it. `TiledDragController` remembers a refused size for the next drag,
+apart from the min-size memory, until the window takes less or is gone.
+
+The tap asks the window server which window a press would reach
+(`NSWindow.windowNumber(at:belowWindowWithWindowNumber:)`). The window list
+alone is not enough: HazeOver keeps a click-through window on layer 0 over
+every inactive tile.
+
 The candidate's layout gets the known-minimum ratio adjustment. If a known
 minimum still overflows its slot by more than 20 points
 (`TilingConfig.frameToleranceXPx`), the drop is refused (`noRoom`) before

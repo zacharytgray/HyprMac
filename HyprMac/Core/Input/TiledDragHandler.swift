@@ -307,7 +307,7 @@ final class TiledDragSessionCoordinator {
         switch mode {
         case let .insert(targetID, edge)?: return "insert(\(targetID) \(edge))"
         case let .swap(targetID)?: return "swap(\(targetID))"
-        case .resize?: return "resize"
+        case .resize?, .resizeTile?: return "resize"
         case .crossMonitor?: return "crossMonitor"
         case nil: return "none (no source tile under the point, and not on another monitor)"
         }

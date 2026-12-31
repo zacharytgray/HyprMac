@@ -706,6 +706,65 @@ class BSPTree {
         }
     }
 
+    /// Pull the splits a manual resize moved back toward where `before` had
+    /// them, just far enough that each `(window, needed)` gets its size.
+    ///
+    /// `adjustForMinSizes` cannot do this: `applyResizeDelta` flags the split
+    /// it moved `userSetRatio`, so the adjustment looks past the one divider
+    /// that squeezed the window. Only splits that differ from `before`, on the
+    /// squeezed axis and on the window's side, give way, and never past their
+    /// old ratio: one that goes all the way back is as it was, flag included.
+    ///
+    /// `before` is the tree the resize candidate was cloned from, so both
+    /// have the same nodes.
+    func yieldResize(to conflicts: [(window: HyprWindow, needed: CGSize)], before: BSPTree,
+                     in rect: CGRect, gap: CGFloat, padding: CGFloat) {
+        for (window, needed) in conflicts {
+            yieldAxis(.horizontal, for: window, needed: needed.width, before: before,
+                      in: rect, gap: gap, padding: padding)
+            yieldAxis(.vertical, for: window, needed: needed.height, before: before,
+                      in: rect, gap: gap, padding: padding)
+        }
+    }
+
+    private func yieldAxis(_ axis: SplitDirection, for window: HyprWindow, needed: CGFloat,
+                           before: BSPTree, in rect: CGRect, gap: CGFloat, padding: CGFloat) {
+        guard let leaf = root.find(window), let oldLeaf = before.root.find(window),
+              let slot = rectForNode(leaf, in: rect, gap: gap, padding: padding),
+              needed > (axis == .horizontal ? slot.width : slot.height) else { return }
+        // the length `node` must have for the window to get its own
+        var length = needed
+        var node = leaf, oldNode = oldLeaf
+        while let parent = node.parent, let oldParent = oldNode.parent {
+            defer { node = parent; oldNode = oldParent }
+            guard let parentRect = rectForNode(parent, in: rect, gap: gap, padding: padding) else { return }
+            guard parent.direction(for: parentRect) == axis else { continue }
+            let extent = axis == .horizontal ? parentRect.width : parentRect.height
+            guard extent > 0 else { return }
+            let isLeft = parent.left === node
+            let share = (length + gap / 2) / extent
+            let fitting = isLeft ? share : 1 - share
+            let squeezed = isLeft ? parent.splitRatio < oldParent.splitRatio
+                                  : parent.splitRatio > oldParent.splitRatio
+            if squeezed {
+                let ratio = isLeft ? min(fitting, oldParent.splitRatio)
+                                   : max(fitting, oldParent.splitRatio)
+                if isLeft ? ratio > parent.splitRatio : ratio < parent.splitRatio {
+                    parent.splitRatio = ratio
+                    if ratio == oldParent.splitRatio { parent.userSetRatio = oldParent.userSetRatio }
+                    hyprLog(.debug, .lifecycle, "manual resize gave way: \(axis == .horizontal ? "H" : "V") "
+                            + "ratio → \(String(format: "%.2f", ratio)) for '\(window.title ?? "?")'")
+                }
+                return
+            }
+            // a split the drag left alone keeps its ratio, so its whole
+            // subtree has to grow for this side to
+            let ratio = isLeft ? parent.splitRatio : 1 - parent.splitRatio
+            guard ratio > 0 else { return }
+            length = (length + gap / 2) / ratio
+        }
+    }
+
     /// Compute layout rects for every window in the tree, with outer padding
     /// applied. Output is in tree iteration order (left-to-right). Pure
     /// function — no side effects on the tree.

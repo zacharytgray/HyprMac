@@ -1123,6 +1123,7 @@ Synced over iCloud when sync is on.
 | `focusFollowsMouse` | boolean | — | `true` | Mouse → Focus |
 | `mouseHoverPollHz` | integer (Hz) | 60, 120, 240; other values show as Custom, below 30 runs at 30 | 120 | Mouse → Focus → Hover speed |
 | `keepCursorOnWorkspaceSwitch` | boolean | — | `false` | Mouse → Pointer |
+| `dragTwoFingerResize` | boolean | — | `true` | Mouse → Dragging windows → Resize with two fingers on a trackpad |
 | `keepFloatingWindowsInFront` | boolean | — | `false`; onboarding preselects it on, 0.29.0's What's New offered Turn On | Tiling → Floating windows |
 | `excludedBundleIDs` | array of bundle IDs | — | `com.apple.FaceTime`, `com.apple.systempreferences` | Tiling → Float and tile rules (Always float an app) |
 | `floatingRules` | array of rules | see "Float and tile rules" | none | Tiling → Float and tile rules, Hypr+I |

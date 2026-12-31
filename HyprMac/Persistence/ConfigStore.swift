@@ -935,6 +935,7 @@ struct SavedConfig: Codable {
     var showFloatingBorders: Bool? = nil
     // nil before the setting: on
     var followWindowToWorkspace: Bool? = nil
+    var dragTwoFingerResize: Bool? = nil
 }
 
 // MARK: - per-keybind decode tolerance
@@ -978,6 +979,7 @@ extension SavedConfig {
         case swipeDirection
         case showFloatingBorders
         case followWindowToWorkspace
+        case dragTwoFingerResize
     }
 
     init(from decoder: Decoder) throws {
@@ -1061,6 +1063,7 @@ extension SavedConfig {
         self.swipeDirection = Self.tolerant(c, .swipeDirection)
         self.showFloatingBorders = Self.tolerant(c, .showFloatingBorders)
         self.followWindowToWorkspace = Self.tolerant(c, .followWindowToWorkspace)
+        self.dragTwoFingerResize = Self.tolerant(c, .dragTwoFingerResize)
     }
 
     // per element too. dropped: an id that is no custom scratchpad, and a

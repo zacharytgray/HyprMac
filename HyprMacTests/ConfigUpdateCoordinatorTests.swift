@@ -753,6 +753,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
             config.focusFollowsMouse = false
             config.keepCursorOnWorkspaceSwitch = true
             config.keepFloatingWindowsInFront = true
+            config.dragTwoFingerResize = false
             config.dimIntensity = 0.2
             config.statusExportEnabled = true
             config.externalControlEnabled = true
@@ -789,6 +790,7 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
 
         dirty()
         config.resetToDefaults(.mouse)
+        XCTAssertTrue(config.dragTwoFingerResize)
         XCTAssertTrue(config.focusFollowsMouse)
         XCTAssertFalse(config.keepCursorOnWorkspaceSwitch)
         XCTAssertEqual(config.dimIntensity, 0.2)
@@ -847,9 +849,12 @@ final class ConfigUpdateCoordinatorTests: XCTestCase {
         config.followWindowToWorkspace = false
         config.statusExportEnabled = true
         config.statusHookCommand = "true"
+        config.dragTwoFingerResize = false
         config.externalControlEnabled = true
 
         config.resetToDefaults()
+
+        XCTAssertTrue(config.dragTwoFingerResize)
 
         XCTAssertEqual(config.keybinds, Keybind.defaults)
         XCTAssertEqual(config.gapSize, UserConfigDefaults.gapSize)

@@ -364,6 +364,8 @@ class TilingEngine {
     /// instead of rolling back. Set for that one retry only.
     private var keepsTimedOutAdmission = false
     private var layoutGeneration: UInt64 = 0
+    /// the last answer of `grips`, per tree
+    private var keptGrips: [TilingKey: (source: GripSource, grips: TileGrips)] = [:]
     var currentLayoutGeneration: UInt64 { layoutGeneration }
     private let frameSizingIOFactory: ([CGWindowID: HyprWindow], @escaping () -> UInt64) -> FrameSizingIO
     private let tiledDragDisplayID: (NSScreen) -> CGDirectDisplayID
@@ -1013,6 +1015,55 @@ class TilingEngine {
         }
     }
 
+    /// Where a press can take hold of the lines between the tiles of
+    /// `workspace` on `screen`, nowhere under a maximized window. `refused`
+    /// adds sizes a divider drag saw refused.
+    func grips(workspace: Int, screen: NSScreen, refused: [CGWindowID: CGSize]) -> TileGrips {
+        let key = TilingKey(workspace: workspace, screen: screen)
+        guard maximized[key] == nil, let tree = trees[key] else { return TileGrips() }
+        var minimums: [CGWindowID: CGSize] = [:]
+        for window in tree.allWindows {
+            let known = dragMinimumSize(for: window), seen = refused[window.windowID] ?? .zero
+            minimums[window.windowID] = CGSize(width: max(known.width, seen.width),
+                                               height: max(known.height, seen.height))
+        }
+        // asked four times a second, and mostly nothing has changed
+        let source = GripSource(tree: tree.structuralFingerprint(), rect: layoutRect(for: key, screen: screen),
+                                gap: gapSize, padding: outerPadding, maxDepth: maxDepth(for: key), minimums: minimums)
+        if let kept = keptGrips[key], kept.source == source { return kept.grips }
+        let grips = tree.grips(workspace: workspace, in: source.rect, gap: source.gap, padding: source.padding,
+                               maxDepth: source.maxDepth) { minimums[$0.windowID] ?? .zero }
+        keptGrips = keptGrips.filter { trees[$0.key] != nil }
+        keptGrips[key] = (source, grips)
+        return grips
+    }
+
+    /// What `grips` were worked out from.
+    private struct GripSource: Equatable {
+        let tree: BSPTree.StructuralFingerprint
+        let rect: CGRect
+        let gap: CGFloat
+        let padding: CGFloat
+        let maxDepth: Int
+        let minimums: [CGWindowID: CGSize]
+    }
+
+    /// The slots of the same tiles.
+    func dividedSlots(workspace: Int, screen: NSScreen) -> [(HyprWindow, CGRect)] {
+        let key = TilingKey(workspace: workspace, screen: screen)
+        guard maximized[key] == nil, let tree = trees[key] else { return [] }
+        return tree.layout(in: layoutRect(for: key, screen: screen), gap: gapSize, padding: outerPadding)
+    }
+
+    /// Where a drag of a line or a tile's edges would put the tiles it changes.
+    func resizedFrames(_ resize: TileResize, by delta: CGSize, screen: NSScreen) -> [CGWindowID: CGRect] {
+        let key = TilingKey(workspace: resize.workspace, screen: screen)
+        guard maximized[key] == nil, let tree = trees[key] else { return [:] }
+        return tree.resizedFrames(resize, by: delta, in: layoutRect(for: key, screen: screen),
+                                  gap: gapSize, padding: outerPadding, maxDepth: maxDepth(for: key),
+                                  minimumSize: dragMinimumSize(for:))
+    }
+
     func captureTiledDrag(draggedID: CGWindowID, workspace: Int, screen: NSScreen,
                           floatingIDs: Set<CGWindowID>) -> TiledDragCaptureResult {
         let key = TilingKey(workspace: workspace, screen: screen)
@@ -1145,7 +1196,9 @@ class TilingEngine {
                                           floatingIDs: Set<CGWindowID>)?,
         releaseLocation: @escaping () -> (workspace: Int, screen: NSScreen,
                                           floatingIDs: Set<CGWindowID>)? = { nil },
-        floatingRelease: ((CGRect) -> TiledDragDropOutcome)? = nil
+        floatingRelease: ((CGRect) -> TiledDragDropOutcome)? = nil,
+        resize: (tile: TileResize, delta: CGSize)? = nil,
+        onRefused: @escaping (CGWindowID, CGSize) -> Void = { _, _ in }
     ) -> TiledDragDropOutcome {
         func currentState() -> (location: (workspace: Int, screen: NSScreen,
                                             floatingIDs: Set<CGWindowID>),
@@ -1163,11 +1216,18 @@ class TilingEngine {
         }
 
         guard currentContext() == snapshot.context else { return .superseded }
-        let transaction = TiledDragTransaction(ioFactory: frameSizingIOFactory,
+        var transaction = TiledDragTransaction(ioFactory: frameSizingIOFactory,
                                                minimumSize: dragMinimumSize(for:))
+        transaction.onRefused = onRefused
         let outcome: TiledDragDropOutcome
         var crossTarget: CrossMonitorTarget?
-        if case .crossMonitor = mode, let floatingRelease {
+        if let resize {
+            // no app moved anything, so there is no release to read or classify
+            var snapshot = snapshot
+            snapshot.movesDivider = true
+            outcome = transaction.drop(snapshot, mode: .resizeTile(resize.tile, by: resize.delta),
+                                       currentContext: currentContext)
+        } else if case .crossMonitor = mode, let floatingRelease {
             outcome = transaction.dropRelease(snapshot, mode: nil, currentContext: currentContext,
                                               moved: floatingRelease)
         } else if case let .crossMonitor(pointer, swapRequested) = mode {

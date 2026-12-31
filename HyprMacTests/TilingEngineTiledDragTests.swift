@@ -155,6 +155,92 @@ final class TilingEngineTiledDragTests: XCTestCase {
         XCTAssertEqual(entry.size.width, took, accuracy: 1)
     }
 
+    /// Seen live with two windows sharing a screen: one dragged larger than
+    /// the other could give used to beep and put both back.
+    func testAResizeOverAWindowsMinimumStopsThereAndTeachesNoFloor() throws {
+        let fixture = try makeFixture(screen: DragTestScreen())
+        fixture.trace.advancesClock = true
+        fixture.trace.sizeFloors[2] = CGSize(width: 450, height: 0)
+        let snapshot = try capture(fixture)
+        fixture.trace.frames[1]?.size.width += 300
+
+        let outcome = fixture.engine.dropTiledDrag(
+            snapshot, mode: nil, currentLocation: { (1, fixture.screen, []) })
+
+        guard case let .committed(candidate, frames, _) = outcome else {
+            return XCTFail("the resize must stop at the minimum, got \(outcome)")
+        }
+        XCTAssertEqual(try XCTUnwrap(frames[2]).width, 450, accuracy: 0.01)
+        XCTAssertTrue(fixture.engine.existingTree(forWorkspace: 1, screen: fixture.screen) === candidate)
+        XCTAssertTrue(fixture.engine.unverifiedLayouts.isEmpty)
+        XCTAssertNil(fixture.engine.knownMinimumSizes[2], "a drag records no minimum")
+    }
+
+    /// The whole line between 1 and the stack of 2 and 3.
+    private func outerLine(_ fixture: Fixture, refused: [CGWindowID: CGSize] = [:]) throws -> TiledDivider {
+        try XCTUnwrap(fixture.engine.grips(workspace: 1, screen: fixture.screen, refused: refused)
+            .edges[1]?[.right]?.whole)
+    }
+
+    /// 2 alone, dragged out over 1: it takes the width, and 1 and 3 share
+    /// what is left. One verified drop, and the tree says the same.
+    func testATileOfAStackTakesTheWholeWidthInOneDrop() throws {
+        let fixture = try makeFixture(screen: DragTestScreen())
+        let before = fixture.trace.frames
+        let grip = try XCTUnwrap(fixture.engine.grips(workspace: 1, screen: fixture.screen, refused: [:])
+            .edges[2]?[.left]?.solo)
+        XCTAssertEqual(grip.solo?.steps.count, 1)
+        guard case let .captured(snapshot) = fixture.engine.captureTiledDrag(
+            draggedID: 2, workspace: 1, screen: fixture.screen, floatingIDs: []) else {
+            return XCTFail("capture failed")
+        }
+        let resize = TileResize(grip, slot: before[2]!), delta = CGSize(width: -before[1]!.width, height: 0)
+        let shown = fixture.engine.resizedFrames(resize, by: delta, screen: fixture.screen)
+        let outcome = fixture.engine.dropTiledDrag(
+            snapshot, mode: nil, currentLocation: { (1, fixture.screen, []) }, resize: (resize, delta))
+        guard case let .committed(candidate, frames, _) = outcome else { return XCTFail("got \(outcome)") }
+        XCTAssertEqual(Set(shown.keys), [1, 2], "3 keeps its frame, so it has no outline")
+        for (id, frame) in shown {
+            XCTAssertEqual(frames[id]!.minX, frame.minX, accuracy: 0.01, "the outlines are what the drop does")
+            XCTAssertEqual(frames[id]!.maxX, frame.maxX, accuracy: 0.01)
+            XCTAssertEqual(frames[id]!.minY, frame.minY, accuracy: 0.01)
+            XCTAssertEqual(frames[id]!.maxY, frame.maxY, accuracy: 0.01)
+        }
+        XCTAssertEqual(frames[2]!.minX, before[1]!.minX, accuracy: 0.01)
+        XCTAssertEqual(frames[2]!.maxX, before[2]!.maxX, accuracy: 0.01)
+        XCTAssertEqual(frames[3]!.minY, before[3]!.minY, accuracy: 0.01)
+        XCTAssertEqual(frames[1]!.width, before[1]!.width, accuracy: 0.01)
+        XCTAssertEqual(frames[1]!.minY, before[3]!.minY, accuracy: 0.01)
+        XCTAssertTrue(fixture.engine.existingTree(forWorkspace: 1, screen: fixture.screen) === candidate)
+    }
+
+    /// The near side is the tile the drop is written as. Its own minimum
+    /// must stop the line too, and be reported so the next drag stops there.
+    func testADividerDropStopsAtTheMinimumOfEitherSide() throws {
+        for (squeezed, delta) in [(1, -300), (2, 300)] as [(CGWindowID, CGFloat)] {
+            let fixture = try makeFixture(screen: DragTestScreen())
+            fixture.trace.advancesClock = true
+            fixture.trace.sizeFloors[squeezed] = CGSize(width: 450, height: 0)
+            let line = try outerLine(fixture)
+            XCTAssertEqual(line.leafID, 1)
+            guard case let .captured(snapshot) = fixture.engine.captureTiledDrag(
+                draggedID: line.leafID, workspace: 1, screen: fixture.screen, floatingIDs: []) else {
+                return XCTFail("capture failed")
+            }
+            var refused: [CGWindowID: CGSize] = [:]
+            let outcome = fixture.engine.dropTiledDrag(
+                snapshot, mode: nil, currentLocation: { (1, fixture.screen, []) },
+                resize: (TileResize(line, slot: try XCTUnwrap(snapshot.originalFrames[1])),
+                         CGSize(width: delta, height: 0)),
+                onRefused: { refused[$0] = $1 })
+            guard case let .committed(_, frames, _) = outcome else { return XCTFail("got \(outcome)") }
+            XCTAssertEqual(try XCTUnwrap(frames[squeezed]).width, 450, accuracy: 0.01)
+            XCTAssertEqual(refused[squeezed], CGSize(width: 450, height: 0))
+            let next = try outerLine(fixture, refused: refused)
+            XCTAssertEqual(next.clamped(line.position + delta), next.position, accuracy: 0.01)
+        }
+    }
+
     func testOffMonitorReleaseRestoresWithoutReplacingSourceTree() throws {
         let fixture = try makeFixture()
         let snapshot = try capture(fixture)

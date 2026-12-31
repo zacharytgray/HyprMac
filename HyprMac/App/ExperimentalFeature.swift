@@ -25,7 +25,17 @@ struct ExperimentalFeature: Identifiable, Equatable {
     /// hides while it is empty. A key left behind by a removed switch
     /// ("floatFilePanels", "returnToLeftWindow", "swapAcrossMonitors", all
     /// now always on) is never read.
-    static let all: [ExperimentalFeature] = []
+    static let all: [ExperimentalFeature] = [.tileDivider, .hyprRightDrag]
+
+    static let tileDivider = ExperimentalFeature(
+        id: "tileDivider", title: "Resize handle between tiles",
+        summary: "Drag the gap to resize the closest tile, or both where two stacked tiles meet, and double-click it to even the sides.",
+        icon: "rectangle.split.2x1", introducedIn: "0.31")
+
+    static let hyprRightDrag = ExperimentalFeature(
+        id: "hyprRightDrag", title: "Resize with Hypr and right-drag",
+        summary: "Hold Hypr and right-drag anywhere in a tile to move its nearest edges.",
+        icon: "cursorarrow.motionlines", introducedIn: "0.31")
 }
 
 /// The switches' stored state. A per-Mac preference in UserDefaults, not a

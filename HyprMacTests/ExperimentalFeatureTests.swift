@@ -68,11 +68,12 @@ final class ExperimentalFeatureTests: XCTestCase {
         XCTAssertTrue(SettingsSearchIndex.experimentalEntries([]).isEmpty)
     }
 
-    // no switch is registered in 0.30: the card and its search entries are gone
-    func testTheEmptyRegistryLeavesNoCardOrSearchEntry() {
-        XCTAssertTrue(ExperimentalFeature.all.isEmpty)
+    func testTheResizeSwitchesHaveARowAndASearchEntryEach() {
+        XCTAssertEqual(ExperimentalFeature.all, [.tileDivider, .hyprRightDrag])
         XCTAssertEqual(ExperimentalSettings.shared.features, ExperimentalFeature.all)
-        XCTAssertFalse(SettingsSearchIndex.entries.contains { $0.title == "Experimental" })
+        for title in ["Experimental", "Resize handle between tiles", "Resize with Hypr and right-drag"] {
+            XCTAssertEqual(SettingsSearchIndex.entries.filter { $0.title == title }.count, 1, title)
+        }
         XCTAssertFalse(SettingsSearchIndex.entries.contains { $0.title == "Return to the window you left" })
         XCTAssertFalse(SettingsSearchIndex.entries.contains { $0.title == "Swap across monitors" })
     }

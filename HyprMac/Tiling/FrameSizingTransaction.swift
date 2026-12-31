@@ -1216,19 +1216,32 @@ struct FrameSizingTransaction {
         return second
     }
 
-    // restorationUsableFrame: the rollback's rect, when it differs from the candidate's
+    /// `restorationUsableFrame` is the rollback's rect, when it differs from
+    /// the candidate's. `adjusted` sees a rejected candidate before anything
+    /// rolls back and may answer with other targets for the same windows.
+    /// They get one try, and its result stands in the first one's place.
     func apply(targets: [FrameSizingAttempt.Target], originalFrames: [CGWindowID: CGRect],
                usableFrame: CGRect, restorationUsableFrame: CGRect? = nil,
                gap: CGFloat, generation: UInt64,
-               phase: FrameSizingPhase = .candidate) -> Report {
+               phase: FrameSizingPhase = .candidate,
+               adjusted: (FrameSizingAttempt.Result) -> [FrameSizingAttempt.Target]? = { _ in nil })
+        -> Report {
         guard Set(targets.map(\.windowID)) == Set(originalFrames.keys) else {
             return Report(outcome: .degraded(candidateReason: .windowUnavailable(
                 targets.first(where: { originalFrames[$0.windowID] == nil })?.windowID ?? 0),
                 restorationReason: nil,
                 actualFrames: [:]))
         }
-        let candidate = self.candidate(targets: targets, usableFrame: usableFrame,
+        var candidate = self.candidate(targets: targets, usableFrame: usableFrame,
                                        gap: gap, generation: generation, phase: phase)
+        if case .rejected = candidate.verdict, attempt.io.currentGeneration() == generation,
+           let retargeted = adjusted(candidate),
+           Set(retargeted.map(\.windowID)) == Set(targets.map(\.windowID)) {
+            let written = candidate.progress.possiblyWritten
+            candidate = self.candidate(targets: retargeted, usableFrame: usableFrame,
+                                       gap: gap, generation: generation, phase: .adjusted)
+            candidate.progress.possiblyWritten.formUnion(written)
+        }
         let candidateOnly = FrameSizingProgressReport(candidate: candidate.progress)
         func report(_ outcome: Outcome, restored: FrameSizingAttempt.Result? = nil) -> Report {
             var progress = candidateOnly
