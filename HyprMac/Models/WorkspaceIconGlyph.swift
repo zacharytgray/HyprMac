@@ -4,7 +4,7 @@
 import AppKit
 
 enum WorkspaceIconGlyph {
-    private static let pixels = 256
+    static let pixels = 256
 
     /// A template image cut to what is drawn. An app icon's tile is dropped
     /// and what stands out from it is kept. Anything else keeps its outline,

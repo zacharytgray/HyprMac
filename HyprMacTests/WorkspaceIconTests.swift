@@ -189,16 +189,17 @@ final class WorkspaceIconTests: XCTestCase {
     }
 
     func testAGlyphDropsTheTileAndKeepsTheMark() throws {
+        let scale = CGFloat(WorkspaceIconGlyph.pixels) / 128
         // a small mark counts too, like Terminal's prompt
         for mark in [NSRect(x: 34, y: 54, width: 60, height: 20), NSRect(x: 40, y: 80, width: 20, height: 10)] {
             let glyph = try XCTUnwrap(WorkspaceIconGlyph.make(from: tile(.systemBlue, mark: mark)))
             XCTAssertTrue(glyph.isTemplate)
-            XCTAssertEqual(glyph.size.width, mark.width, accuracy: 3)
-            XCTAssertEqual(glyph.size.height, mark.height, accuracy: 3)
+            XCTAssertEqual(glyph.size.width / scale, mark.width, accuracy: 3)
+            XCTAssertEqual(glyph.size.height / scale, mark.height, accuracy: 3)
         }
         // nothing on the tile: the tile is the shape
         let plain = try XCTUnwrap(WorkspaceIconGlyph.make(from: tile(.systemBlue, mark: nil)))
-        XCTAssertEqual(plain.size.width, 112, accuracy: 3)
+        XCTAssertEqual(plain.size.width / scale, 112, accuracy: 3)
         // nothing at all
         XCTAssertNil(WorkspaceIconGlyph.make(from: NSImage(size: NSSize(width: 64, height: 64), flipped: false) { _ in true }))
     }
