@@ -209,6 +209,43 @@ final class WorkspaceIconTests: XCTestCase {
 
     // MARK: - the picker's list
 
+    func testTheSearchCoversEverythingUntilFiltered() {
+        let apps = [InstalledApp(bundleID: "test.music", name: "Music")]
+        var search = WorkspaceIconSearch(query: "music")
+        XCTAssertTrue(search.symbols.contains("music.note"))
+        XCTAssertEqual(search.apps(in: apps), apps)
+        XCTAssertTrue(search.emoji.contains { $0.emoji == "🎵" })
+
+        search.toggle(.apps)
+        XCTAssertEqual(search.symbols, [])
+        XCTAssertEqual(search.apps(in: apps), apps)
+        XCTAssertEqual(search.emoji, [])
+
+        search.toggle(.emoji)
+        XCTAssertEqual(search.filter, [.apps, .emoji])
+        search.toggle(.symbols)
+        XCTAssertEqual(search.filter, [], "all three is everything")
+
+        search.toggle(.symbols)
+        search.toggle(.symbols)
+        XCTAssertEqual(search.filter, [], "the last one off is everything again")
+        search.toggle(.emoji)
+        search.searchEverything()
+        XCTAssertTrue(WorkspaceIconSearch.Kind.allCases.allSatisfy(search.includes))
+    }
+
+    func testEveryListedEmojiCanBeSavedAndIsListedOnce() {
+        let all = WorkspaceEmoji.all
+        XCTAssertGreaterThan(all.count, 1000)
+        XCTAssertEqual(Set(all.map(\.emoji)).count, all.count)
+        for item in all {
+            XCTAssertEqual(WorkspaceIcon(saved: item.emoji), .emoji(item.emoji), item.name)
+        }
+        XCTAssertEqual(WorkspaceEmoji.matches("Hot bev").map(\.emoji), ["☕"])
+        XCTAssertTrue(WorkspaceEmoji.matches("heart").contains { $0.emoji == "❤️" })
+        XCTAssertEqual(WorkspaceEmoji.matches("zzzz"), [])
+    }
+
     func testEveryListedSymbolExistsOnce() {
         let names = WorkspaceSymbols.all.map(\.name)
         XCTAssertEqual(Set(names).count, names.count)

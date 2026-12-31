@@ -738,10 +738,14 @@ final class InterfaceSnapshotTests: XCTestCase {
         }
         try render("switch-hud-icons-dark", huds.background(wallpaper), width: 420)
         let apps = InstalledApp.all()
-        for tab in WorkspaceIconSheet.Tab.allCases {
+        let searches: [(String, WorkspaceIconSearch)] = [
+            ("all", .init()), ("music", .init(query: "mus")), ("apps", .init(filter: [.apps])),
+            ("emoji", .init(filter: [.emoji])), ("nothing", .init(query: "zzzz", filter: [.emoji])),
+        ]
+        for (label, search) in searches {
             for dark in [true, false] {
-                try render("workspace-icon-sheet-\(tab.rawValue.lowercased())-\(dark ? "dark" : "light")",
-                           WorkspaceIconSheet(workspace: 1, tab: tab, apps: apps).background(Color.hyprBackground),
+                try render("workspace-icon-sheet-\(label)-\(dark ? "dark" : "light")",
+                           WorkspaceIconSheet(workspace: 1, search: search, apps: apps).background(Color.hyprBackground),
                            width: 440, dark: dark)
             }
         }

@@ -1,5 +1,5 @@
 // Sheet for a workspace's icon, opened from its row in the Workspaces tab:
-// a symbol, an app's icon, an emoji or a picture. A sheet and not a popover,
+// one search over symbols, apps and emoji, or a picture file. A sheet and not a popover,
 // which would close when the emoji viewer takes the click.
 
 import SwiftUI
@@ -34,10 +34,6 @@ struct WorkspaceIconView: View {
 }
 
 struct WorkspaceIconSheet: View {
-    enum Tab: String, CaseIterable {
-        case symbols = "Symbols", apps = "Apps", emoji = "Emoji", picture = "Picture"
-    }
-
     // sites with free icons to download. HyprMac itself never contacts them
     static let iconSites: [(name: String, detail: String, url: URL)] = [
         ("Iconify", "symbols and logos from many free icon sets", URL(string: "https://icon-sets.iconify.design/")!),
@@ -48,32 +44,19 @@ struct WorkspaceIconSheet: View {
     @ObservedObject private var config = UserConfig.shared
     @Environment(\.dismiss) private var dismiss
 
-    @State private var tab: Tab
+    @State private var search: WorkspaceIconSearch
     @State private var picked: WorkspaceIcon?
-    @State private var emojiText = ""
-    @State private var symbolQuery = ""
-    @State private var appQuery = ""
     /// nil while the list is being read
     @State private var apps: [InstalledApp]?
     @State private var pictureError: String?
-    @FocusState private var emojiFocused: Bool
+    @FocusState private var searchFocused: Bool
 
-    init(workspace: Int, tab: Tab? = nil, apps: [InstalledApp]? = nil) {
+    init(workspace: Int, search: WorkspaceIconSearch = WorkspaceIconSearch(), apps: [InstalledApp]? = nil) {
         self.workspace = workspace
-        let icon = UserConfig.shared.workspaceIcons[String(workspace)].flatMap(WorkspaceIcon.init(saved:))
-        _picked = State(initialValue: icon)
+        _search = State(initialValue: search)
+        _picked = State(initialValue: UserConfig.shared.workspaceIcons[String(workspace)]
+            .flatMap(WorkspaceIcon.init(saved:)))
         _apps = State(initialValue: apps)
-        if case .emoji(let emoji) = icon { _emojiText = State(initialValue: emoji) }
-        _tab = State(initialValue: tab ?? Self.tab(for: icon))
-    }
-
-    static func tab(for icon: WorkspaceIcon?) -> Tab {
-        switch icon {
-        case nil, .symbol: return .symbols
-        case .app: return .apps
-        case .emoji: return .emoji
-        case .image: return .picture
-        }
     }
 
     private var name: String { UserConfig.workspaceDisplayName(workspace, names: config.workspaceNames) }
@@ -89,22 +72,14 @@ struct WorkspaceIconSheet: View {
             }
             .frame(height: 36)
 
-            Picker("Kind of icon", selection: $tab) {
-                ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            VStack(alignment: .leading, spacing: HyprSpacing.sm) {
+                searchField
+                filterRow
+                results.frame(height: 260)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
 
-            Group {
-                switch tab {
-                case .symbols: symbolTab
-                case .apps: appTab
-                case .emoji: emojiTab
-                case .picture: pictureTab
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .frame(height: 260, alignment: .top)
+            Divider()
+            pictureRow
 
             HStack {
                 if config.workspaceIcons[String(workspace)] != nil {
@@ -135,8 +110,8 @@ struct WorkspaceIconSheet: View {
     }
 
     private func pick(_ icon: WorkspaceIcon) {
-        emojiText = ""
         picked = icon
+        pictureError = nil
     }
 
     private func highlight(_ isPicked: Bool) -> some View {
@@ -144,63 +119,120 @@ struct WorkspaceIconSheet: View {
             .fill(isPicked ? Color.accentColor.opacity(0.3) : .clear)
     }
 
-    // MARK: symbols
+    // MARK: search
 
-    private var symbolTab: some View {
-        let names = WorkspaceSymbols.matches(symbolQuery)
-        return VStack(alignment: .leading, spacing: HyprSpacing.sm) {
-            TextField("Search symbols", text: $symbolQuery)
+    private var searchField: some View {
+        HStack(spacing: HyprSpacing.sm) {
+            TextField("Search icons, or paste an emoji", text: $search.query)
                 .textFieldStyle(.roundedBorder)
-            ScrollView {
-                if names.isEmpty {
-                    caption("No symbol found. The full name of any SF Symbol works too.")
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, HyprSpacing.xl)
+                .focused($searchFocused)
+                .onChange(of: search.query) { text in
+                    // a pasted emoji is the choice, not something to search for
+                    guard let emoji = WorkspaceIcon.lastEmoji(in: text) else { return }
+                    pick(.emoji(emoji))
+                    search.query = ""
                 }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 9), spacing: 4) {
-                    ForEach(names, id: \.self) { symbol in
-                        let isPicked = picked == .symbol(symbol)
-                        Button { pick(.symbol(symbol)) } label: {
-                            Image(systemName: symbol)
-                                .font(.system(size: 16))
-                                .frame(maxWidth: .infinity, minHeight: 34)
-                                .background(highlight(isPicked))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(symbol)
-                        .accessibilityLabel(symbol)
-                        .accessibilityAddTraits(isPicked ? .isSelected : [])
+            Button {
+                searchFocused = true
+                // the viewer types into the focused field, focused a turn from now
+                DispatchQueue.main.async { NSApp.orderFrontCharacterPalette(nil) }
+            } label: {
+                Image(systemName: "face.smiling")
+            }
+            .help("Open the macOS emoji viewer, which also has flags and skin tones")
+            .accessibilityLabel("Open the macOS emoji viewer")
+        }
+    }
+
+    private var filterRow: some View {
+        HStack(spacing: 6) {
+            filterButton("All", isOn: search.filter.isEmpty) { search.searchEverything() }
+            ForEach(WorkspaceIconSearch.Kind.allCases, id: \.self) { kind in
+                filterButton(kind.rawValue, isOn: search.filter.contains(kind)) { search.toggle(kind) }
+            }
+        }
+    }
+
+    private func filterButton(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.hyprCaption)
+                .foregroundStyle(isOn ? Color.white : Color.hyprTextSecondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(isOn ? Color.accentColor : Color.primary.opacity(0.08)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private var results: some View {
+        let symbols = search.symbols
+        let emoji = search.emoji
+        let found = search.apps(in: apps ?? [])
+        let readingApps = apps == nil && search.includes(.apps)
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 4) {
+                if !symbols.isEmpty {
+                    header("Symbols")
+                    grid(symbols, id: \.self) { symbol in
+                        cell(.symbol(symbol), name: symbol) { Image(systemName: symbol).font(.system(size: 16)) }
                     }
+                }
+                if readingApps || !found.isEmpty {
+                    header("Apps")
+                    if readingApps {
+                        ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+                    }
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 2), spacing: 2) {
+                        ForEach(found) { appRow($0) }
+                    }
+                }
+                if !emoji.isEmpty {
+                    header("Emoji")
+                    grid(emoji, id: \.id) { item in
+                        cell(.emoji(item.emoji), name: item.name) { Text(item.emoji).font(.system(size: 19)) }
+                    }
+                }
+                if symbols.isEmpty, emoji.isEmpty, found.isEmpty, !readingApps {
+                    VStack(spacing: HyprSpacing.sm) {
+                        caption("Nothing found.")
+                        if !search.filter.isEmpty {
+                            Button("Search everything") { search.searchEverything() }
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, HyprSpacing.xl)
                 }
             }
         }
     }
 
-    // MARK: apps
+    private func header(_ title: String) -> some View {
+        caption(title)
+            .padding(.top, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
 
-    private var appTab: some View {
-        VStack(alignment: .leading, spacing: HyprSpacing.sm) {
-            TextField("Search apps", text: $appQuery)
-                .textFieldStyle(.roundedBorder)
-            if let apps {
-                let found = InstalledApp.matches(apps, query: appQuery)
-                ScrollView {
-                    if found.isEmpty {
-                        caption("No app found.")
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, HyprSpacing.xl)
-                    }
-                    LazyVStack(spacing: 2) {
-                        ForEach(found) { appRow($0) }
-                    }
-                }
-            } else {
-                ProgressView()
-                    .controlSize(.small)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+    private func grid<Item, ID: Hashable, Cell: View>(_ items: [Item], id: KeyPath<Item, ID>,
+                                                      @ViewBuilder cell: @escaping (Item) -> Cell) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 9), spacing: 4) {
+            ForEach(items, id: id) { cell($0) }
         }
+    }
+
+    private func cell<Label: View>(_ icon: WorkspaceIcon, name: String, @ViewBuilder label: () -> Label) -> some View {
+        Button { pick(icon) } label: {
+            label()
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .background(highlight(picked == icon))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(picked == icon ? .isSelected : [])
     }
 
     private func appRow(_ app: InstalledApp) -> some View {
@@ -221,51 +253,25 @@ struct WorkspaceIconSheet: View {
         .accessibilityAddTraits(picked == icon ? .isSelected : [])
     }
 
-    // MARK: emoji
-
-    private var emojiTab: some View {
-        HStack(spacing: HyprSpacing.sm) {
-            TextField("Paste an emoji or select from the list", text: $emojiText)
-                .textFieldStyle(.roundedBorder)
-                .focused($emojiFocused)
-                .onChange(of: emojiText) { emojiTyped($0) }
-            Button("Emoji list…") {
-                emojiFocused = true
-                // the viewer types into the focused field, focused a turn from now
-                DispatchQueue.main.async { NSApp.orderFrontCharacterPalette(nil) }
-            }
-        }
-    }
-
-    // the field holds one emoji: a new one replaces it, other text goes
-    private func emojiTyped(_ text: String) {
-        let emoji = WorkspaceIcon.lastEmoji(in: text)
-        if let emoji {
-            picked = .emoji(emoji)
-        } else if case .emoji = picked {
-            picked = nil
-        }
-        if text != emoji ?? "" { emojiText = emoji ?? "" }
-    }
-
     // MARK: picture
 
-    private var pictureTab: some View {
-        VStack(alignment: .leading, spacing: HyprSpacing.md) {
-            Button("Choose a file…", action: choosePicture)
+    private var pictureRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: HyprSpacing.md) {
+                Button("Choose a file…", action: choosePicture)
+                    .help("PNG, SVG, ICNS, JPEG and other picture files. A black or white drawing takes the color of the text beside it.")
+                Spacer(minLength: 0)
+                caption("Download icons:")
+                ForEach(Self.iconSites, id: \.name) { site in
+                    Link(site.name, destination: site.url).font(.hyprCaption).help(site.detail)
+                }
+            }
             if let pictureError {
                 Text(pictureError)
                     .font(.hyprCaption)
                     .foregroundStyle(.red)
-            }
-            caption("PNG, SVG, ICNS, JPEG and other picture files. HyprMac keeps its own copy on this Mac; pictures don't sync over iCloud. A black or white drawing takes the color of the text beside it.")
-            Divider()
-            caption("Need an icon? Download one here, then choose the file.")
-            ForEach(Self.iconSites, id: \.name) { site in
-                VStack(alignment: .leading, spacing: 1) {
-                    Link(site.name, destination: site.url).font(.hyprBody)
-                    caption(site.detail)
-                }
+            } else {
+                caption("HyprMac keeps a copy on this Mac. It doesn't sync over iCloud.")
             }
         }
     }
@@ -278,7 +284,6 @@ struct WorkspaceIconSheet: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             pick(.image(try WorkspacePictures.add(url)))
-            pictureError = nil
         } catch {
             pictureError = error.localizedDescription
         }
