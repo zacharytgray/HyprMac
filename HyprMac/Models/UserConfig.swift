@@ -47,6 +47,17 @@ class UserConfig: ObservableObject {
     @Published var keepCursorOnWorkspaceSwitch: Bool {
         didSet { persistRuntimeChange() }
     }
+    // a password prompt opens on the display with focus, not the one its app picks
+    @Published var passwordPromptsOnFocusedDisplay: Bool {
+        didSet { guard !isReloading else { return }; save() }
+    }
+    /// Apps in `excludedBundleIDs` whose windows open on the display with
+    /// focus. A rule in `floatingRules` holds this itself
+    /// (`opensOnFocusedDisplay`). In the order added.
+    @Published var focusedDisplayApps: [String] {
+        didSet { guard !isReloading else { return }; save() }
+    }
+
     /// Sending a window to a workspace also switches there, with the window
     /// focused. On by default. Read at each move, so nothing live needs
     /// re-applying.
@@ -392,6 +403,8 @@ class UserConfig: ObservableObject {
             self.focusFollowsMouse = saved.focusFollowsMouse ?? UserConfigDefaults.focusFollowsMouse
             self.keepCursorOnWorkspaceSwitch = saved.keepCursorOnWorkspaceSwitch ?? UserConfigDefaults.keepCursorOnWorkspaceSwitch
             self.followWindowToWorkspace = saved.followWindowToWorkspace ?? UserConfigDefaults.followWindowToWorkspace
+            self.passwordPromptsOnFocusedDisplay = saved.passwordPromptsOnFocusedDisplay ?? UserConfigDefaults.passwordPromptsOnFocusedDisplay
+            self.focusedDisplayApps = saved.focusedDisplayApps ?? []
             self.swipeBetweenWorkspaces = saved.swipeBetweenWorkspaces ?? UserConfigDefaults.swipeBetweenWorkspaces
             self.swipeDirection = saved.swipeDirection ?? UserConfigDefaults.swipeDirection
             self.keepFloatingWindowsInFront = saved.keepFloatingWindowsInFront ?? UserConfigDefaults.keepFloatingWindowsInFront
@@ -436,6 +449,8 @@ class UserConfig: ObservableObject {
             self.focusFollowsMouse = UserConfigDefaults.focusFollowsMouse
             self.keepCursorOnWorkspaceSwitch = UserConfigDefaults.keepCursorOnWorkspaceSwitch
             self.followWindowToWorkspace = UserConfigDefaults.followWindowToWorkspace
+            self.passwordPromptsOnFocusedDisplay = UserConfigDefaults.passwordPromptsOnFocusedDisplay
+            self.focusedDisplayApps = []
             self.swipeBetweenWorkspaces = UserConfigDefaults.swipeBetweenWorkspaces
             self.swipeDirection = UserConfigDefaults.swipeDirection
             self.keepFloatingWindowsInFront = UserConfigDefaults.keepFloatingWindowsInFront
@@ -670,7 +685,9 @@ class UserConfig: ObservableObject {
             swipeBetweenWorkspaces: swipeBetweenWorkspaces,
             swipeDirection: swipeDirection,
             showFloatingBorders: floatingBordersOverride,
-            followWindowToWorkspace: followWindowToWorkspace)
+            followWindowToWorkspace: followWindowToWorkspace,
+            passwordPromptsOnFocusedDisplay: passwordPromptsOnFocusedDisplay,
+            focusedDisplayApps: focusedDisplayApps.isEmpty ? nil : focusedDisplayApps)
     }
 
     // one update: one save and one runtime signal, like resetAppearanceToDefaults.
@@ -686,6 +703,8 @@ class UserConfig: ObservableObject {
         focusFollowsMouse = UserConfigDefaults.focusFollowsMouse
         keepCursorOnWorkspaceSwitch = UserConfigDefaults.keepCursorOnWorkspaceSwitch
         followWindowToWorkspace = UserConfigDefaults.followWindowToWorkspace
+        passwordPromptsOnFocusedDisplay = UserConfigDefaults.passwordPromptsOnFocusedDisplay
+        focusedDisplayApps = []
         swipeBetweenWorkspaces = UserConfigDefaults.swipeBetweenWorkspaces
         swipeDirection = UserConfigDefaults.swipeDirection
         keepFloatingWindowsInFront = UserConfigDefaults.keepFloatingWindowsInFront
@@ -809,6 +828,8 @@ class UserConfig: ObservableObject {
             outerPadding = UserConfigDefaults.outerPadding
             excludedBundleIDs = Set(Self.defaultExcludedBundleIDs)
             floatingRules = []
+            passwordPromptsOnFocusedDisplay = UserConfigDefaults.passwordPromptsOnFocusedDisplay
+            focusedDisplayApps = []
             keepFloatingWindowsInFront = UserConfigDefaults.keepFloatingWindowsInFront
         case .workspaces:
             workspaceNames = [:]
@@ -902,6 +923,8 @@ class UserConfig: ObservableObject {
         focusFollowsMouse = saved.focusFollowsMouse ?? UserConfigDefaults.focusFollowsMouse
         keepCursorOnWorkspaceSwitch = saved.keepCursorOnWorkspaceSwitch ?? UserConfigDefaults.keepCursorOnWorkspaceSwitch
         followWindowToWorkspace = saved.followWindowToWorkspace ?? UserConfigDefaults.followWindowToWorkspace
+        passwordPromptsOnFocusedDisplay = saved.passwordPromptsOnFocusedDisplay ?? UserConfigDefaults.passwordPromptsOnFocusedDisplay
+        focusedDisplayApps = saved.focusedDisplayApps ?? []
         swipeBetweenWorkspaces = saved.swipeBetweenWorkspaces ?? UserConfigDefaults.swipeBetweenWorkspaces
         swipeDirection = saved.swipeDirection ?? UserConfigDefaults.swipeDirection
         keepFloatingWindowsInFront = saved.keepFloatingWindowsInFront ?? UserConfigDefaults.keepFloatingWindowsInFront

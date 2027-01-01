@@ -212,6 +212,7 @@ final class ActionDispatcher {
     var retileAll: () -> Void = {}
     // the window rules overlay on the focused window; WindowManager owns it
     var showWindowRules: () -> Void = {}
+    var showPromptApps: () -> Void = {}
     // Hypr+L turned a workspace floating (true) or tiled, for the HUD
     var onWorkspaceFloatingChanged: (_ workspace: Int, _ screen: NSScreen, _ floating: Bool) -> Void = { _, _, _ in }
     // switch to a pinned new window's workspace and focus it
@@ -721,6 +722,8 @@ final class ActionDispatcher {
             retileAll()
         case .showWindowRules:
             showWindowRules()
+        case .showPromptApps:
+            showPromptApps()
         case .toggleWorkspaceFloating:
             toggleWorkspaceFloating()
         }
@@ -766,6 +769,7 @@ final class ActionDispatcher {
         case .restoreLayout:       return "restoreLayout"
         case .retileAll:           return "retileAll"
         case .showWindowRules:     return "showWindowRules"
+        case .showPromptApps:      return "showPromptApps"
         case .toggleWorkspaceFloating: return "toggleWorkspaceFloating"
         }
     }

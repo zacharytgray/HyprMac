@@ -175,6 +175,7 @@ live for the entire app lifetime. The process-wide singletons are
 | `FloatingWindowController` | Float / tile toggle, cycle, raise-behind (with `RaiseBehindThrottle`), the click re-raise, auto-float predicate, and the live re-apply of a float or tile rule change (`applyRuleChange`). |
 | `FloatingRuleCommands` | The rule edits behind the window rules overlay (Hypr+I) and the failed-tile prompt. Each acts on the window id it was opened for. Edits the config only; `WindowManager` watches the rule lists and re-applies (see "Float and tile rules"). |
 | `WindowRulesOverlayController` | The Hypr+I card over one window. `WindowRulesOverlayModel` holds its rows and keyboard and click state. |
+| `PromptAppsOverlayController` | The Hypr+Shift+I card: opens a background app's windows on the display with focus. Its list is `BackgroundWindowHistory`, fed by the window list tick. |
 | `FailedTilePromptController` | The once-per-app offer after admission recovery floated a new window in place. `FailedTilePromptPolicy` decides. |
 | `ScreenRecordingAccess` | Screen Recording for Keep floating windows in front, as onboarding, Settings and What's New show it: granted, not granted, or granted but waiting on a reopen (a fresh `--check-screen-recording` copy of the binary answers that). Holds the Reopen HyprMac hook `AppDelegate.reopen` sets. |
 | `OwnPanelTracker` | HyprMac's own panels (menu bar panel, rules overlay); hover focus pauses while one is visible. |
@@ -211,6 +212,7 @@ live for the entire app lifetime. The process-wide singletons are
 | `ScratchpadID` | Names a scratchpad by its pseudo-workspace number: main is 0, custom ones start at 101, and 11 to 100 is no scratchpad. `isScratchpad(_:)` answers "any scratchpad" from the number alone; code that means "this one" compares IDs. Nothing compares a workspace number to 0. Custom ones come from `config.scratchpads` (`docs/keybinds-and-actions.md`). |
 | `WorkspaceOverviewController` | The overview panel (`Hypr+O`), the workspace-switch HUD and the status HUD. |
 | `ScreenshotPickerWatcher` | Says when macOS's screenshot picker is open, from the `screencaptureui` launch, or a fork of an app that runs `screencapture` itself (CleanShot), and the picker's overlay in the window list. The dim stays down until it closes. |
+| `FocusedDisplayMover` | Moves a new window to the display with focus: one a float rule says opens there, and macOS's password prompts (`SecurityAgent`, the Touch ID sheet) with `passwordPromptsOnFocusedDisplay` on. It has its own AX observer on those apps, since discovery leaves background ones out, and only sets the window's frame. |
 | `WindowCornerRadius` | The one global window corner radius for borders and dim cutouts. |
 | `StatusExporter` | Off by default. Writes `state.json` and runs the optional hook (`docs/status-bar.md`). |
 | `WindowAdmissionFilter` | Decides which AX windows discovery keeps, and which float as pop-ups (see "Pop-ups" and "Quick Look previews"). |

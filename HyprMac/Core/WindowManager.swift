@@ -39,6 +39,7 @@ class WindowManager {
     private let standInPressTap = StandInPressTap()
     private let trackpadSwipeTap = TrackpadSwipeTap()
     private let screenshotPicker = ScreenshotPickerWatcher()
+    private let focusedDisplayMover = FocusedDisplayMover()
     let mouseTracker = MouseTrackingManager()
     let keybindOverlay = KeybindOverlayController()
     let workspaceOverview = WorkspaceOverviewController()
@@ -55,11 +56,14 @@ class WindowManager {
     private var statusConfigObservation: AnyCancellable?
     private var standInSwitchObservation: AnyCancellable?
     private var swipeSwitchObservation: AnyCancellable?
+    private var focusedDisplayObservation: AnyCancellable?
     // the float and tile rules: watched so a change, from the menu, an
     // action or Settings, reaches the open windows at once
     private var floatingRuleSync: FloatingRuleSync?
     private(set) lazy var floatingRuleCommands = FloatingRuleCommands(config: config)
     let windowRulesOverlay = WindowRulesOverlayController()
+    let promptAppsOverlay = PromptAppsOverlayController()
+    private var backgroundWindows = BackgroundWindowHistory()
     let failedTilePrompt = FailedTilePromptController()
     // a physical Caps Lock press that never became Hypr
     let hyprMisses = HyprMissResponder()
@@ -872,6 +876,17 @@ class WindowManager {
             guard let focused = self.focusResolver.currentFocusedWindow() else { return }
             self.showWindowRules(for: focused.windowID)
         }
+        actionDispatcher.showPromptApps = { [weak self] in self?.togglePromptApps() }
+        promptAppsOverlay.perform = { [weak self] change in
+            guard let config = self?.config else { return }
+            switch change {
+            case .add(let id):
+                config.setOpensOnFocusedDisplay(true, app: id)
+            case .remove(let id):
+                config.setOpensOnFocusedDisplay(false, app: id)
+            }
+            hyprLog(.notice, .lifecycle, "display in use: \(change)")
+        }
         floatingRuleCommands.window = { [weak self] id in
             guard let self, self.stateCache.knownWindowIDs.contains(id),
                   !self.stateCache.hiddenWindowIDs.contains(id) else { return nil }
@@ -1010,6 +1025,31 @@ class WindowManager {
         trackpadSwipeTap.onCommit = { [weak self] steps in self?.liftSwipe(steps) }
         trackpadSwipeTap.onCancel = { [weak self] in self?.workspaceOverview.cancelSwipe() }
         trackpadSwipeTap.swipeDirection = { [weak self] in self?.config.swipeDirection ?? UserConfigDefaults.swipeDirection }
+        focusedDisplayMover.displays = { [weak self] in
+            guard let self else { return [] }
+            return self.displayManager.screens.map(self.displayManager.cgFullRect(for:))
+        }
+        focusedDisplayMover.target = { [weak self] in
+            // focus isn't known on a display HyprMac leaves alone, so with
+            // the pointer there the window could go to the wrong one
+            guard let self, let pointer = self.displayManager.screenUnderCursor(),
+                  !self.workspaceManager.isMonitorDisabled(pointer) else { return nil }
+            return self.statusPresenter.focusedScreen().map(self.displayManager.cgFullRect(for:))
+        }
+        focusedDisplayMover.covers = { [weak self] bundleID, title in
+            guard let config = self?.config else { return false }
+            if FocusedDisplayMover.systemBundleIDs.contains(bundleID) { return config.passwordPromptsOnFocusedDisplay }
+            // a pinned app's windows go to its workspace
+            return WindowRule.home(forBundleID: bundleID, in: config.windowRules) == nil
+                && config.opensOnFocusedDisplay(bundleID: bundleID, title: title)
+        }
+        focusedDisplayObservation = Publishers.CombineLatest4(
+            config.$passwordPromptsOnFocusedDisplay, config.$focusedDisplayApps,
+            config.$excludedBundleIDs, config.$floatingRules)
+            .dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+                guard let self, self.isRunning else { return }
+                self.focusedDisplayMover.setWatched(self.config.focusedDisplayBundleIDs)
+            }
         swipeSwitchObservation = config.$swipeBetweenWorkspaces.removeDuplicates().dropFirst()
             .receive(on: DispatchQueue.main).sink { [weak self] on in
                 self?.updateTrackpadSwipeTap(on: on)
@@ -1350,6 +1390,7 @@ class WindowManager {
             }
         }
         screenshotPicker.start()
+        focusedDisplayMover.setWatched(config.focusedDisplayBundleIDs)
 
         let wsnc = NSWorkspace.shared.notificationCenter
         // started while Universal Control has the keyboard
@@ -1490,6 +1531,7 @@ class WindowManager {
         unseenWindowWatch = UnseenWindowWatch()
         createdWalkGate.reset()
         screenshotPicker.stop()
+        focusedDisplayMover.setWatched([])
         stopMouseTracking()
         watchUniversalControlInput(nil)
         if !keepPauseShortcut { hotkeyManager.stop() }
@@ -2518,6 +2560,7 @@ class WindowManager {
         }
         // any other action moves on from the window the overlay is about
         if action != .showWindowRules { windowRulesOverlay.noteOtherAction() }
+        if action != .showPromptApps { promptAppsOverlay.noteMovedOn("another action") }
         let decision = ActionPolicy.decide(action,
                                            displayTransitionPending: displayTransitionPending,
                                            scratchpadVisible: scratchpad.isVisible)
@@ -2885,16 +2928,18 @@ class WindowManager {
 
     private static let untouchingActions: Set<String> = [
         "switchWorkspace", "cycleWorkspace", "focusDirection", "cycleWindowFocus", "focusMonitor", "focusFloating", "focusMenuBar",
-        "showKeybinds", "showWorkspaceOverview", "showWindowRules", "toggleTiling", "retileAll",
+        "showKeybinds", "showWorkspaceOverview", "showWindowRules", "showPromptApps", "toggleTiling", "retileAll",
         "saveLayout", "restoreLayout", "toggleScratchpad", "toggleCustomScratchpad", "launchApp", "runCommand",
         "toggleWorkspaceFloating",
     ]
 
     /// The tutorial ended: HyprMac's own panels it may have opened close
-    /// with it (the Hypr+K list, the Hypr+I rules, the workspace overview).
+    /// with it (the Hypr+K list, the Hypr+I rules, the Hypr+Shift+I card, the
+    /// workspace overview).
     func closeOwnPanels() {
         keybindOverlay.close()
         windowRulesOverlay.close(restoringFocus: false)
+        promptAppsOverlay.close(restoringFocus: false)
         workspaceOverview.close()
     }
 
@@ -4184,6 +4229,9 @@ class WindowManager {
     /// described, so a quiet desktop costs one ids-only read.
     private func checkWindowListForUnseen() {
         guard isRunning, let listed = WindowStacking.onScreenIDs() else { return }
+        backgroundWindows.tick(listed: listed, now: ProcessInfo.processInfo.systemUptime,
+                               displays: focusedDisplayMover.displays, describe: WindowStacking.describe,
+                               app: BackgroundWindowHistory.backgroundApp)
         let skip = DiscoveryFollowUp.heldIDs(stateCache, filtered: accessibility.filteredWindowIDs)
         let found = unseenWindowWatch.listTick(
             listed: listed, skip: skip, describe: WindowStacking.describe,
@@ -4933,6 +4981,25 @@ class WindowManager {
         let window = stateCache.cachedWindows[id]
         let icon = window.flatMap { NSRunningApplication(processIdentifier: $0.ownerPID)?.icon }
         windowRulesOverlay.show(info, ownerPID: window?.ownerPID, over: window?.frame, icon: icon)
+    }
+
+    /// Hypr+Shift+I: the apps behind the last prompts. Again closes it.
+    private func togglePromptApps() {
+        guard !promptAppsOverlay.isShowing else { return promptAppsOverlay.close() }
+        guard isRunning else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let model = PromptAppsOverlayModel(entries: backgroundWindows.recent(now: now), isAdded: { [config] id in
+            config.excludedBundleIDs.contains(id) && config.focusedDisplayApps.contains(id)
+        }, now: now)
+        let focused = focusResolver.currentFocusedWindow()
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let keys = ShortcutHint.bind(for: .showPromptApps, in: config.keybinds)
+        promptAppsOverlay.show(model, keys: keys?.badgeLabels() ?? [], over: focused?.frame, frontPID: front) { [weak self] in
+            // a prompt that is still open keeps the keyboard
+            guard let self, let focused, focused.ownerPID == front else { return }
+            focused.focus()
+            self.focusController.recordFocus(focused.windowID, reason: "prompt-apps-closed")
+        }
     }
 
     @objc private func retileAllRequested() {

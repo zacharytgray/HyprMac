@@ -55,6 +55,7 @@ final class KeybindEditorViewModel: ObservableObject {
         case restoreLayout          = "Restore Layout"
         case retileAll              = "Retile All Spaces"
         case showWindowRules        = "Show Window Rules"
+        case showPromptApps         = "Open App on Display in Use"
         case toggleWorkspaceFloating = "Float or Tile Workspace"
     }
 
@@ -126,6 +127,7 @@ final class KeybindEditorViewModel: ObservableObject {
         case .restoreLayout:                 selectedAction = .restoreLayout
         case .retileAll:                     selectedAction = .retileAll
         case .showWindowRules:               selectedAction = .showWindowRules
+        case .showPromptApps:                selectedAction = .showPromptApps
         case .toggleWorkspaceFloating:       selectedAction = .toggleWorkspaceFloating
         }
     }
@@ -170,6 +172,7 @@ final class KeybindEditorViewModel: ObservableObject {
         case .restoreLayout:          action = .restoreLayout
         case .retileAll:              action = .retileAll
         case .showWindowRules:        action = .showWindowRules
+        case .showPromptApps:         action = .showPromptApps
         case .toggleWorkspaceFloating: action = .toggleWorkspaceFloating
         }
         return Keybind(keyCode: recordedKeyCode, modifiers: mods, action: action)

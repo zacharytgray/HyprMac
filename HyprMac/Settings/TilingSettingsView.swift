@@ -15,7 +15,7 @@ struct TilingSettingsView: View {
             floatingCard
             rulesCard
             SectionResetFooter(title: "Reset Tiling to defaults",
-                               message: "Sets both gaps to \(Int(UserConfigDefaults.gapSize)) px, turns off Keep floating windows in front, and puts the rules back to the two defaults, FaceTime and System Settings floating. Rules you added are removed; a copy of your settings is kept beside config.json.") {
+                               message: "Sets both gaps to \(Int(UserConfigDefaults.gapSize)) px, turns off Keep floating windows in front, and puts the rules back to the two defaults, FaceTime and System Settings floating. Password prompts open where macOS puts them. Rules you added are removed; a copy of your settings is kept beside config.json.") {
                 config.resetToDefaults(.tiling)
             }
         }
@@ -91,7 +91,14 @@ struct TilingSettingsView: View {
     // the rules for one kind of window, made from Hypr+I or an action
     private var rulesCard: some View {
         SettingsCard("Float and tile rules",
-                     footer: "A rule for one kind of window beats a rule for its app.") {
+                     footer: "A rule for one kind of window beats a rule for its app. The display in use is the one with the focused window, or with the pointer if nothing is focused.") {
+            SettingsRow("macOS password prompts", icon: "lock.display",
+                        subtitle: "They always float. This moves them, and never reads them.") {
+                EmptyView()
+            } detail: {
+                OpensOnPicker(byDefault: "Where macOS puts them", onFocusedDisplay: $config.passwordPromptsOnFocusedDisplay)
+                    .padding(.top, 2)
+            }
             let rows = FloatingRuleRow.rows(excludedBundleIDs: config.excludedBundleIDs,
                                             rules: config.floatingRules)
             if rows.isEmpty {
@@ -108,6 +115,7 @@ struct TilingSettingsView: View {
                     .buttonStyle(.settings)
             } detail: {
                 ShortcutHint("Or a rule for the focused window", action: .showWindowRules)
+                ShortcutHint("Or the last background app", action: .showPromptApps)
             }
         }
     }

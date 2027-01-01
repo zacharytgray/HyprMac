@@ -124,6 +124,10 @@ extension Keybind {
         binds.append(Keybind(keyCode: UInt16(kVK_ANSI_I), modifiers: .hypr,
                              action: .showWindowRules))
 
+        // hypr + shift + i: where the last background app's windows open
+        binds.append(Keybind(keyCode: UInt16(kVK_ANSI_I), modifiers: [.hypr, .shift],
+                             action: .showPromptApps))
+
         // hypr + o: show workspace overview
         binds.append(Keybind(keyCode: UInt16(kVK_ANSI_O), modifiers: .hypr,
                              action: .showWorkspaceOverview))

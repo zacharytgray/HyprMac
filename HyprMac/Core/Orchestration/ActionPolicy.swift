@@ -66,8 +66,8 @@ enum ActionPolicy {
     static func cancelsPendingRecovery(_ action: Action) -> Bool {
         switch action {
         case .switchWorkspace, .cycleWorkspace, .focusDirection, .cycleWindowFocus, .focusMonitor,
-             .focusFloating, .focusMenuBar, .showKeybinds, .showWorkspaceOverview, .showWindowRules, .launchApp,
-             .runCommand, .saveLayout, .resizeDirection, .swapDirection, .toggleSplit,
+             .focusFloating, .focusMenuBar, .showKeybinds, .showWorkspaceOverview, .showWindowRules,
+             .showPromptApps, .launchApp, .runCommand, .saveLayout, .resizeDirection, .swapDirection, .toggleSplit,
              .toggleMaximize:
             return false
         default: return true

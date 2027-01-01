@@ -47,6 +47,7 @@ enum UserConfigDefaults {
     static let swipeDirection: SwipeDirection = .inverted
     // a stand-in panel keeps a covered floater visible over the tiles
     static let keepFloatingWindowsInFront: Bool = false
+    static let passwordPromptsOnFocusedDisplay: Bool = false
     // a saved config without the key predates double tap, so it stays off.
     // a Mac with no config at all, and every reset, start with it on
     static let doubleTapHyprTogglesCapsLock: Bool = false

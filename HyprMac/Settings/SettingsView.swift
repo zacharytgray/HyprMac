@@ -324,6 +324,7 @@ enum SettingsSearchIndex {
         .init(title: "Max splits", keywords: "monitor depth tiles dwindle", section: .monitors),
         .init(title: "Room for a bar or Dock", keywords: "monitor edge padding side sketchybar", section: .monitors),
         .init(title: "Workspaces on this display", keywords: "monitor home workspace screen", section: .monitors),
+        .init(title: "Password prompts", keywords: "monitor display permission admin administrator touch id dialog wrong screen opens on", section: .tiling),
         // mouse
         .init(title: "Focus follows mouse", keywords: "hover pointer focus", section: .mouse),
         .init(title: "Hover speed", keywords: "hover response rate hz pointer", section: .mouse),

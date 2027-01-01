@@ -41,6 +41,7 @@ struct FloatingRuleRowView: View {
                             }
                     }
                 }
+                if row.action == .float { opening.padding(.top, 2) }
             }
             Spacer()
             SettingsSegmented(options: [(FloatingRule.Action.float, "Float"), (.tile, "Tile")],
@@ -67,6 +68,19 @@ struct FloatingRuleRowView: View {
         }
     }
 
+    // where a floating window opens. a pin decides that for its app
+    @ViewBuilder private var opening: some View {
+        if WindowRule.home(forBundleID: row.bundleID, in: config.windowRules) != nil {
+            Text("Opens where the app is pinned")
+                .font(.hyprCaption)
+                .foregroundStyle(Color.settingsTextMuted)
+        } else {
+            OpensOnPicker(byDefault: "Where the app puts it",
+                          onFocusedDisplay: Binding(get: { config.opensOnFocusedDisplay(row) },
+                                                    set: { config.setOpensOnFocusedDisplay($0, for: row) }))
+        }
+    }
+
     // a rule matched on the title, the one kind with text to edit
     private var titleRule: FloatingRule? {
         guard case let .rule(rule) = row.source else { return nil }
@@ -74,6 +88,20 @@ struct FloatingRuleRowView: View {
         case .titleIs?, .titleContains?: return rule
         default: return nil
         }
+    }
+}
+
+/// "Opens", under a rule that floats.
+struct OpensOnPicker: View {
+    let byDefault: String
+    @Binding var onFocusedDisplay: Bool
+
+    var body: some View {
+        HStack(spacing: HyprSpacing.sm) {
+            Text("Opens").font(.hyprCaption).foregroundStyle(Color.settingsTextMuted)
+            SettingsSegmented(options: [(false, byDefault), (true, "On the display in use")], selection: $onFocusedDisplay)
+        }
+        .fixedSize()
     }
 }
 
