@@ -85,6 +85,28 @@ final class AlertHostsTests: XCTestCase {
         XCTAssertEqual(FloaterStandInPlan.covered(floaters: [1: alertFrame], tiles: [9: chrome.bounds!], in: list), [1])
     }
 
+    // a modal prompt is on layer 8 while its app is active. dropping its
+    // picture there meant an icon card each time the app lost focus
+    func testAnActivePromptKeepsItsPictureAndIsNotCovered() {
+        let chrome = window(9, pid: 20, CGRect(x: 8, y: 38, width: 2544, height: 1394))
+        let list = [window(1, layer: 8, alertFrame), chrome]
+        XCTAssertNil(FloaterStandInPlan.standInBlock(1, floating: [1], hidden: [], excluded: [], in: list))
+        XCTAssertEqual(FloaterStandInPlan.covered(floaters: [1: alertFrame], tiles: [9: chrome.bounds!], in: list), [])
+        XCTAssertEqual(FloaterStandInPlan.standInBlock(1, floating: [1], hidden: [], excluded: [],
+                                                       in: [window(1, layer: 25, alertFrame)]), .offScreen)
+    }
+
+    func testAPressOnAnotherAppsTileBuriesAnActivePrompt() {
+        let tile = CGRect(x: 8, y: 38, width: 2544, height: 1394)
+        func buried(tilePID: pid_t) -> Set<CGWindowID>? {
+            FloaterStandInPlan.coveredByPress(
+                at: CGPoint(x: 200, y: 900), in: [window(1, layer: 8, alertFrame), window(9, pid: tilePID, tile)],
+                floaters: [1: alertFrame], tiles: [9: tile], frontmostPID: 10, ownPID: 1)?.floaters
+        }
+        XCTAssertEqual(buried(tilePID: 20), [1])
+        XCTAssertNil(buried(tilePID: 10), "its own app stays active, so it stays on top")
+    }
+
     func testTheStandInCropsTheShadowOff() {
         let stream = StandInStream(windowID: 1, host: .init(id: 2, margin: 75))
         XCTAssertEqual(stream.pictureSize(for: alertFrame.size), hostFrame.size)

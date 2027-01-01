@@ -16,9 +16,10 @@ enum WindowCornerRadius {
     /// OS-version-dependent default when no override is persisted.
     static var global: CGFloat { UserConfig.shared.windowCornerRadius }
 
-    /// Resolve the radius for `wid`. Currently returns the same global
-    /// value for every window — the API shape is preserved so the
-    /// callers in FocusBorder / DimmingOverlay don't change if we ever
-    /// reintroduce per-window resolution.
-    static func resolve(for wid: CGWindowID) -> CGFloat { global }
+    /// Resolve the radius for `wid`: the same global value for every window
+    /// but a standard alert on macOS 27, whose corners the system draws at
+    /// one known radius (`AlertHosts`).
+    static func resolve(for wid: CGWindowID) -> CGFloat {
+        AlertHosts.shared.host(of: wid) == nil ? global : AlertHosts.cornerRadius
+    }
 }

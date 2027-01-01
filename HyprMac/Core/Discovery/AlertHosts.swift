@@ -27,6 +27,9 @@ final class AlertHosts {
         let margin: CGFloat
     }
 
+    /// Corner radius macOS 27 draws an alert with, in points.
+    static let cornerRadius: CGFloat = 26
+
     private let lock = NSLock()
     private var hosts: [CGWindowID: Host] = [:]
     private var alerts: [CGWindowID: CGWindowID] = [:]

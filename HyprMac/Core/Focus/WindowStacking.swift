@@ -71,6 +71,14 @@ enum WindowStacking {
         layer == 0 || layer == floatingLayer
     }
 
+    /// Layers a floater may keep its stand-in's picture on. The floater
+    /// layers, and the modal panel layer: a prompt sits there while its app
+    /// is active, above every tile, and drops to layer 0 the moment another
+    /// app is clicked. Its picture must be ready by then.
+    static func keepsPicture(onLayer layer: Int) -> Bool {
+        isFloaterLayer(layer) || layer == WindowAdmissionFilter.modalPanelLayer
+    }
+
     /// Layers that mean "a menu is open". NSMenu draws at the pop-up menu
     /// level, and so do Chrome's own menu windows (bookmark-bar folders):
     /// chromium's NativeWidgetMac maps a TYPE_MENU widget to

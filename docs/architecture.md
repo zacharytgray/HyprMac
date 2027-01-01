@@ -1320,7 +1320,8 @@ window AX names, and larger by one margin on all four sides. The pair is
 kept while the host lives, and every window list HyprMac reads turns the
 host's entry into the alert's, id and frame both (`WindowStacking.decode`,
 `onScreenIDs`), so nothing else knows about it. Two things do need the
-host: the stand-in captures it and crops the shadow off, and the window
+host: the stand-in captures it, over the window color because the alert is
+glass, and crops the shadow off; and the window
 server's mouse target (`mouseTargetAt`) is turned back into the alert.
 
 As a floater a pop-up:

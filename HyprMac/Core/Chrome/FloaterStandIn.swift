@@ -730,6 +730,8 @@ final class StandInView: NSView {
         CATransaction.setDisableActions(true)
         liveLayer.contents = surface
         liveLayer.contentsRect = crop
+        // an alert's picture has a background, corners included
+        liveLayer.masksToBounds = crop.width < 1
         CATransaction.commit()
     }
 
@@ -851,7 +853,7 @@ final class StandInStream: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private func begin(_ window: SCWindow, size: CGSize, scale: CGFloat) {
         let filter = SCContentFilter(desktopIndependentWindow: window)
-        let config = Self.configuration(size: size, scale: scale)
+        let config = configuration(size: size, scale: scale)
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         do {
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: .main)
@@ -890,9 +892,22 @@ final class StandInStream: NSObject, SCStreamOutput, SCStreamDelegate {
         return config
     }
 
+    /// An alert's fill is glass. Captured alone it has nothing behind it
+    /// and comes out a flat dark gray its text can't be read on, so it gets
+    /// the window color to sit on.
+    private func configuration(size: CGSize, scale: CGFloat) -> SCStreamConfiguration {
+        let config = Self.configuration(size: size, scale: scale)
+        if host != nil {
+            NSApp.effectiveAppearance.performAsCurrentDrawingAppearance {
+                config.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            }
+        }
+        return config
+    }
+
     func resize(to size: CGSize, scale: CGFloat) {
         guard let stream, !stopped else { return }
-        stream.updateConfiguration(Self.configuration(size: pictureSize(for: size), scale: scale)) { _ in }
+        stream.updateConfiguration(configuration(size: pictureSize(for: size), scale: scale)) { _ in }
     }
 
     func stop() {
