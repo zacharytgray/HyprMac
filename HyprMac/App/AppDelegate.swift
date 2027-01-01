@@ -99,9 +99,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// helpers are often gone by the time the event is read.
     private static func senderName(of event: NSAppleEventDescriptor?) -> String {
         guard let pid = event?.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value else { return "unknown" }
+        guard let path = senderPath(of: event) else { return "pid \(pid), name unknown" }
+        return "\(URL(fileURLWithPath: path).lastPathComponent) (pid \(pid))"
+    }
+
+    private static func senderPath(of event: NSAppleEventDescriptor?) -> String? {
+        guard let pid = event?.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value else { return nil }
         var path = [CChar](repeating: 0, count: 4096)
-        guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return "pid \(pid), name unknown" }
-        return "\(URL(fileURLWithPath: String(cString: path)).lastPathComponent) (pid \(pid))"
+        guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return nil }
+        return String(cString: path)
+    }
+
+    /// The last point where the quit still says who sent it: by
+    /// `applicationWillTerminate` the event is gone.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if !diagnosticOnly {
+            SettingsReopen.noteQuit(from: Self.senderPath(of: NSAppleEventManager.shared().currentAppleEvent))
+        }
+        return .terminateNow
     }
 
     @objc private func handleGetURL(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {

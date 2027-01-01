@@ -220,6 +220,7 @@ live for the entire app lifetime. The process-wide singletons are
 | `SettingsWindow`, `SettingsRoute` | Opens Settings from AppKit code (a reopen, What's New). `show(_:at:)` picks a section and scrolls to a `SettingsAnchor` in it. |
 | `ExternalCommand` | Parses `hyprmac://` links (`docs/external-control.md`). `WindowManager.handleExternalURL` runs them. |
 | `LoginItemController` | Launch at login through `SMAppService.mainApp`. |
+| `SettingsReopen` | System Settings' "Quit & Reopen" only quits when System Settings is closed within about 3 s. A quit it sent starts a shell that opens HyprMac 6 s later if nothing else has. |
 | `SingleInstance` | Lets one copy run per user, release or Debug. A second copy quits in `HyprMacApp.init` (see "Single instance"). |
 | `UpdateController` | Owns the Sparkle updater and is its delegate (see "Updates"). Not in the debug variant. |
 | `UpdateState` | The pending-update notice the menu bar shows, plus `IdleInstallPolicy` and `UpdateWindows`. No Sparkle, so every variant builds it. |
