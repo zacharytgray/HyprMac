@@ -12,6 +12,11 @@ import Cocoa
 /// together and change layer together. Read on 27.2 with Finder's Empty Trash
 /// prompt and a test app; open and save panels and plain panels have no host.
 ///
+/// An alert zooms in when it opens. For about a third of a second the window
+/// server reports both windows at sizes on the way, while AX gives the final
+/// size from the start. So nothing here keeps a measured margin: the alert is
+/// its AX size, centered in wherever the host is now.
+///
 /// Everything keyed by window id uses the alert's own id. The host's
 /// entry in a window list is turned into the alert's as the list is read
 /// (`WindowStacking.decode`, `onScreenIDs`), id and frame both. Only
@@ -23,8 +28,20 @@ final class AlertHosts {
 
     struct Host: Equatable {
         let id: CGWindowID
-        /// how far the host reaches past the alert on every side
-        let margin: CGFloat
+        /// the alert's own size, as AX reports it
+        let alert: CGSize
+
+        /// The alert's frame, from the host's.
+        func frame(in outer: CGRect) -> CGRect {
+            CGRect(x: outer.midX - alert.width / 2, y: outer.midY - alert.height / 2,
+                   width: alert.width, height: alert.height)
+        }
+
+        /// How far the host reaches past the alert on every side. Less, or
+        /// more, than it will be while the alert zooms in.
+        func margin(in outer: CGRect) -> CGFloat {
+            max(0, (outer.width - alert.width) / 2)
+        }
     }
 
     /// Corner radius macOS 27 draws an alert with, in points.
@@ -39,12 +56,13 @@ final class AlertHosts {
     /// The smallest: a window of the alert's own size is no host.
     static let minMargin: CGFloat = 8
 
-    /// The window `alert` is drawn in, or nil when none fits: same app, same
+    /// The window `alert` is drawn in, both as one window-list read shows
+    /// them, or nil when none fits: same app, same
     /// layer, visible, and larger by one margin on all four sides.
     /// - Parameter named: ids AX gives the app's windows. Those are windows
     ///   of their own, never a host.
     static func host(of alert: StackedWindow, among windows: [StackedWindow],
-                     named: Set<CGWindowID>) -> Host? {
+                     named: Set<CGWindowID>) -> CGWindowID? {
         guard let frame = alert.bounds, frame.width > 1, frame.height > 1 else { return nil }
         for window in windows where window.ownerPID == alert.ownerPID && window.layer == alert.layer
             && window.windowID != alert.windowID && window.isVisible && !named.contains(window.windowID) {
@@ -53,7 +71,7 @@ final class AlertHosts {
             let sides = [frame.minY - outer.minY, outer.maxX - frame.maxX, outer.maxY - frame.maxY]
             guard (minMargin...maxMargin).contains(margin),
                   sides.allSatisfy({ abs($0 - margin) <= 1 }) else { continue }
-            return Host(id: window.windowID, margin: margin)
+            return window.windowID
         }
         return nil
     }
@@ -99,8 +117,8 @@ final class AlertHosts {
     /// its alert, with the alert's frame. Any other window is unchanged.
     func managed(_ window: StackedWindow) -> StackedWindow {
         let id = managedID(window.windowID)
-        guard id != window.windowID, let margin = host(of: id)?.margin else { return window }
+        guard id != window.windowID, let host = host(of: id) else { return window }
         return StackedWindow(windowID: id, ownerPID: window.ownerPID, layer: window.layer,
-                             bounds: window.bounds?.insetBy(dx: margin, dy: margin), alpha: window.alpha)
+                             bounds: window.bounds.map(host.frame), alpha: window.alpha)
     }
 }

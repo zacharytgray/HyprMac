@@ -2397,7 +2397,7 @@ On macOS 27 a standard alert is drawn in a second window (`AlertHosts`). The
 walk that first sees one logs the pair, right before its `pop-up admitted`:
 
 ```
-alert window: wid=62247 pid=94589 is drawn in 62248, 75 pt larger on each side
+alert window: wid=62247 pid=94589 is drawn in 62248
 ```
 
 An alert that logs `AX filter dropped … reason=noVisibleWindow` and never the

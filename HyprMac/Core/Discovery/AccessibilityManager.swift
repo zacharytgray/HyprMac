@@ -666,7 +666,7 @@ class AccessibilityManager {
                         popUpID = self.windowID(for: axWin)
                         popUpCG = popUpID.flatMap { id in cgEntries.first { $0.windowID == id } }
                         if popUpCG == nil, let id = popUpID,
-                           let hosted = self.hostedAlert(id, pid: pid, cgEntries: cgEntries, axWindows: axWindows) {
+                           let hosted = self.hostedAlert(id, element: axWin, pid: pid, cgEntries: cgEntries, axWindows: axWindows) {
                             popUpCG = hosted.window
                             // the position fallback must not hand it out
                             usedIDs.insert(hosted.hostID)
@@ -861,22 +861,27 @@ class AccessibilityManager {
     /// A dialog whose own window is not on screen, as the window it is drawn
     /// in shows it (`AlertHosts`). nil when the app shows no such window:
     /// the dialog is not up yet.
-    private func hostedAlert(_ id: CGWindowID, pid: pid_t, cgEntries: [CGWindowInfo],
+    private func hostedAlert(_ id: CGWindowID, element: AXUIElement, pid: pid_t, cgEntries: [CGWindowInfo],
                              axWindows: [AXUIElement]) -> (window: CGWindowInfo, hostID: CGWindowID)? {
-        guard let own = WindowStacking.describe([id]).first(where: { $0.windowID == id }) else { return nil }
-        let windows = cgEntries.map {
-            StackedWindow(windowID: $0.windowID, ownerPID: pid, layer: $0.layer, bounds: $0.bounds, alpha: $0.alpha)
+        guard let size = axFrame(for: element)?.size else { return nil }
+        let known = AlertHosts.shared.host(of: id)?.id
+        let hostID: CGWindowID
+        if let known, cgEntries.contains(where: { $0.windowID == known }) {
+            hostID = known
+        } else {
+            // both windows in one read: an alert opening changes size in between
+            let now = WindowStacking.describe([id] + cgEntries.map(\.windowID))
+            guard let own = now.first(where: { $0.windowID == id }),
+                  let found = AlertHosts.host(of: own, among: now,
+                                              named: Set(axWindows.compactMap { windowID(for: $0) })) else { return nil }
+            hostID = found
+            hyprLog(.notice, .discovery, "alert window: wid=\(id) pid=\(pid) is drawn in \(hostID)")
         }
-        guard let host = AlertHosts.host(of: own, among: windows,
-                                         named: Set(axWindows.compactMap { windowID(for: $0) })),
-              let entry = cgEntries.first(where: { $0.windowID == host.id }) else { return nil }
-        if AlertHosts.shared.host(of: id) != host {
-            AlertHosts.shared.record(host, for: id)
-            hyprLog(.notice, .discovery, "alert window: wid=\(id) pid=\(pid) is drawn in \(host.id),"
-                    + " \(Int(host.margin)) pt larger on each side")
-        }
-        return (CGWindowInfo(windowID: id, bounds: entry.bounds.insetBy(dx: host.margin, dy: host.margin),
-                             alpha: entry.alpha, name: entry.name, layer: entry.layer), host.id)
+        guard let entry = cgEntries.first(where: { $0.windowID == hostID }) else { return nil }
+        let host = AlertHosts.Host(id: hostID, alert: size)
+        if AlertHosts.shared.host(of: id) != host { AlertHosts.shared.record(host, for: id) }
+        return (CGWindowInfo(windowID: id, bounds: host.frame(in: entry.bounds), alpha: entry.alpha,
+                             name: entry.name, layer: entry.layer), hostID)
     }
 
     /// Log one app's walk lines that are new since its last read, and

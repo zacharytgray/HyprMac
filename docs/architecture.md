@@ -1316,7 +1316,11 @@ shows on screen. What is on screen is a second window of the app, its host,
 own id alone, every alert looks like a dialog that is not up yet. So when a
 dialog's own window is not on screen, the walk looks for its host
 (`AlertHosts.host(of:among:named:)`): same app, same layer, visible, not a
-window AX names, and larger by one margin on all four sides. The pair is
+window AX names, and larger by one margin on all four sides. An alert zooms
+in as it opens, and the window server reports both windows at sizes on the
+way, so that margin is never kept: the alert's frame is its AX size (final
+from the start) centered in its host, and the stand-in sizes its capture
+again until the host settles. The pair is
 kept while the host lives, and every window list HyprMac reads turns the
 host's entry into the alert's, id and frame both (`WindowStacking.decode`,
 `onScreenIDs`), so nothing else knows about it. Two things do need the
