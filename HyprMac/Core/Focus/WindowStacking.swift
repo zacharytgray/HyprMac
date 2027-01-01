@@ -71,6 +71,14 @@ enum WindowStacking {
         layer == 0 || layer == floatingLayer
     }
 
+    /// Layers a floater may keep its stand-in's picture on. The floater
+    /// layers, and the modal panel layer: a prompt sits there while its app
+    /// is active, above every tile, and drops to layer 0 the moment another
+    /// app is clicked. Its picture must be ready by then.
+    static func keepsPicture(onLayer layer: Int) -> Bool {
+        isFloaterLayer(layer) || layer == WindowAdmissionFilter.modalPanelLayer
+    }
+
     /// Layers that mean "a menu is open". NSMenu draws at the pop-up menu
     /// level, and so do Chrome's own menu windows (bookmark-bar folders):
     /// chromium's NativeWidgetMac maps a TYPE_MENU widget to
@@ -93,7 +101,8 @@ enum WindowStacking {
               let array = create(CGWindowListOption([.optionOnScreenOnly, .excludeDesktopElements]).rawValue,
                                  kCGNullWindowID)?.takeRetainedValue() else { return nil }
         return (0..<CFArrayGetCount(array)).map {
-            CGWindowID(truncatingIfNeeded: UInt(bitPattern: CFArrayGetValueAtIndex(array, $0)))
+            AlertHosts.shared.managedID(
+                CGWindowID(truncatingIfNeeded: UInt(bitPattern: CFArrayGetValueAtIndex(array, $0))))
         }
     }
 
@@ -134,8 +143,9 @@ enum WindowStacking {
         return out
     }
 
+    /// The window an alert is drawn in comes back as the alert (`AlertHosts`).
     static func decode(_ raw: [[String: Any]]) -> [StackedWindow] {
-        raw.compactMap(StackedWindow.init(info:))
+        raw.compactMap(StackedWindow.init(info:)).map(AlertHosts.shared.managed)
     }
 
     /// Whether the window server still has `id`, off screen, while `pid`

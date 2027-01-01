@@ -83,8 +83,8 @@ enum FloaterStandInPlan {
     /// see it, so the panel goes up on the mouse-down.
     ///
     /// The press must land on a tile. A floater at layer 0 that the tile
-    /// overlaps goes under it. One at the floating level stays above while
-    /// its app is active, so only a tile of another app buries it (its app
+    /// overlaps goes under it. One at the floating level, or a modal dialog
+    /// at the modal panel level, stays above while its app is active, so only a tile of another app buries it (its app
     /// deactivates and drops it to layer 0).
     static func coveredByPress(at point: CGPoint, in windows: [StackedWindow],
                                floaters: [CGWindowID: CGRect], tiles: [CGWindowID: CGRect],
@@ -101,7 +101,7 @@ enum FloaterStandInPlan {
             guard let floater = windows.first(where: { $0.windowID == id }), floater.isVisible,
                   WindowStacking.overlaps(frame, tileFrame) else { continue }
             if floater.layer == 0
-                || (floater.layer == WindowStacking.floatingLayer && floater.ownerPID != tile.ownerPID) {
+                || (WindowStacking.keepsPicture(onLayer: floater.layer) && floater.ownerPID != tile.ownerPID) {
                 result.insert(id)
             }
         }
@@ -221,7 +221,7 @@ extension FloaterStandInPlan {
         guard floating.contains(id) else { return .notFloating }
         if excluded.contains(id) { return .excluded }
         if hidden.contains(id) { return .hidden }
-        guard windows.contains(where: { $0.windowID == id && $0.isVisible && WindowStacking.isFloaterLayer($0.layer) })
+        guard windows.contains(where: { $0.windowID == id && $0.isVisible && WindowStacking.keepsPicture(onLayer: $0.layer) })
         else { return .offScreen }
         return nil
     }

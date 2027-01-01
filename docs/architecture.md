@@ -213,6 +213,7 @@ live for the entire app lifetime. The process-wide singletons are
 | `ScreenshotPickerWatcher` | Says when macOS's screenshot picker is open, from the `screencaptureui` launch, or a fork of an app that runs `screencapture` itself (CleanShot), and the picker's overlay in the window list. The dim stays down until it closes. |
 | `WindowCornerRadius` | The one global window corner radius for borders and dim cutouts. |
 | `StatusExporter` | Off by default. Writes `state.json` and runs the optional hook (`docs/status-bar.md`). |
+| `AlertHosts` | The second window macOS 27 draws each standard alert in, read as the alert itself (see "Pop-ups"). |
 | `WindowAdmissionFilter` | Decides which AX windows discovery keeps, and which float as pop-ups (see "Pop-ups" and "Quick Look previews"). |
 | `TabSwitchPairing` | Pairs a window that left with one of the same app that took its frame: a native tab switch. Discovery reports it in `WindowChanges.tabSwitches`, and `TilingEngine.handOverLeaf` hands the leaf over (`docs/tiling-algorithm.md`, "Native tabs"). |
 | `DestroyRecheck` | Bounded re-poll after a destroy notification whose poll saw nothing gone: up to 2 more polls, 0.35 s apart. |
@@ -1307,6 +1308,25 @@ owning a visible layer-0 window at least `minimumPopUpSide` on a side
 nothing. A pop-up is matched by its own id, claimed before the position
 fallback, like a Quick Look panel. Its kind goes on
 `HyprWindow.popUp` (subrole, modal, layer).
+
+Standard alerts on macOS 27. An `NSAlert` is two windows there. AX and
+`_AXUIElementGetWindow` name the alert's own, which the window server never
+shows on screen. What is on screen is a second window of the app, its host,
+75 pt larger on every side for the shadow, that AX does not list. Read by its
+own id alone, every alert looks like a dialog that is not up yet. So when a
+dialog's own window is not on screen, the walk looks for its host
+(`AlertHosts.host(of:among:named:)`): same app, same layer, visible, not a
+window AX names, and larger by one margin on all four sides. An alert zooms
+in as it opens, and the window server reports both windows at sizes on the
+way, so that margin is never kept: the alert's frame is its AX size (final
+from the start) centered in its host, and the stand-in sizes its capture
+again until the host settles. The pair is
+kept while the host lives, and every window list HyprMac reads turns the
+host's entry into the alert's, id and frame both (`WindowStacking.decode`,
+`onScreenIDs`), so nothing else knows about it. Two things do need the
+host: the stand-in captures it, over the window color because the alert is
+glass, and crops the shadow off; and the window
+server's mouse target (`mouseTargetAt`) is turned back into the alert.
 
 As a floater a pop-up:
 

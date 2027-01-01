@@ -1238,7 +1238,7 @@ final class ScratchpadController {
         var covered: [CGWindowID: [CGWindowID]] = [:]
         for w in info {
             guard let layer = w[kCGWindowLayer as String] as? Int, layer == 0,
-                  let id = w[kCGWindowNumber as String] as? CGWindowID,
+                  let id = (w[kCGWindowNumber as String] as? CGWindowID).map(AlertHosts.shared.managedID),
                   let pid = (w[kCGWindowOwnerPID as String] as? Int).map(pid_t.init),
                   pid != ownPID else { continue }
             let bounds = (w[kCGWindowBounds as String] as? NSDictionary)

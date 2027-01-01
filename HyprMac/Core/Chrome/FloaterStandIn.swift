@@ -575,13 +575,14 @@ final class FloaterStandIn {
     }
 
     private func startStream(_ entry: Entry) {
+        entry.stream?.matchHost()
         guard entry.stream == nil, CFAbsoluteTimeGetCurrent() >= entry.streamRetryAfter else { return }
         let id = entry.floater.id
         let stream = StandInStream(windowID: id)
         stream.onFrame = { [weak self, weak entry, weak stream] surface in
             guard let self, let entry, let stream, entry.stream === stream else { return }
             let first = !entry.view.hasPicture
-            entry.view.setSurface(surface)
+            entry.view.setSurface(surface, crop: stream.crop(for: entry.floater.frame.size))
             entry.view.setLive(self.mode == .live)
             if first { self.panelsChanged() }
         }
@@ -721,12 +722,17 @@ final class StandInView: NSView {
         needsLayout = true
     }
 
-    func setSurface(_ surface: IOSurface) {
+    /// - Parameter crop: the part of the picture that is the floater, in
+    ///   unit coordinates. An alert's comes with its shadow around it.
+    func setSurface(_ surface: IOSurface, crop: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) {
         self.surface = surface
         frozen = nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         liveLayer.contents = surface
+        liveLayer.contentsRect = crop
+        // an alert's picture has a background, corners included
+        liveLayer.masksToBounds = crop.width < 1
         CATransaction.commit()
     }
 
@@ -805,13 +811,83 @@ final class StandInStream: NSObject, SCStreamOutput, SCStreamDelegate {
     private var frames = 0
     private var startedAt: CFAbsoluteTime = 0
 
-    init(windowID: CGWindowID) {
+    // an alert is drawn in another window, larger all round
+    private let host: AlertHosts.Host?
+    private let hostFrame: (CGWindowID) -> CGRect?
+    /// how far that window reached past the alert when the capture was last
+    /// sized. It changes while the alert zooms in
+    private(set) var margin: CGFloat = 0
+    private var size: CGSize = .zero
+    private var scale: CGFloat = 1
+
+    init(windowID: CGWindowID, host: AlertHosts.Host? = nil,
+         hostFrame: @escaping (CGWindowID) -> CGRect? = WindowStacking.bounds) {
         self.windowID = windowID
+        self.host = host ?? AlertHosts.shared.host(of: windowID)
+        self.hostFrame = hostFrame
+        super.init()
+        _ = readMargin()
+    }
+
+    /// Take the margin from where the host is now.
+    /// - Returns: whether it changed.
+    private func readMargin() -> Bool {
+        guard let host, let outer = hostFrame(host.id) else { return false }
+        // the size the panel has now, once there is one
+        let alert = size == .zero ? host.alert : size
+        let now = AlertHosts.Host(id: host.id, alert: alert).margin(in: outer)
+        guard abs(now - margin) > 0.5 else { return false }
+        margin = now
+        return true
+    }
+
+    /// An alert's window settled at another size than the capture has: size
+    /// it again. Asked for each frame and each refresh; nothing to do for
+    /// any other window.
+    /// - Returns: false when a picture of the old size must not be used.
+    @discardableResult
+    func matchHost() -> Bool {
+        guard readMargin() else { return true }
+        sizeCapture()
+        return false
+    }
+
+    /// Size the running capture to the window it takes.
+    private func sizeCapture() {
+        guard let stream, !stopped else { return }
+        stream.updateConfiguration(configuration(size: pictureSize(for: size), scale: scale)) { [weak self] error in
+            guard error != nil else { return }
+            // the next frame or refresh tries again
+            DispatchQueue.main.async { if self?.host != nil { self?.margin = -1 } }
+        }
+    }
+
+    /// Whether a picture this wide was taken at the current margin. One
+    /// from before a change can still arrive after it.
+    func fits(pictureWidth: Int) -> Bool {
+        host == nil || abs(pictureWidth - Int(pictureSize(for: size).width * scale)) <= 1
+    }
+
+    /// The size of the window captured for a floater of `size`.
+    func pictureSize(for size: CGSize) -> CGSize {
+        CGSize(width: size.width + 2 * margin, height: size.height + 2 * margin)
+    }
+
+    /// Where the floater is in that picture, in unit coordinates.
+    func crop(for size: CGSize) -> CGRect {
+        guard margin > 0, size.width > 0, size.height > 0 else {
+            return CGRect(x: 0, y: 0, width: 1, height: 1)
+        }
+        let whole = pictureSize(for: size)
+        return CGRect(x: margin / whole.width, y: margin / whole.height,
+                      width: size.width / whole.width, height: size.height / whole.height)
     }
 
     func start(size: CGSize, scale: CGFloat) {
         startedAt = CFAbsoluteTimeGetCurrent()
-        let id = windowID
+        let id = host?.id ?? windowID
+        self.size = size
+        self.scale = scale
         SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { [weak self] content, error in
             DispatchQueue.main.async {
                 guard let self, !self.stopped else { return }
@@ -820,14 +896,15 @@ final class StandInStream: NSObject, SCStreamOutput, SCStreamDelegate {
                     self.onStop("no capturable window\(error.map { ": \($0.localizedDescription)" } ?? "")")
                     return
                 }
-                self.begin(window, size: size, scale: scale)
+                self.matchHost()
+                self.begin(window, size: self.pictureSize(for: self.size), scale: self.scale)
             }
         }
     }
 
     private func begin(_ window: SCWindow, size: CGSize, scale: CGFloat) {
         let filter = SCContentFilter(desktopIndependentWindow: window)
-        let config = Self.configuration(size: size, scale: scale)
+        let config = configuration(size: size, scale: scale)
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         do {
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: .main)
@@ -850,6 +927,8 @@ final class StandInStream: NSObject, SCStreamOutput, SCStreamDelegate {
                 hyprLog(.notice, .floating, "stand-in stream started wid=\(self.windowID) in \(ms) ms "
                         + "\(config.width)x\(config.height)")
                 if self.stopped { stream.stopCapture(completionHandler: nil) }
+                // the host may have settled while the capture was starting
+                if self.host != nil { self.sizeCapture() }
             }
         }
     }
@@ -866,9 +945,24 @@ final class StandInStream: NSObject, SCStreamOutput, SCStreamDelegate {
         return config
     }
 
+    /// An alert's fill is glass. Captured alone it has nothing behind it
+    /// and comes out a flat dark gray its text can't be read on, so it gets
+    /// the window color to sit on.
+    private func configuration(size: CGSize, scale: CGFloat) -> SCStreamConfiguration {
+        let config = Self.configuration(size: size, scale: scale)
+        if host != nil {
+            NSApp.effectiveAppearance.performAsCurrentDrawingAppearance {
+                config.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            }
+        }
+        return config
+    }
+
     func resize(to size: CGSize, scale: CGFloat) {
-        guard let stream, !stopped else { return }
-        stream.updateConfiguration(Self.configuration(size: size, scale: scale)) { _ in }
+        self.size = size
+        self.scale = scale
+        _ = readMargin()
+        sizeCapture()
     }
 
     func stop() {
@@ -881,7 +975,8 @@ final class StandInStream: NSObject, SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
                 of type: SCStreamOutputType) {
         guard type == .screen, !stopped, let buffer = sampleBuffer.imageBuffer,
-              let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { return }
+              let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue(),
+              matchHost(), fits(pictureWidth: IOSurfaceGetWidth(surface)) else { return }
         frames += 1
         if frames == 1 {
             let ms = Int((CFAbsoluteTimeGetCurrent() - startedAt) * 1000)
